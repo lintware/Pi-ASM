@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 552" width="960" height="552" role="img" aria-label="pi-metal vs real Pi benchmark comparison on Apple M3 Ultra">
+<rect x="1" y="1" width="958" height="550" rx="20" fill="#17181a" stroke="#30333a" stroke-width="1.5"/>
+<text x="32" y="40" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="1.2">PI-METAL VS REAL PI 1.4.0  |  APPLE M3 ULTRA (MACOS 15.6)</text>
+<text x="32" y="66" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Display, Inter, sans-serif" font-size="22" font-weight="700">Interleaved Latency Comparison (Lower Is Better)</text>
+<text x="32" y="88" fill="#b6bac1" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12">Median of 7 alternating trials on same machine (Node v25.7.0 vs clang -O3 ARM64 ASM + Metal 3)</text>
+<rect x="330" y="96" width="12" height="8" rx="2" fill="#6f757e"/>
+<text x="348" y="104" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">Real Pi 1.4.0 (Node)</text>
+<rect x="515" y="96" width="12" height="8" rx="2" fill="#ff8a3d"/>
+<text x="533" y="104" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11" font-weight="600">pi-metal (ARM64 ASM + Metal)</text>
+<line x1="32" y1="112" x2="928" y2="112" stroke="#30333a" stroke-width="1"/>
+<text x="32" y="138" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="13" font-weight="500">Cold startup (--version)</text>
+<text x="32" y="156" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12" font-weight="700">36.6x faster</text>
+<rect x="330" y="126" width="430.0" height="12" rx="3" fill="#6f757e"/>
+<rect x="330" y="142" width="11.7" height="12" rx="3" fill="#ff8a3d"/>
+<text x="776" y="136" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12">165.07 ms</text>
+<text x="776" y="153" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12" font-weight="700">4.503 ms</text>
+<line x1="32" y1="174" x2="928" y2="174" stroke="#30333a" stroke-width="1"/>
+<text x="32" y="200" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="13" font-weight="500">Tool parse + validate + dispatch (100k)</text>
+<text x="32" y="218" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12" font-weight="700">20.9x faster</text>
+<rect x="330" y="188" width="430.0" height="12" rx="3" fill="#6f757e"/>
+<rect x="330" y="204" width="20.6" height="12" rx="3" fill="#ff8a3d"/>
+<text x="776" y="198" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12">259.28 ms</text>
+<text x="776" y="215" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12" font-weight="700">12.43 ms</text>
+<line x1="32" y1="236" x2="928" y2="236" stroke="#30333a" stroke-width="1"/>
+<text x="32" y="262" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="13" font-weight="500">File tools: 50 reads + grep + 40 edits</text>
+<text x="32" y="280" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12" font-weight="700">8.5x faster</text>
+<rect x="330" y="250" width="430.0" height="12" rx="3" fill="#6f757e"/>
+<rect x="330" y="266" width="50.5" height="12" rx="3" fill="#ff8a3d"/>
+<text x="776" y="260" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12">35.07 ms</text>
+<text x="776" y="277" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12" font-weight="700">4.119 ms</text>
+<line x1="32" y1="298" x2="928" y2="298" stroke="#30333a" stroke-width="1"/>
+<text x="32" y="324" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="13" font-weight="500">Event stream + JSONL append (10k)</text>
+<text x="32" y="342" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12" font-weight="700">10.2x faster</text>
+<rect x="330" y="312" width="430.0" height="12" rx="3" fill="#6f757e"/>
+<rect x="330" y="328" width="42.3" height="12" rx="3" fill="#ff8a3d"/>
+<text x="776" y="322" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12">205.45 ms</text>
+<text x="776" y="339" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12" font-weight="700">20.23 ms</text>
+<line x1="32" y1="360" x2="928" y2="360" stroke="#30333a" stroke-width="1"/>
+<text x="32" y="386" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="13" font-weight="500">Concurrent subagents fan-out (1,024)</text>
+<text x="32" y="404" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12" font-weight="700">20.7x faster</text>
+<rect x="330" y="374" width="430.0" height="12" rx="3" fill="#6f757e"/>
+<rect x="330" y="390" width="20.8" height="12" rx="3" fill="#ff8a3d"/>
+<text x="776" y="384" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12">15.04 ms</text>
+<text x="776" y="401" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12" font-weight="700">0.7280 ms</text>
+<line x1="32" y1="422" x2="928" y2="422" stroke="#30333a" stroke-width="1"/>
+<text x="32" y="448" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="13" font-weight="500">TUI 100x30 editor frame diff+emit</text>
+<text x="32" y="466" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12" font-weight="700">57.0x faster</text>
+<rect x="330" y="436" width="430.0" height="12" rx="3" fill="#6f757e"/>
+<rect x="330" y="452" width="8.1" height="12" rx="3" fill="#ff8a3d"/>
+<text x="776" y="446" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12">0.037 ms/f</text>
+<text x="776" y="463" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="12" font-weight="700">0.0007 ms/f</text>
+<line x1="32" y1="494" x2="928" y2="494" stroke="#30333a" stroke-width="1"/>
+<text x="32" y="516" fill="#b6bac1" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">Apple M5 (macOS 26.6.2, Metal 4): cold startup 25.6x, tool dispatch 100k 19.9x, 1024 subagents 18.1x</text>
+<text x="32" y="536" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">Binary footprint: 211 KB native Mach-O vs 156 MB npm package  |  Zero compiler warnings  |  16/16 ported test suites passing</text>
+</svg>

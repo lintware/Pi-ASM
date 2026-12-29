@@ -1,0 +1,1205 @@
+#include "pi_metal.h"
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static int g_tests_run = 0;
+static int g_tests_failed = 0;
+
+#define PM_ASSERT(cond, msg) do { \
+    if (!(cond)) { \
+        fprintf(stderr, "  FAIL [%s:%d]: %s\n", __func__, __LINE__, msg); \
+        return 1; \
+    } \
+} while (0)
+
+#define RUN_TEST(fn) do { \
+    g_tests_run++; \
+    if (fn() != 0) { \
+        g_tests_failed++; \
+        fprintf(stderr, "FAILED: %s\n", #fn); \
+    } \
+} while (0)
+
+static void rm_rf_dir(const char *path) {
+    char cmd[1200];
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s'", path);
+    (void)system(cmd);
+}
+
+static void write_file_raw(const char *path, const void *data, size_t len) {
+    FILE *f = fopen(path, "wb");
+    if (f) {
+        fwrite(data, 1, len, f);
+        fclose(f);
+    }
+}
+
+static char *read_file_str(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *b = (char *)malloc((size_t)sz + 1);
+    size_t n = fread(b, 1, (size_t)sz, f);
+    b[n] = '\0';
+    fclose(f);
+    return b;
+}
+
+static uint64_t ref_fnv1a64(const uint8_t *p, size_t len) {
+    uint64_t h = 0xcbf29ce484222325ULL;
+    for (size_t i = 0; i < len; i++) {
+        h ^= p[i];
+        h *= 0x100000001b3ULL;
+    }
+    return h;
+}
+
+static int test_asm_arena_and_slab(void) {
+    pm_arena_t a;
+    PM_ASSERT(pm_arena_init(&a, 4096) == 0, "arena init");
+    void *p1 = pm_arena_alloc(&a, 13, 16);
+    void *p2 = pm_arena_alloc(&a, 32, 64);
+    PM_ASSERT(p1 != NULL && ((uintptr_t)p1 % 16) == 0, "align 16");
+    PM_ASSERT(p2 != NULL && ((uintptr_t)p2 % 64) == 0, "align 64");
+    PM_ASSERT(pm_arena_alloc(&a, 8192, 8) == NULL, "oom returns null");
+    pm_arena_reset(&a);
+    PM_ASSERT(a.offset == 0 && a.peak >= 64, "reset keeps peak");
+    pm_arena_destroy(&a);
+
+    pm_slab_t slab;
+    PM_ASSERT(pm_slab_init(&slab, 64, 128) == 0, "slab init");
+    void *ptrs[128];
+    for (int i = 0; i < 128; i++) {
+        ptrs[i] = pm_slab_alloc(&slab);
+        PM_ASSERT(ptrs[i] != NULL, "slab alloc");
+    }
+    PM_ASSERT(pm_slab_alloc(&slab) == NULL, "slab empty");
+    PM_ASSERT(atomic_load(&slab.active_count) == 128, "active count 128");
+    for (int i = 0; i < 128; i++) pm_slab_free(&slab, ptrs[i]);
+    PM_ASSERT(atomic_load(&slab.active_count) == 0, "active count 0");
+    void *again = pm_slab_alloc(&slab);
+    PM_ASSERT(again != NULL, "realloc after free");
+    pm_slab_free(&slab, again);
+    pm_slab_destroy(&slab);
+    return 0;
+}
+
+typedef struct {
+    pm_slab_t *slab;
+    pm_mpmc_ring_t *ring;
+    int iters;
+    int id;
+} mt_stress_arg_t;
+
+static void *slab_stress_worker(void *v) {
+    mt_stress_arg_t *a = (mt_stress_arg_t *)v;
+    for (int i = 0; i < a->iters; i++) {
+        void *p = NULL;
+        while ((p = pm_slab_alloc(a->slab)) == NULL) {}
+        *(uint64_t *)p = (uint64_t)i;
+        pm_slab_free(a->slab, p);
+    }
+    return NULL;
+}
+
+static void *mpmc_prod_worker(void *v) {
+    mt_stress_arg_t *a = (mt_stress_arg_t *)v;
+    for (int i = 0; i < a->iters; i++) {
+        uint64_t val = (uint64_t)(a->id * 100000 + i + 1);
+        while (!pm_mpmc_push(a->ring, val)) {}
+    }
+    return NULL;
+}
+
+static void *mpmc_cons_worker(void *v) {
+    mt_stress_arg_t *a = (mt_stress_arg_t *)v;
+    uint64_t sum = 0;
+    for (int i = 0; i < a->iters; i++) {
+        uint64_t val = 0;
+        while (!pm_mpmc_pop(a->ring, &val)) {}
+        sum += val;
+    }
+    return (void *)(uintptr_t)sum;
+}
+
+static int test_asm_lockfree_rings_and_mt(void) {
+    pm_spsc_ring_t spsc;
+    PM_ASSERT(pm_spsc_init(&spsc, 16) == 0, "spsc init");
+    for (uint64_t i = 1; i <= 16; i++) PM_ASSERT(pm_spsc_push(&spsc, i) == 1, "spsc push");
+    PM_ASSERT(pm_spsc_push(&spsc, 99) == 0, "spsc full");
+    for (uint64_t i = 1; i <= 16; i++) {
+        uint64_t out = 0;
+        PM_ASSERT(pm_spsc_pop(&spsc, &out) == 1 && out == i, "spsc pop fifo");
+    }
+    uint64_t dummy = 0;
+    PM_ASSERT(pm_spsc_pop(&spsc, &dummy) == 0, "spsc empty");
+    pm_spsc_destroy(&spsc);
+
+    pm_ws_deque_t ws;
+    PM_ASSERT(pm_ws_init(&ws, 32) == 0, "ws init");
+    for (uint64_t i = 1; i <= 10; i++) PM_ASSERT(pm_ws_push(&ws, i) == 1, "ws push");
+    uint64_t stolen = 0;
+    PM_ASSERT(pm_ws_steal(&ws, &stolen) == 1 && stolen == 1, "ws steal oldest");
+    uint64_t popped = 0;
+    PM_ASSERT(pm_ws_pop(&ws, &popped) == 1 && popped == 10, "ws pop newest");
+    pm_ws_destroy(&ws);
+
+    pm_slab_t slab;
+    pm_slab_init(&slab, 64, 256);
+    pthread_t sth[4];
+    mt_stress_arg_t sa[4];
+    for (int i = 0; i < 4; i++) {
+        sa[i] = (mt_stress_arg_t){ &slab, NULL, 10000, i };
+        pthread_create(&sth[i], NULL, slab_stress_worker, &sa[i]);
+    }
+    for (int i = 0; i < 4; i++) pthread_join(sth[i], NULL);
+    PM_ASSERT(atomic_load(&slab.active_count) == 0, "mt slab balanced");
+    pm_slab_destroy(&slab);
+
+    pm_mpmc_ring_t ring;
+    pm_mpmc_init(&ring, 256);
+    pthread_t pth[2], cth[2];
+    mt_stress_arg_t pa[2] = { { NULL, &ring, 5000, 1 }, { NULL, &ring, 5000, 2 } };
+    mt_stress_arg_t ca[2] = { { NULL, &ring, 5000, 0 }, { NULL, &ring, 5000, 1 } };
+    for (int i = 0; i < 2; i++) {
+        pthread_create(&pth[i], NULL, mpmc_prod_worker, &pa[i]);
+        pthread_create(&cth[i], NULL, mpmc_cons_worker, &ca[i]);
+    }
+    uint64_t total_got = 0;
+    for (int i = 0; i < 2; i++) {
+        pthread_join(pth[i], NULL);
+        void *r = NULL;
+        pthread_join(cth[i], &r);
+        total_got += (uint64_t)(uintptr_t)r;
+    }
+    uint64_t expected = 0;
+    for (int t = 1; t <= 2; t++) {
+        for (int i = 0; i < 5000; i++) expected += (uint64_t)(t * 100000 + i + 1);
+    }
+    PM_ASSERT(total_got == expected, "mt mpmc exact sum");
+    pm_mpmc_destroy(&ring);
+    return 0;
+}
+
+static int test_asm_neon_strings_and_hash(void) {
+    char buf[300];
+    for (int i = 0; i < 299; i++) buf[i] = (char)('a' + (i % 26));
+    buf[299] = '\0';
+    buf[77] = '\n';
+    buf[191] = '\n';
+    buf[295] = '\n';
+
+    PM_ASSERT(pm_fnv1a64(buf, 299) == ref_fnv1a64((const uint8_t *)buf, 299), "fnv1a exact");
+    PM_ASSERT(pm_wyhash64(buf, 299) != 0, "wyhash non-zero");
+    PM_ASSERT(pm_crc32c_hw(buf, 299, 0) != pm_crc32c_hw(buf, 298, 0), "crc32c distinct");
+    PM_ASSERT(pm_neon_count_byte((const uint8_t *)buf, 299, '\n') == 3, "neon count_byte");
+    const uint8_t *hit = pm_neon_memchr((const uint8_t *)buf, 299, '\n');
+    PM_ASSERT(hit == (const uint8_t *)(buf + 77), "neon memchr");
+    PM_ASSERT(pm_neon_memeq(buf, buf, 299) == 1, "neon memeq same");
+    char buf2[300];
+    memcpy(buf2, buf, 300);
+    buf2[250] ^= 1;
+    PM_ASSERT(pm_neon_memeq(buf, buf2, 299) == 0, "neon memeq diff");
+
+    const char *hay = "0123456789abcdef_hello_world_needle_here_end";
+    PM_ASSERT(pm_neon_find_substr((const uint8_t *)hay, strlen(hay), (const uint8_t *)"needle_here", 11) == 29, "neon find substr");
+    PM_ASSERT(pm_neon_find_substr((const uint8_t *)hay, strlen(hay), (const uint8_t *)"missing", 7) == -1, "neon find miss");
+    PM_ASSERT(pm_neon_find_substr((const uint8_t *)hay, strlen(hay), (const uint8_t *)"e", 1) == 14, "neon find 1 byte");
+
+    const char *up = "Hello, WORLD! 1234567890 ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    char low[64];
+    pm_neon_to_lower((uint8_t *)low, (const uint8_t *)up, strlen(up));
+    low[strlen(up)] = '\0';
+    PM_ASSERT(strcmp(low, "hello, world! 1234567890 abcdefghijklmnopqrstuvwxyz") == 0, "neon to_lower");
+
+    char num[16];
+    size_t n = pm_u32_to_ascii_asm(num, 0);
+    num[n] = '\0';
+    PM_ASSERT(strcmp(num, "0") == 0, "u32_to_ascii 0");
+    n = pm_u32_to_ascii_asm(num, 123456789u);
+    num[n] = '\0';
+    PM_ASSERT(strcmp(num, "123456789") == 0, "u32_to_ascii big");
+    return 0;
+}
+
+static int test_json_sse_jsonl_ported(void) {
+    pm_arena_t arena;
+    pm_arena_init(&arena, 256 * 1024);
+
+    const char *j = "{\"tool\":\"edit\",\"args\":{\"path\":\"a.txt\",\"edits\":[{\"oldText\":\"a\\nb\",\"newText\":\"c\\td\"}]},\"ok\":true,\"n\":42.5,\"nil\":null}";
+    uint32_t pos[128];
+    size_t npos = pm_neon_json_scan((const uint8_t *)j, strlen(j), pos, 128);
+    PM_ASSERT(npos > 10, "neon json scan");
+
+    const char *err = NULL;
+    pm_json_val_t *v = pm_json_parse(&arena, j, strlen(j), &err);
+    PM_ASSERT(v != NULL && err == NULL, "strict json parse");
+    pm_str_t tool_name = {0};
+    PM_ASSERT(pm_json_get_str(v, "tool", &tool_name) && tool_name.len == 4 && memcmp(tool_name.ptr, "edit", 4) == 0, "json tool field");
+    bool ok_b = false;
+    double num_v = 0;
+    PM_ASSERT(pm_json_get_bool(v, "ok", &ok_b) && ok_b == true, "json bool");
+    PM_ASSERT(pm_json_get_num(v, "n", &num_v) && num_v == 42.5, "json num");
+
+    pm_buf_t out;
+    pm_buf_init(&out, 256);
+    pm_json_stringify(v, &out);
+    pm_json_val_t *v2 = pm_json_parse(&arena, out.data, out.len, &err);
+    PM_ASSERT(v2 != NULL && err == NULL, "json stringify roundtrip");
+    pm_buf_free(&out);
+
+    const char *partial = "{\"path\":\"src/main.c\",\"content\":\"hello\\nwor";
+    pm_json_val_t *pv = pm_json_parse_streaming(&arena, partial, strlen(partial));
+    PM_ASSERT(pv != NULL && pv->type == PM_JSON_OBJECT, "streaming partial json");
+    pm_str_t ps = {0};
+    PM_ASSERT(pm_json_get_str(pv, "content", &ps) && ps.len == 9 && memcmp(ps.ptr, "hello\nwor", 9) == 0, "streaming partial string");
+
+    pm_sse_decoder_t sse;
+    pm_sse_init(&sse);
+    pm_sse_event_t evs[8];
+    size_t c1 = pm_sse_push(&sse, ": keepalive\r\nevent: delta\r", 26, evs, 8);
+    PM_ASSERT(c1 == 0, "sse split crlf");
+    size_t c2 = pm_sse_push(&sse, "\ndata: line1\ndata: line2\n\nevent: done\ndata: ok", 46, evs, 8);
+    PM_ASSERT(c2 == 1, "sse first event");
+    PM_ASSERT(evs[0].event && strcmp(evs[0].event, "delta") == 0, "sse event name");
+    PM_ASSERT(strcmp(evs[0].data, "line1\nline2") == 0, "sse joined data");
+    pm_sse_event_free(&evs[0]);
+    size_t c3 = pm_sse_end(&sse, evs, 8);
+    PM_ASSERT(c3 == 1 && strcmp(evs[0].data, "ok") == 0, "sse eof flush");
+    pm_sse_event_free(&evs[0]);
+    pm_sse_free(&sse);
+
+    pm_arena_destroy(&arena);
+    return 0;
+}
+
+static int test_truncate_ported(void) {
+    pm_trunc_result_t r = pm_truncate_head("a\nb\nc", 5, 10, 100);
+    PM_ASSERT(!r.truncated && r.total_lines == 3 && strcmp(r.content, "a\nb\nc") == 0, "head fits");
+    pm_trunc_free(&r);
+
+    pm_trunc_result_t r2 = pm_truncate_head("1234567890\nshort", 16, 10, 5);
+    PM_ASSERT(r2.truncated && r2.first_line_exceeds_limit && r2.content_len == 0, "first line exceeds bytes");
+    pm_trunc_free(&r2);
+
+    pm_trunc_result_t r3 = pm_truncate_tail("line1\nline2\nline3\nline4", 23, 2, 100);
+    PM_ASSERT(r3.truncated && r3.truncated_by == PM_TRUNC_LINES && strcmp(r3.content, "line3\nline4") == 0, "tail line cap");
+    pm_trunc_free(&r3);
+
+    bool tr = false;
+    char *tl = pm_truncate_line("abcdefghij", 10, 5, &tr);
+    PM_ASSERT(tr && strcmp(tl, "abcde... [truncated]") == 0, "truncate line");
+    free(tl);
+    return 0;
+}
+
+static int test_tools_read_write_edit_ported(void) {
+    char dir[] = "/tmp/pi-metal-test-tools-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp");
+
+    char fpath[256];
+    snprintf(fpath, sizeof(fpath), "%s/nested/dir/hello.txt", dir);
+    pm_tool_result_t w = pm_exec_write(dir, fpath, "Hello, world!\nLine 2\nLine 3", 27, NULL);
+    PM_ASSERT(!w.is_error && strstr(w.text, "Successfully wrote") != NULL, "write nested");
+    pm_tool_result_free(&w);
+
+    pm_tool_result_t rd = pm_exec_read(dir, fpath, 0, 0, false, false, NULL);
+    PM_ASSERT(!rd.is_error && strcmp(rd.text, "Hello, world!\nLine 2\nLine 3") == 0, "read full");
+    pm_tool_result_free(&rd);
+
+    char miss[256];
+    snprintf(miss, sizeof(miss), "%s/missing.txt", dir);
+    pm_tool_result_t rmiss = pm_exec_read(dir, miss, 0, 0, false, false, NULL);
+    PM_ASSERT(rmiss.is_error && strstr(rmiss.text, "ENOENT") != NULL, "read missing ENOENT");
+    pm_tool_result_free(&rmiss);
+
+    pm_buf_t big;
+    pm_buf_init(&big, 32768);
+    for (int i = 1; i <= 2500; i++) {
+        char ln[32];
+        snprintf(ln, sizeof(ln), "Line %d%s", i, i < 2500 ? "\n" : "");
+        pm_buf_append_cstr(&big, ln);
+    }
+    char bigf[256];
+    snprintf(bigf, sizeof(bigf), "%s/large.txt", dir);
+    write_file_raw(bigf, big.data, big.len);
+    pm_buf_free(&big);
+
+    pm_tool_result_t rbig = pm_exec_read(dir, bigf, 0, 0, false, false, NULL);
+    PM_ASSERT(!rbig.is_error && strstr(rbig.text, "Line 1") != NULL, "read large has line 1");
+    PM_ASSERT(strstr(rbig.text, "Line 2000") != NULL && strstr(rbig.text, "Line 2001") == NULL, "read large stops at 2000");
+    PM_ASSERT(strstr(rbig.text, "[Showing lines 1-2000 of 2500. Use offset=2001 to continue.]") != NULL, "read large notice");
+    pm_tool_result_free(&rbig);
+
+    pm_tool_result_t roff = pm_exec_read(dir, bigf, 41, 20, true, true, NULL);
+    PM_ASSERT(!roff.is_error && strstr(roff.text, "Line 41") != NULL && strstr(roff.text, "Line 60") != NULL, "offset+limit");
+    PM_ASSERT(strstr(roff.text, "Line 61") == NULL && strstr(roff.text, "Use offset=61 to continue.") != NULL, "offset+limit notice");
+    pm_tool_result_free(&roff);
+
+    pm_tool_result_t roob = pm_exec_read(dir, fpath, 100, 0, true, false, NULL);
+    PM_ASSERT(roob.is_error && strstr(roob.text, "Offset 100 is beyond end of file (3 lines total)") != NULL, "offset beyond eof");
+    pm_tool_result_free(&roob);
+
+    const uint8_t png_magic[8] = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+    char imgf[256];
+    snprintf(imgf, sizeof(imgf), "%s/image.txt", dir);
+    write_file_raw(imgf, png_magic, sizeof(png_magic));
+    pm_tool_result_t rimg = pm_exec_read(dir, imgf, 0, 0, false, false, NULL);
+    PM_ASSERT(!rimg.is_error && rimg.is_image && strcmp(rimg.image_mime, "image/png") == 0, "png magic sniff");
+    pm_tool_result_free(&rimg);
+
+    char edf[256];
+    snprintf(edf, sizeof(edf), "%s/edit.txt", dir);
+    write_file_raw(edf, "alpha\nbeta\ngamma\ndelta\n", 23);
+    pm_edit_op_t ops[2] = {
+        { { "alpha\n", 6 }, { "ALPHA\n", 6 } },
+        { { "gamma\n", 6 }, { "GAMMA\n", 6 } }
+    };
+    pm_tool_result_t ed = pm_exec_edit(dir, edf, ops, 2, NULL);
+    PM_ASSERT(!ed.is_error && strstr(ed.text, "Successfully replaced 2 block(s)") != NULL, "multi edit ok");
+    PM_ASSERT(ed.diff != NULL && strstr(ed.diff, "ALPHA") != NULL && strstr(ed.diff, "GAMMA") != NULL, "edit diff");
+    PM_ASSERT(ed.patch != NULL && strstr(ed.patch, "--- ") != NULL && strstr(ed.patch, "@@") != NULL, "edit patch");
+    pm_tool_result_free(&ed);
+    char *after = read_file_str(edf);
+    PM_ASSERT(after && strcmp(after, "ALPHA\nbeta\nGAMMA\ndelta\n") == 0, "multi edit file contents");
+    free(after);
+
+    pm_edit_op_t ov[2] = {
+        { { "ALPHA\nbeta\n", 11 }, { "1\n", 2 } },
+        { { "beta\nGAMMA\n", 11 }, { "2\n", 2 } }
+    };
+    pm_tool_result_t edov = pm_exec_edit(dir, edf, ov, 2, NULL);
+    PM_ASSERT(edov.is_error && strstr(edov.text, "overlap") != NULL, "edit overlap rejected");
+    pm_tool_result_free(&edov);
+
+    char dupf[256];
+    snprintf(dupf, sizeof(dupf), "%s/dup.txt", dir);
+    write_file_raw(dupf, "foo foo foo", 11);
+    pm_edit_op_t dop = { { "foo", 3 }, { "bar", 3 } };
+    pm_tool_result_t edup = pm_exec_edit(dir, dupf, &dop, 1, NULL);
+    PM_ASSERT(edup.is_error && strstr(edup.text, "Found 3 occurrences") != NULL, "edit duplicate rejected");
+    pm_tool_result_free(&edup);
+
+    char fzf[256];
+    snprintf(fzf, sizeof(fzf), "%s/fuzzy.txt", dir);
+    const char *bom_crlf = "\xEF\xBB\xBFhello \xE2\x80\x9Cworld\xE2\x80\x9D  \r\nsecond\r\n";
+    write_file_raw(fzf, bom_crlf, strlen(bom_crlf));
+    pm_edit_op_t fzop = { { "hello \"world\"", 13 }, { "hello \"pi\"", 10 } };
+    pm_tool_result_t efz = pm_exec_edit(dir, fzf, &fzop, 1, NULL);
+    PM_ASSERT(!efz.is_error, "fuzzy bom crlf edit");
+    pm_tool_result_free(&efz);
+    char *fafter = read_file_str(fzf);
+    PM_ASSERT(fafter && (unsigned char)fafter[0] == 0xEF && strstr(fafter, "hello \"pi\"\r\n") != NULL, "bom+crlf preserved");
+    free(fafter);
+
+    rm_rf_dir(dir);
+    return 0;
+}
+
+static int test_tools_bash_ls_find_grep_ported(void) {
+    char dir[] = "/tmp/pi-metal-test-bfg-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp");
+
+    pm_tool_result_t b1 = pm_exec_bash(dir, "echo 'test output'", 5.0, NULL, NULL);
+    PM_ASSERT(!b1.is_error && strstr(b1.text, "test output") != NULL, "bash echo");
+    pm_tool_result_free(&b1);
+
+    pm_tool_result_t b2 = pm_exec_bash(dir, "echo out; exit 3", 5.0, NULL, NULL);
+    PM_ASSERT(b2.is_error && strstr(b2.text, "Command exited with code 3") != NULL, "bash nonzero exit");
+    pm_tool_result_free(&b2);
+
+    pm_tool_result_t b3 = pm_exec_bash(dir, "true", 5.0, NULL, NULL);
+    PM_ASSERT(!b3.is_error && strcmp(b3.text, "(no output)") == 0, "bash no output");
+    pm_tool_result_free(&b3);
+
+    pm_tool_result_t b4 = pm_exec_bash(dir, "printf 'before-kill\\n'; kill -TERM $$", 5.0, NULL, NULL);
+    PM_ASSERT(b4.is_error && strstr(b4.text, "before-kill") != NULL && strstr(b4.text, "code 143") != NULL, "bash signal 143");
+    pm_tool_result_free(&b4);
+
+    pm_tool_result_t b5 = pm_exec_bash(dir, "sleep 2", 0.08, NULL, NULL);
+    PM_ASSERT(b5.is_error && strstr(b5.text, "timed out") != NULL, "bash timeout");
+    pm_tool_result_free(&b5);
+
+    pm_bash_opts_t bopts = { "export TEST_VAR=hello", NULL };
+    pm_tool_result_t b6 = pm_exec_bash(dir, "echo $TEST_VAR", 5.0, &bopts, NULL);
+    PM_ASSERT(!b6.is_error && strstr(b6.text, "hello") != NULL, "bash commandPrefix");
+    pm_tool_result_free(&b6);
+
+    pm_tool_result_t b7 = pm_exec_bash("/nonexistent_pi_metal_dir_99999", "echo x", 5.0, NULL, NULL);
+    PM_ASSERT(b7.is_error && strstr(b7.text, "Working directory does not exist") != NULL, "bash bad cwd");
+    pm_tool_result_free(&b7);
+
+    char sub[256];
+    snprintf(sub, sizeof(sub), "%s/sub", dir);
+    mkdir(sub, 0755);
+    char fa[256], fb[256], fc[256];
+    snprintf(fa, sizeof(fa), "%s/.hidden", dir);
+    snprintf(fb, sizeof(fb), "%s/Bravo.txt", dir);
+    snprintf(fc, sizeof(fc), "%s/sub/alpha.c", dir);
+    write_file_raw(fa, "secret line\n", 12);
+    write_file_raw(fb, "line1\nTarget Match Here\nline3\n", 30);
+    write_file_raw(fc, "int target_fn(void) { return 42; }\n", 35);
+
+    pm_tool_result_t ls = pm_exec_ls(dir, ".", 50, NULL);
+    PM_ASSERT(!ls.is_error && strstr(ls.text, ".hidden") != NULL && strstr(ls.text, "sub/") != NULL, "ls dotfiles and dir slash");
+    pm_tool_result_free(&ls);
+
+    pm_tool_result_t fnd = pm_exec_find(dir, "*.c", ".", 50, NULL);
+    PM_ASSERT(!fnd.is_error && strstr(fnd.text, "sub/alpha.c") != NULL, "find *.c");
+    pm_tool_result_free(&fnd);
+
+    pm_tool_result_t grp = pm_exec_grep(dir, "target", ".", NULL, true, true, 1, 50, false, NULL);
+    PM_ASSERT(!grp.is_error && strstr(grp.text, "Bravo.txt:2: Target Match Here") != NULL && strstr(grp.text, "Bravo.txt-1- line1") != NULL, "grep ci+context");
+    pm_tool_result_free(&grp);
+
+    pm_tool_result_t gmiss = pm_exec_grep(dir, "zzz_not_present_xyz", ".", NULL, false, true, 0, 50, false, NULL);
+    PM_ASSERT(!gmiss.is_error && strcmp(gmiss.text, "No matches found") == 0, "grep no match");
+    pm_tool_result_free(&gmiss);
+
+    rm_rf_dir(dir);
+    return 0;
+}
+
+typedef struct {
+    int turn;
+    int mode;
+    int tool_exec_count;
+    char end_order[64];
+    char result_order[64];
+    int events_seen[12];
+} loop_test_ctx_t;
+
+static pm_tool_result_t echo_tool_exec(const char *tcid, const pm_json_val_t *args, const char *cwd, pm_abort_signal_t *sig, pm_tool_update_cb on_upd, void *uctx, void *ud) {
+    (void)cwd; (void)sig;
+    loop_test_ctx_t *lc = (loop_test_ctx_t *)ud;
+    pm_str_t val = { "", 0 };
+    pm_json_get_str(args, "value", &val);
+    if (lc && lc->mode == 2 && val.len == 5 && memcmp(val.ptr, "first", 5) == 0) {
+        usleep(35000);
+    }
+    if (lc && lc->mode == 3) {
+        usleep(25000);
+    }
+    if (on_upd) {
+        pm_tool_result_t part = pm_tool_result_ok("running", 7);
+        on_upd(&part, uctx);
+        pm_tool_result_free(&part);
+    }
+    if (lc) lc->tool_exec_count++;
+    char out[128];
+    snprintf(out, sizeof(out), "echoed: %.*s (%s)", (int)val.len, val.ptr, tcid);
+    return pm_tool_result_ok(out, strlen(out));
+}
+
+static pm_message_t loop_test_stream(const pm_message_t *msgs, size_t msg_count, pm_abort_signal_t *sig, void (*on_delta)(const char *, size_t, void *), void *dctx, void *vctx) {
+    (void)msgs; (void)msg_count; (void)sig; (void)on_delta; (void)dctx;
+    loop_test_ctx_t *lc = (loop_test_ctx_t *)vctx;
+    int t = lc->turn++;
+    if (lc->mode == 1) {
+        if (t == 0) {
+            pm_message_t m = pm_msg_assistant("", PM_STOP_LENGTH);
+            pm_msg_add_tool_call(&m, "t-trunc", "echo", "{\"value\":\"hel\"}");
+            return m;
+        }
+        return pm_msg_assistant("recovered", PM_STOP_STOP);
+    }
+    if (lc->mode == 2) {
+        if (t == 0) {
+            pm_message_t m = pm_msg_assistant("", PM_STOP_TOOL_USE);
+            pm_msg_add_tool_call(&m, "tool-1", "echo", "{\"value\":\"first\"}");
+            pm_msg_add_tool_call(&m, "tool-2", "echo", "{\"value\":\"second\"}");
+            return m;
+        }
+        return pm_msg_assistant("done parallel", PM_STOP_STOP);
+    }
+    if (lc->mode == 3) {
+        if (t == 0) {
+            pm_message_t m = pm_msg_assistant("", PM_STOP_TOOL_USE);
+            pm_msg_add_tool_call(&m, "ran", "echo", "{\"value\":\"a\"}");
+            pm_msg_add_tool_call(&m, "blocked", "echo", "{\"value\":\"b\"}");
+            return m;
+        }
+        return pm_msg_assistant("done hooks", PM_STOP_STOP);
+    }
+    return pm_msg_assistant("simple ok", PM_STOP_STOP);
+}
+
+static void loop_event_listener(const pm_agent_event_t *ev, pm_abort_signal_t *sig, void *vctx) {
+    (void)sig;
+    loop_test_ctx_t *lc = (loop_test_ctx_t *)vctx;
+    lc->events_seen[ev->type]++;
+    if (ev->type == PM_EV_TOOL_EXEC_END && ev->tool_call_id) {
+        if (lc->end_order[0]) strcat(lc->end_order, ",");
+        strcat(lc->end_order, ev->tool_call_id);
+    }
+    if (ev->type == PM_EV_MESSAGE_END && ev->message && ev->message->role == PM_ROLE_TOOL_RESULT && ev->message->tool_call_id) {
+        if (lc->result_order[0]) strcat(lc->result_order, ",");
+        strcat(lc->result_order, ev->message->tool_call_id);
+    }
+}
+
+static pm_before_tool_res_t hook_before_block(const pm_tool_call_t *tc, pm_json_val_t *args, pm_abort_signal_t *sig, void *ctx) {
+    (void)args; (void)sig; (void)ctx;
+    usleep(40000);
+    if (strcmp(tc->id, "blocked") == 0) {
+        return (pm_before_tool_res_t){ true, "blocked by policy", false };
+    }
+    return (pm_before_tool_res_t){ false, NULL, false };
+}
+
+static int test_agent_loop_ported(void) {
+    loop_test_ctx_t lc1;
+    memset(&lc1, 0, sizeof(lc1));
+    lc1.mode = 1;
+    pm_agent_config_t cfg1 = { .system_prompt = "sys", .stream_fn = loop_test_stream, .stream_ctx = &lc1 };
+    pm_agent_t ag1;
+    pm_agent_init(&ag1, &cfg1);
+    pm_tool_def_t et = { "echo", "Echo", "Echo", PM_TOOL_EXEC_PARALLEL, { "value" }, 1, NULL, echo_tool_exec, &lc1 };
+    pm_tool_registry_add(&ag1.tools, et);
+    pm_agent_subscribe(&ag1, loop_event_listener, &lc1);
+    pm_agent_prompt_text(&ag1, "go");
+    PM_ASSERT(lc1.tool_exec_count == 0, "length-truncated tool call must NOT execute");
+    PM_ASSERT(lc1.turn == 2, "loop continues after truncated tool call error");
+    PM_ASSERT(lc1.events_seen[PM_EV_AGENT_START] == 1 && lc1.events_seen[PM_EV_AGENT_END] == 1, "lifecycle events");
+    pm_agent_destroy(&ag1);
+
+    loop_test_ctx_t lc2;
+    memset(&lc2, 0, sizeof(lc2));
+    lc2.mode = 2;
+    pm_agent_config_t cfg2 = { .stream_fn = loop_test_stream, .stream_ctx = &lc2, .tool_execution = PM_TOOL_EXEC_PARALLEL };
+    pm_agent_t ag2;
+    pm_agent_init(&ag2, &cfg2);
+    pm_tool_def_t et2 = { "echo", "Echo", "Echo", PM_TOOL_EXEC_PARALLEL, { "value" }, 1, NULL, echo_tool_exec, &lc2 };
+    pm_tool_registry_add(&ag2.tools, et2);
+    pm_agent_subscribe(&ag2, loop_event_listener, &lc2);
+    pm_agent_prompt_text(&ag2, "parallel");
+    PM_ASSERT(strcmp(lc2.end_order, "tool-2,tool-1") == 0, "parallel completion order tool_execution_end");
+    PM_ASSERT(strcmp(lc2.result_order, "tool-1,tool-2") == 0, "source order toolResult messages");
+    pm_agent_destroy(&ag2);
+
+    loop_test_ctx_t lc3;
+    memset(&lc3, 0, sizeof(lc3));
+    lc3.mode = 3;
+    pm_agent_config_t cfg3 = {
+        .stream_fn = loop_test_stream,
+        .stream_ctx = &lc3,
+        .before_tool_call = hook_before_block,
+        .tool_execution = PM_TOOL_EXEC_SEQUENTIAL
+    };
+    pm_agent_t ag3;
+    pm_agent_init(&ag3, &cfg3);
+    pm_tool_def_t et3 = { "echo", "Echo", "Echo", PM_TOOL_EXEC_PARALLEL, { "value" }, 1, NULL, echo_tool_exec, &lc3 };
+    pm_tool_registry_add(&ag3.tools, et3);
+    pm_agent_prompt_text(&ag3, "hooks");
+    bool saw_ran = false, saw_blocked = false;
+    for (size_t i = 0; i < ag3.msg_count; i++) {
+        if (ag3.messages[i].role == PM_ROLE_TOOL_RESULT) {
+            if (strcmp(ag3.messages[i].tool_call_id, "ran") == 0) {
+                saw_ran = true;
+                PM_ASSERT(ag3.messages[i].has_duration && ag3.messages[i].duration_ms >= 20.0 && ag3.messages[i].duration_ms < 45.0, "duration excludes beforeToolCall hook");
+            }
+            if (strcmp(ag3.messages[i].tool_call_id, "blocked") == 0) {
+                saw_blocked = true;
+                PM_ASSERT(ag3.messages[i].is_error && !ag3.messages[i].has_duration, "blocked has no duration");
+            }
+        }
+    }
+    PM_ASSERT(saw_ran && saw_blocked, "saw ran and blocked results");
+
+    pm_agent_follow_up(&ag3, pm_msg_user("followup msg"));
+    PM_ASSERT(pm_agent_continue(&ag3) == 0, "continue drains followup");
+    PM_ASSERT(pm_agent_reset(&ag3) == 0, "reset ok when idle");
+    pm_agent_destroy(&ag3);
+    return 0;
+}
+
+static int test_session_and_compaction_ported(void) {
+    char path[] = "/tmp/pi-metal-sess-XXXXXX";
+    int fd = mkstemp(path);
+    PM_ASSERT(fd >= 0, "mkstemp");
+    close(fd);
+
+    pm_session_t s;
+    pm_session_init(&s, "/tmp", path, true);
+    pm_message_t m1 = pm_msg_user("old user msg");
+    pm_message_t m2 = pm_msg_assistant("old assistant", PM_STOP_STOP);
+    pm_message_t m3 = pm_msg_user("recent user msg");
+    const char *id1 = pm_session_append_message(&s, &m1);
+    const char *id2 = pm_session_append_message(&s, &m2);
+    char id2_copy[40];
+    strncpy(id2_copy, id2, sizeof(id2_copy) - 1);
+    id2_copy[39] = '\0';
+    const char *id3 = pm_session_append_message(&s, &m3);
+    char id3_copy[40];
+    strncpy(id3_copy, id3, sizeof(id3_copy) - 1);
+    id3_copy[39] = '\0';
+    (void)id1;
+    pm_session_append_context_edit(&s, id2_copy, NULL);
+    pm_session_append_compaction(&s, "Summary of old turns", id3_copy, 5000);
+    pm_msg_free(&m1);
+    pm_msg_free(&m2);
+    pm_msg_free(&m3);
+    pm_session_destroy(&s);
+
+    pm_session_t loaded;
+    PM_ASSERT(pm_session_load(&loaded, path) == 0, "session reload");
+    pm_message_t *proj = NULL;
+    size_t pcnt = pm_session_project(&loaded, &proj);
+    PM_ASSERT(pcnt == 2, "compaction projection count");
+    PM_ASSERT(strcmp(proj[0].text, "Summary of old turns") == 0, "summary first");
+    PM_ASSERT(strcmp(proj[1].text, "recent user msg") == 0, "kept msg second");
+    for (size_t i = 0; i < pcnt; i++) pm_msg_free(&proj[i]);
+    free(proj);
+    pm_session_destroy(&loaded);
+    unlink(path);
+    return 0;
+}
+
+static pm_message_t sub_worker_stream(const pm_message_t *msgs, size_t cnt, pm_abort_signal_t *sig, void (*on_delta)(const char *, size_t, void *), void *dctx, void *ctx) {
+    (void)sig; (void)on_delta; (void)dctx; (void)ctx;
+    const char *p = (cnt > 0 && msgs[cnt - 1].text) ? msgs[cnt - 1].text : "";
+    char out[128];
+    snprintf(out, sizeof(out), "sub-ok:%s", p);
+    return pm_msg_assistant(out, PM_STOP_STOP);
+}
+
+static int test_subagents_ported(void) {
+    pm_subagent_pool_t *pool = pm_subagent_pool_create(4);
+    PM_ASSERT(pool != NULL, "pool create");
+
+    pm_abort_signal_t pre_aborted;
+    pm_abort_init(&pre_aborted);
+    pm_abort_trigger(&pre_aborted);
+    pm_subagent_spec_t aspecs[5];
+    pm_subagent_result_t ares[5];
+    for (int i = 0; i < 5; i++) {
+        memset(&aspecs[i], 0, sizeof(aspecs[i]));
+        aspecs[i].id = (uint32_t)i;
+        aspecs[i].prompt = "work";
+        aspecs[i].stream_fn = sub_worker_stream;
+    }
+    PM_ASSERT(pm_subagent_run_batch(pool, aspecs, 5, 4, &pre_aborted, ares) == 0, "pre-aborted batch");
+    for (int i = 0; i < 5; i++) {
+        PM_ASSERT(atomic_load(&ares[i].status) == PM_SUB_ABORTED, "all aborted");
+    }
+    pm_subagent_results_free(ares, 5);
+
+    size_t n = 256;
+    pm_subagent_spec_t *specs = (pm_subagent_spec_t *)calloc(n, sizeof(pm_subagent_spec_t));
+    pm_subagent_result_t *res = (pm_subagent_result_t *)calloc(n, sizeof(pm_subagent_result_t));
+    for (size_t i = 0; i < n; i++) {
+        specs[i].id = (uint32_t)i;
+        specs[i].prompt = "fanout";
+        specs[i].stream_fn = sub_worker_stream;
+    }
+    PM_ASSERT(pm_subagent_run_batch(pool, specs, n, 64, NULL, res) == 0, "256 subagent batch");
+    for (size_t i = 0; i < n; i++) {
+        PM_ASSERT(atomic_load(&res[i].status) == PM_SUB_COMPLETED, "subagent completed");
+        PM_ASSERT(res[i].output && strcmp(res[i].output, "sub-ok:fanout") == 0, "subagent output");
+    }
+    pm_subagent_results_free(res, n);
+    free(specs);
+    free(res);
+    pm_subagent_pool_destroy(pool);
+    return 0;
+}
+
+static int test_tui_diff_ported(void) {
+    pm_tui_screen_t s;
+    PM_ASSERT(pm_tui_screen_init(&s, 100, 30) == 0, "tui init");
+    pm_tui_draw_text(&s, 2, 1, 40, "Hello Pi Metal", 14, 0x00F2F3F5u, 0x0017181Au, PM_ATTR_BOLD);
+    size_t b1 = pm_tui_diff_and_emit(&s);
+    PM_ASSERT(b1 > 0 && strstr(s.out_buf.data, "\x1b[?2026h") != NULL && strstr(s.out_buf.data, "\x1b[?2026l") != NULL, "sync output framing");
+
+    size_t b2 = pm_tui_diff_and_emit(&s);
+    PM_ASSERT(b2 == 0 && s.last_dirty_cells == 0, "static frame zero diff zero bytes");
+
+    pm_tui_put_cell(&s, 16, 1, '!', 0x00FF8A3Du, 0x0017181Au, PM_ATTR_BOLD);
+    size_t b3 = pm_tui_diff_and_emit(&s);
+    PM_ASSERT(b3 > 0 && s.last_dirty_cells == 1, "1 cell edit diffs exactly 1 cell");
+
+    pm_tui_screen_destroy(&s);
+    return 0;
+}
+
+static int test_metal_gpu_parity(void) {
+    pm_metal_info_t info;
+    PM_ASSERT(pm_metal_init(&info) == 0 && info.available, "metal init must succeed on macOS");
+    printf("  [metal parity: %s, metal4=%s]\n", info.device_name, info.metal4_active ? "true" : "false");
+
+    size_t clen = 64 * 1024;
+    void *cmem = NULL;
+    PM_ASSERT(posix_memalign(&cmem, 16384, clen) == 0, "aligned corpus");
+    uint8_t *corpus = (uint8_t *)cmem;
+    memset(corpus, 'a', clen);
+    const char *pat = "PI_METAL_KEY";
+    size_t plen = strlen(pat);
+    size_t positions[5] = { 17, 1024, 16380, 32768, 65000 };
+    for (int i = 0; i < 5; i++) memcpy(corpus + positions[i], pat, plen);
+
+    pm_gpu_match_t matches[32];
+    size_t mcnt = 0;
+    PM_ASSERT(pm_metal_grep_scan(corpus, clen, (const uint8_t *)pat, plen, false, matches, 32, &mcnt) == 0, "metal grep");
+    PM_ASSERT(mcnt == 5, "metal grep exact 5 matches");
+
+    uint32_t offs[128], lens[128];
+    uint64_t hashes[128];
+    uint32_t scores[128];
+    for (int i = 0; i < 128; i++) {
+        offs[i] = (uint32_t)(i * 512);
+        lens[i] = 512;
+    }
+    PM_ASSERT(pm_metal_batch_hash_score(corpus, offs, lens, 128, (const uint8_t *)"pi_metal_key", plen, hashes, scores) == 0, "metal batch hash");
+    for (int i = 0; i < 128; i++) {
+        uint64_t exp_h = pm_fnv1a64(corpus + offs[i], lens[i]);
+        PM_ASSERT(hashes[i] == exp_h, "metal fnv1a matches asm");
+    }
+    uint32_t total_score = 0;
+    for (int i = 0; i < 128; i++) total_score += scores[i];
+    PM_ASSERT(total_score == 4 || total_score == 5, "metal score matches hits inside doc chunks");
+    free(corpus);
+
+    size_t scnt = 4096;
+    pm_gpu_subagent_slot_t *slots = (pm_gpu_subagent_slot_t *)calloc(scnt, sizeof(pm_gpu_subagent_slot_t));
+    uint64_t exp_tok = 0, exp_tc = 0, exp_max_lat = 0;
+    uint32_t exp_comp = 0;
+    for (size_t i = 0; i < scnt; i++) {
+        slots[i].status = (i % 4 == 0) ? PM_SUB_FAILED : PM_SUB_COMPLETED;
+        slots[i].tool_calls = (uint32_t)(i % 7);
+        slots[i].tokens = 100 + i;
+        slots[i].latency_ticks = 500 + i * 3;
+        if (slots[i].status == PM_SUB_COMPLETED) exp_comp++;
+        exp_tok += slots[i].tokens;
+        exp_tc += slots[i].tool_calls;
+        if (slots[i].latency_ticks > exp_max_lat) exp_max_lat = slots[i].latency_ticks;
+    }
+    pm_gpu_subagent_summary_t sum;
+    PM_ASSERT(pm_metal_subagent_reduce(slots, scnt, &sum) == 0, "metal subagent reduce");
+    PM_ASSERT(sum.total_completed == exp_comp && sum.total_tokens == exp_tok && sum.total_tool_calls == exp_tc && sum.max_latency_ticks == exp_max_lat, "metal reduce exact parity");
+    free(slots);
+
+    pm_tool_registry_t reg;
+    pm_tool_registry_init(&reg);
+    pm_register_builtin_tools(&reg);
+    uint64_t qh[256];
+    int32_t gpu_idx[256];
+    const char *tnames[7] = { "read", "write", "edit", "ls", "find", "grep", "bash" };
+    for (int i = 0; i < 256; i++) {
+        const char *tn = tnames[i % 7];
+        qh[i] = pm_fnv1a64(tn, strlen(tn));
+    }
+    PM_ASSERT(pm_metal_batch_route(&reg.table, qh, 256, gpu_idx) == 0, "metal batch route");
+    for (int i = 0; i < 256; i++) {
+        const char *tn = tnames[i % 7];
+        int32_t cpu_idx = pm_tool_dispatch_asm(&reg.table, qh[i], tn, (uint32_t)strlen(tn));
+        PM_ASSERT(gpu_idx[i] == cpu_idx, "metal route matches asm dispatch");
+    }
+    pm_tool_registry_destroy(&reg);
+    return 0;
+}
+
+static size_t hook_transform_prune_last2(pm_message_t *msgs, size_t count, pm_abort_signal_t *sig, void *ctx) {
+    (void)sig; (void)ctx;
+    if (count <= 2) return count;
+    size_t drop = count - 2;
+    for (size_t i = 0; i < drop; i++) pm_msg_free(&msgs[i]);
+    memmove(&msgs[0], &msgs[drop], 2 * sizeof(pm_message_t));
+    memset(&msgs[2], 0, drop * sizeof(pm_message_t));
+    return 2;
+}
+
+typedef struct {
+    int turn;
+    size_t seen_llm_counts[4];
+    int mode;
+    int updates_seen;
+    pm_tool_update_cb captured_upd;
+    void *captured_uctx;
+} adv_agent_ctx_t;
+
+static pm_tool_result_t adv_tool_exec(const char *tcid, const pm_json_val_t *args, const char *cwd, pm_abort_signal_t *sig, pm_tool_update_cb on_upd, void *uctx, void *ud) {
+    (void)tcid; (void)args; (void)cwd; (void)sig;
+    adv_agent_ctx_t *ac = (adv_agent_ctx_t *)ud;
+    if (ac && on_upd) {
+        ac->captured_upd = on_upd;
+        ac->captured_uctx = uctx;
+        pm_tool_result_t p = pm_tool_result_ok("progress", 8);
+        on_upd(&p, uctx);
+        pm_tool_result_free(&p);
+    }
+    pm_tool_result_t r = pm_tool_result_ok("raw", 3);
+    if (ac && ac->mode == 2 && strcmp(tcid, "t1") == 0) r.terminate = true;
+    if (ac && ac->mode == 3) r.terminate = true;
+    return r;
+}
+
+static pm_after_tool_res_t adv_after_override(const pm_tool_call_t *tc, const pm_tool_result_t *res, pm_abort_signal_t *sig, void *ctx) {
+    (void)tc; (void)res; (void)sig; (void)ctx;
+    pm_after_tool_res_t a;
+    memset(&a, 0, sizeof(a));
+    a.override_content = true;
+    a.content = "overridden";
+    a.override_usage = true;
+    a.usage_total = 77;
+    return a;
+}
+
+static const char *adv_missing_err(const char *name, void *ctx) {
+    (void)name; (void)ctx;
+    return "Custom missing tool hint";
+}
+
+static pm_message_t adv_stream(const pm_message_t *msgs, size_t cnt, pm_abort_signal_t *sig, void (*on_delta)(const char *, size_t, void *), void *dctx, void *vctx) {
+    (void)msgs; (void)sig; (void)on_delta; (void)dctx;
+    adv_agent_ctx_t *ac = (adv_agent_ctx_t *)vctx;
+    int t = ac->turn++;
+    if (t < 4) ac->seen_llm_counts[t] = cnt;
+    if (ac->mode == 1) {
+        if (t == 0) {
+            pm_message_t m = pm_msg_assistant("", PM_STOP_TOOL_USE);
+            pm_msg_add_tool_call(&m, "m1", "nonexistent_tool", "{}");
+            return m;
+        }
+        return pm_msg_assistant("after missing", PM_STOP_STOP);
+    }
+    if (ac->mode == 2) {
+        if (t == 0) {
+            pm_message_t m = pm_msg_assistant("", PM_STOP_TOOL_USE);
+            pm_msg_add_tool_call(&m, "t1", "adv", "{}");
+            pm_msg_add_tool_call(&m, "t2", "adv", "{}");
+            return m;
+        }
+        return pm_msg_assistant("continued because t2 did not terminate", PM_STOP_STOP);
+    }
+    if (ac->mode == 3) {
+        pm_message_t m = pm_msg_assistant("", PM_STOP_TOOL_USE);
+        pm_msg_add_tool_call(&m, "t1", "adv", "{}");
+        return m;
+    }
+    return pm_msg_assistant("ok", PM_STOP_STOP);
+}
+
+static void adv_listener(const pm_agent_event_t *ev, pm_abort_signal_t *sig, void *vctx) {
+    (void)sig;
+    adv_agent_ctx_t *ac = (adv_agent_ctx_t *)vctx;
+    if (ev->type == PM_EV_TOOL_EXEC_UPDATE) ac->updates_seen++;
+}
+
+static int test_agent_advanced_ported(void) {
+    adv_agent_ctx_t ac;
+    memset(&ac, 0, sizeof(ac));
+    pm_agent_config_t cfg = {
+        .stream_fn = adv_stream,
+        .stream_ctx = &ac,
+        .transform_context = hook_transform_prune_last2
+    };
+    pm_agent_t ag;
+    pm_agent_init(&ag, &cfg);
+    pm_message_t batch[4] = {
+        pm_msg_user("old 1"),
+        pm_msg_assistant("old resp 1", PM_STOP_STOP),
+        pm_msg_user("old 2"),
+        pm_msg_user("new")
+    };
+    pm_agent_prompt_messages(&ag, batch, 4);
+    for (int i = 0; i < 4; i++) pm_msg_free(&batch[i]);
+    PM_ASSERT(ac.seen_llm_counts[0] == 2, "transformContext pruned to 2");
+    pm_agent_destroy(&ag);
+
+    memset(&ac, 0, sizeof(ac));
+    ac.mode = 1;
+    pm_agent_config_t cfg1 = {
+        .stream_fn = adv_stream,
+        .stream_ctx = &ac,
+        .missing_tool_error = adv_missing_err
+    };
+    pm_agent_init(&ag, &cfg1);
+    pm_agent_prompt_text(&ag, "call missing");
+    bool saw_custom_err = false;
+    for (size_t i = 0; i < ag.msg_count; i++) {
+        if (ag.messages[i].role == PM_ROLE_TOOL_RESULT && ag.messages[i].is_error &&
+            strstr(ag.messages[i].text, "Custom missing tool hint") != NULL) {
+            saw_custom_err = true;
+        }
+    }
+    PM_ASSERT(saw_custom_err, "missingToolError custom message");
+    pm_agent_destroy(&ag);
+
+    memset(&ac, 0, sizeof(ac));
+    ac.mode = 2;
+    pm_agent_config_t cfg2 = {
+        .stream_fn = adv_stream,
+        .stream_ctx = &ac,
+        .after_tool_call = adv_after_override,
+        .tool_execution = PM_TOOL_EXEC_SEQUENTIAL
+    };
+    pm_agent_init(&ag, &cfg2);
+    pm_tool_def_t td = { "adv", "adv", "adv", PM_TOOL_EXEC_SEQUENTIAL, {0}, 0, NULL, adv_tool_exec, &ac };
+    pm_tool_registry_add(&ag.tools, td);
+    pm_agent_subscribe(&ag, adv_listener, &ac);
+    pm_agent_prompt_text(&ag, "partial terminate");
+    PM_ASSERT(ac.turn == 2, "partial terminate continues to turn 2");
+    bool saw_override = false;
+    for (size_t i = 0; i < ag.msg_count; i++) {
+        if (ag.messages[i].role == PM_ROLE_TOOL_RESULT &&
+            strcmp(ag.messages[i].text, "overridden") == 0 &&
+            ag.messages[i].usage.total_tokens == 77) {
+            saw_override = true;
+        }
+    }
+    PM_ASSERT(saw_override, "afterToolCall content and usage override");
+    int upd_before = ac.updates_seen;
+    if (ac.captured_upd) {
+        pm_tool_result_t late = pm_tool_result_ok("late", 4);
+        ac.captured_upd(&late, ac.captured_uctx);
+        pm_tool_result_free(&late);
+    }
+    PM_ASSERT(ac.updates_seen == upd_before, "post-settlement onUpdate ignored");
+    pm_agent_destroy(&ag);
+
+    memset(&ac, 0, sizeof(ac));
+    ac.mode = 3;
+    pm_agent_config_t cfg3 = {
+        .stream_fn = adv_stream,
+        .stream_ctx = &ac,
+        .tool_execution = PM_TOOL_EXEC_SEQUENTIAL
+    };
+    pm_agent_init(&ag, &cfg3);
+    pm_tool_registry_add(&ag.tools, td);
+    pm_agent_prompt_text(&ag, "all terminate");
+    PM_ASSERT(ac.turn == 1, "all terminate stops after turn 1");
+    bool saw_tools_added = false;
+    for (size_t i = 0; i < ag.msg_count; i++) {
+        if (ag.messages[i].role == PM_ROLE_SYSTEM && ag.messages[i].tools_added_count == 1 &&
+            strcmp(ag.messages[i].tools_added[0], "adv") == 0) {
+            saw_tools_added = true;
+        }
+    }
+    PM_ASSERT(saw_tools_added, "tool loadout diffing toolsAdded");
+    pm_agent_destroy(&ag);
+    return 0;
+}
+
+static int test_edit_edge_cases_ported(void) {
+    char dir[] = "/tmp/pi-metal-edit-edge-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp");
+
+    pm_buf_t b;
+    pm_buf_init(&b, 16384);
+    for (int i = 1; i <= 600; i++) {
+        char ln[32];
+        snprintf(ln, sizeof(ln), "line %03d\n", i);
+        pm_buf_append_cstr(&b, ln);
+    }
+    char gapf[256];
+    snprintf(gapf, sizeof(gapf), "%s/gap.txt", dir);
+    write_file_raw(gapf, b.data, b.len);
+    pm_buf_free(&b);
+
+    pm_edit_op_t gops[3] = {
+        { { "line 100\n", 9 }, { "LINE 100\n", 9 } },
+        { { "line 300\n", 9 }, { "LINE 300\n", 9 } },
+        { { "line 500\n", 9 }, { "LINE 500\n", 9 } }
+    };
+    pm_tool_result_t gr = pm_exec_edit(dir, gapf, gops, 3, NULL);
+    PM_ASSERT(!gr.is_error && gr.diff != NULL, "600-line multi-edit");
+    PM_ASSERT(strstr(gr.diff, "LINE 100") != NULL && strstr(gr.diff, "LINE 300") != NULL && strstr(gr.diff, "LINE 500") != NULL, "all 3 hunks shown");
+    PM_ASSERT(strstr(gr.diff, "...") != NULL && strstr(gr.diff, "line 250") == NULL, "unchanged gap collapsed");
+    PM_ASSERT(pm_neon_count_byte((const uint8_t *)gr.diff, strlen(gr.diff), '\n') < 50, "compact diff");
+    pm_tool_result_free(&gr);
+
+    char origf[256];
+    snprintf(origf, sizeof(origf), "%s/orig.txt", dir);
+    write_file_raw(origf, "foo\nbar\nbaz\n", 12);
+    pm_edit_op_t niops[2] = {
+        { { "foo\n", 4 }, { "foo bar\n", 8 } },
+        { { "bar\n", 4 }, { "BAR\n", 4 } }
+    };
+    pm_tool_result_t nir = pm_exec_edit(dir, origf, niops, 2, NULL);
+    PM_ASSERT(!nir.is_error, "non-incremental edit ok");
+    pm_tool_result_free(&nir);
+    char *after = read_file_str(origf);
+    PM_ASSERT(after && strcmp(after, "foo bar\nBAR\nbaz\n") == 0, "matched against original");
+    free(after);
+
+    char atomf[256];
+    snprintf(atomf, sizeof(atomf), "%s/atomic.txt", dir);
+    write_file_raw(atomf, "alpha\nbeta\ngamma\n", 17);
+    pm_edit_op_t aops[2] = {
+        { { "alpha\n", 6 }, { "ALPHA\n", 6 } },
+        { { "missing\n", 8 }, { "MISSING\n", 8 } }
+    };
+    pm_tool_result_t ar = pm_exec_edit(dir, atomf, aops, 2, NULL);
+    PM_ASSERT(ar.is_error && strstr(ar.text, "Could not find") != NULL, "atomic edit fails");
+    pm_tool_result_free(&ar);
+    char *still = read_file_str(atomf);
+    PM_ASSERT(still && strcmp(still, "alpha\nbeta\ngamma\n") == 0, "no partial write on failure");
+    free(still);
+
+    char rof[256];
+    snprintf(rof, sizeof(rof), "%s/ro.txt", dir);
+    write_file_raw(rof, "hello\n", 6);
+    chmod(rof, 0444);
+    pm_edit_op_t roop = { { "hello", 5 }, { "world", 5 } };
+    pm_tool_result_t ror = pm_exec_edit(dir, rof, &roop, 1, NULL);
+    PM_ASSERT(ror.is_error && strstr(ror.text, "Error code: EACCES.") != NULL, "readonly EACCES");
+    pm_tool_result_free(&ror);
+    chmod(rof, 0644);
+
+    char legf[256];
+    snprintf(legf, sizeof(legf), "%s/legacy.txt", dir);
+    write_file_raw(legf, "before text\n", 12);
+    pm_tool_registry_t reg;
+    pm_tool_registry_init(&reg);
+    pm_register_builtin_tools(&reg);
+    const pm_tool_def_t *et = pm_tool_registry_find(&reg, "edit", 4);
+    PM_ASSERT(et != NULL && et->prepare_args != NULL, "edit prepare_args exists");
+    pm_arena_t arena;
+    pm_arena_init(&arena, 65536);
+    char leg_json[512];
+    snprintf(leg_json, sizeof(leg_json), "{\"path\":\"%s\",\"oldText\":\"before\",\"newText\":\"after\"}", legf);
+    const char *perr = NULL;
+    pm_json_val_t *parsed = pm_json_parse(&arena, leg_json, strlen(leg_json), &perr);
+    pm_json_val_t *prepped = et->prepare_args(&arena, parsed);
+    pm_tool_result_t legr = et->execute("leg1", prepped, dir, NULL, NULL, NULL, NULL);
+    PM_ASSERT(!legr.is_error, "legacy oldText/newText prepared and applied");
+    pm_tool_result_free(&legr);
+    char *lafter = read_file_str(legf);
+    PM_ASSERT(lafter && strcmp(lafter, "after text\n") == 0, "legacy edit content");
+    free(lafter);
+    pm_arena_destroy(&arena);
+    pm_tool_registry_destroy(&reg);
+
+    rm_rf_dir(dir);
+    return 0;
+}
+
+typedef struct {
+    char lines[8][128];
+    size_t count;
+} jsonl_cap_t;
+
+static void on_jsonl_cap(const char *line, size_t len, void *ctx) {
+    jsonl_cap_t *c = (jsonl_cap_t *)ctx;
+    if (c->count < 8) {
+        size_t n = len < 127 ? len : 127;
+        memcpy(c->lines[c->count], line, n);
+        c->lines[c->count][n] = '\0';
+        c->count++;
+    }
+}
+
+static int test_jsonl_unicode_framing_ported(void) {
+    pm_jsonl_reader_t jr;
+    pm_jsonl_init(&jr);
+    jsonl_cap_t cap;
+    memset(&cap, 0, sizeof(cap));
+    const char *chunk1 = "{\"text\":\"a\xE2\x80\xA8" "b\xE2\x80\xA9" "c\"}\r\n{\"n\":";
+    const char *chunk2 = "2}\n{\"last\":true}";
+    pm_jsonl_push(&jr, chunk1, strlen(chunk1), on_jsonl_cap, &cap);
+    pm_jsonl_push(&jr, chunk2, strlen(chunk2), on_jsonl_cap, &cap);
+    pm_jsonl_end(&jr, on_jsonl_cap, &cap);
+    pm_jsonl_free(&jr);
+
+    PM_ASSERT(cap.count == 3, "jsonl 3 lines preserving U+2028/U+2029");
+    PM_ASSERT(strstr(cap.lines[0], "\xE2\x80\xA8") != NULL && strstr(cap.lines[0], "\xE2\x80\xA9") != NULL, "unicode separators intact");
+    PM_ASSERT(strcmp(cap.lines[1], "{\"n\":2}") == 0, "chunk boundary joined");
+    PM_ASSERT(strcmp(cap.lines[2], "{\"last\":true}") == 0, "eof line flushed");
+    return 0;
+}
+
+typedef struct {
+    _Atomic(int) active;
+    _Atomic(int) peak;
+    _Atomic(int) started;
+    pm_abort_signal_t *sig;
+    bool trigger_abort;
+} conc_ctx_t;
+
+static pm_message_t conc_stream(const pm_message_t *msgs, size_t cnt, pm_abort_signal_t *sig, void (*on_delta)(const char *, size_t, void *), void *dctx, void *vctx) {
+    (void)msgs; (void)cnt; (void)sig; (void)on_delta; (void)dctx;
+    conc_ctx_t *cc = (conc_ctx_t *)vctx;
+    int cur = atomic_fetch_add(&cc->active, 1) + 1;
+    int prev = atomic_load(&cc->peak);
+    while (cur > prev && !atomic_compare_exchange_weak(&cc->peak, &prev, cur)) {}
+    int st = atomic_fetch_add(&cc->started, 1) + 1;
+    if (cc->trigger_abort && st >= 2 && cc->sig) pm_abort_trigger(cc->sig);
+    usleep(12000);
+    atomic_fetch_sub(&cc->active, 1);
+    return pm_msg_assistant("conc-ok", PM_STOP_STOP);
+}
+
+static int test_subagent_bounded_and_abort_ported(void) {
+    pm_subagent_pool_t *pool = pm_subagent_pool_create(8);
+    PM_ASSERT(pool != NULL, "pool");
+
+    conc_ctx_t cc;
+    memset(&cc, 0, sizeof(cc));
+    pm_subagent_spec_t specs[8];
+    pm_subagent_result_t res[8];
+    for (int i = 0; i < 8; i++) {
+        memset(&specs[i], 0, sizeof(specs[i]));
+        specs[i].id = (uint32_t)i;
+        specs[i].prompt = "work";
+        specs[i].stream_fn = conc_stream;
+        specs[i].stream_ctx = &cc;
+    }
+    PM_ASSERT(pm_subagent_run_batch(pool, specs, 8, 4, NULL, res) == 0, "bounded batch");
+    PM_ASSERT(atomic_load(&cc.peak) <= 4 && atomic_load(&cc.started) == 8, "peak concurrency <= 4");
+    pm_subagent_results_free(res, 8);
+
+    pm_abort_signal_t sig;
+    pm_abort_init(&sig);
+    memset(&cc, 0, sizeof(cc));
+    cc.sig = &sig;
+    cc.trigger_abort = true;
+    pm_subagent_spec_t specs2[12];
+    pm_subagent_result_t res2[12];
+    for (int i = 0; i < 12; i++) {
+        memset(&specs2[i], 0, sizeof(specs2[i]));
+        specs2[i].id = (uint32_t)i;
+        specs2[i].prompt = "hold";
+        specs2[i].stream_fn = conc_stream;
+        specs2[i].stream_ctx = &cc;
+    }
+    PM_ASSERT(pm_subagent_run_batch(pool, specs2, 12, 2, &sig, res2) == 0, "midflight abort batch");
+    int aborted_n = 0;
+    for (int i = 0; i < 12; i++) {
+        if (atomic_load(&res2[i].status) == PM_SUB_ABORTED) aborted_n++;
+    }
+    PM_ASSERT(aborted_n >= 6 && atomic_load(&cc.started) < 12, "queued tasks stopped by midflight abort");
+    pm_subagent_results_free(res2, 12);
+
+    pm_subagent_pool_destroy(pool);
+    return 0;
+}
+
+int pm_run_all_tests(void) {
+    g_tests_run = 0;
+    g_tests_failed = 0;
+    RUN_TEST(test_asm_arena_and_slab);
+    RUN_TEST(test_asm_lockfree_rings_and_mt);
+    RUN_TEST(test_asm_neon_strings_and_hash);
+    RUN_TEST(test_json_sse_jsonl_ported);
+    RUN_TEST(test_jsonl_unicode_framing_ported);
+    RUN_TEST(test_truncate_ported);
+    RUN_TEST(test_tools_read_write_edit_ported);
+    RUN_TEST(test_edit_edge_cases_ported);
+    RUN_TEST(test_tools_bash_ls_find_grep_ported);
+    RUN_TEST(test_agent_loop_ported);
+    RUN_TEST(test_agent_advanced_ported);
+    RUN_TEST(test_session_and_compaction_ported);
+    RUN_TEST(test_subagents_ported);
+    RUN_TEST(test_subagent_bounded_and_abort_ported);
+    RUN_TEST(test_tui_diff_ported);
+    RUN_TEST(test_metal_gpu_parity);
+    printf("pi-metal tests: %d passed, %d failed\n", g_tests_run - g_tests_failed, g_tests_failed);
+    return g_tests_failed == 0 ? 0 : 1;
+}
