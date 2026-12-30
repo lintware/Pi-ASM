@@ -25,18 +25,12 @@ l_ts_err:
 
 .p2align 2
 l_ts_snpr3:
-    mov x10, x30
-    mov x11, x0
-    mov w0, w2
-    bl _pm_sp
-    mov x2, x0
-    mov x0, x11
-    stp x29, x10, [sp, #-16]!
+    stp x29, x30, [sp, #-16]!
     mov x29, sp
     sub sp, sp, #32
     stp x3, x4, [sp, #0]
     str x5, [sp, #16]
-    bl _snprintf
+    bl _pm_snpr_id
     mov sp, x29
     ldp x29, x30, [sp], #16
     ret
@@ -104,22 +98,34 @@ l_ok_from_buf:
     b _pm_ep_20
 
 .p2align 2
+l_errf2:
+    mov w5, #1
+    b l_res_fmt
+
+.p2align 2
 l_ok_fmt:
+    mov w5, #0
+l_res_fmt:
     mov x9, x30
     bl _pm_pro_20
     sub sp, sp, #512
+    mov w20, w5
     mov x4, x2
     mov x3, x1
     mov w2, w0
     mov x0, sp
     mov x1, #512
     bl l_ts_snpr3
+    mov x8, x19
     cmp w0, #0
     sxtw x1, w0
     csel x1, x1, xzr, gt
-    mov x8, x19
     mov x0, sp
+    cbnz w20, Lrf_err
     bl _pm_tool_result_ok
+    b _pm_ep_20
+Lrf_err:
+    bl _pm_tool_result_err
     b _pm_ep_20
 
 .p2align 2
@@ -158,19 +164,13 @@ Lide_no:
 
 .p2align 2
 l_buf_fmt:
-    mov x10, x30
-    mov x11, x0
-    mov w0, w1
-    bl _pm_sp
-    mov x1, x0
-    mov x0, x11
-    stp x29, x10, [sp, #-16]!
+    stp x29, x30, [sp, #-16]!
     mov x29, sp
     sub sp, sp, #48
     stp x2, x3, [sp, #0]
     stp x4, x5, [sp, #16]
     str x6, [sp, #32]
-    bl _pm_buf_append_fmt
+    bl _pm_buf_fmt_id
     mov sp, x29
     ldp x29, x30, [sp], #16
     ret
@@ -199,20 +199,12 @@ l_fcntl3:
     ret
 
 .p2align 2
-l_errf2:
-    mov x9, x30
-    bl _pm_pro_20
-    sub sp, sp, #512
-    mov x4, x2
-    mov x3, x1
-    mov w2, w0
-    mov x0, sp
-    mov x1, #512
-    bl l_ts_snpr3
-    mov x8, x19
-    mov x0, sp
-    bl _pm_tool_result_err
-    b _pm_ep_20
+l_sep_dot:
+    cbz w1, Lsd_r
+    mov w1, #TS_DOT_SP
+    b _pm_bcs
+Lsd_r:
+    ret
 
 .p2align 2
 l_err_errno:
@@ -2048,28 +2040,22 @@ Lftl_chk_tr:
     add x1, sp, #104
     mov x2, #24
     bl _pm_format_size
-    mov w0, #TS_DOT_SP
-    mov w9, #TS_EMPTY
-    cmp w25, #0
-    csel w0, w0, w9, ne
-    bl _pm_sp
-    mov x2, x0
+    add x0, sp, #80
+    mov w1, w25
+    bl l_sep_dot
     add x0, sp, #80
     mov w1, #TS_SZ_LIM
-    add x3, sp, #104
+    add x2, sp, #104
     bl l_buf_fmt
     mov w25, #1
 Lftl_chk_lt:
     cbz w24, Lftl_close
-    mov w0, #TS_DOT_SP
-    mov w9, #TS_EMPTY
-    cmp w25, #0
-    csel w0, w0, w9, ne
-    bl _pm_sp
-    mov x2, x0
+    add x0, sp, #80
+    mov w1, w25
+    bl l_sep_dot
     add x0, sp, #80
     mov w1, #TS_SOME_TRUNC
-    mov x3, #PM_GREP_MAX_LINE_CHARS_V
+    mov x2, #PM_GREP_MAX_LINE_CHARS_V
     bl l_buf_fmt
 Lftl_close:
     add x0, sp, #80

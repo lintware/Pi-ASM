@@ -610,8 +610,8 @@ add_cstr("TS_EDIT_OK", "Successfully replaced %zu block(s) in %s.")
 add_cstr("TS_NL_NL_LB", "\n\n[")
 add_cstr("TS_LIM_REACHED", "%zu %s limit reached")
 add_cstr("TS_DOT_SP", ". ")
-add_cstr("TS_SZ_LIM", "%s%s limit reached")
-add_cstr("TS_SOME_TRUNC", "%sSome lines truncated to %d chars")
+add_cstr("TS_SZ_LIM", "%s limit reached")
+add_cstr("TS_SOME_TRUNC", "Some lines truncated to %d chars")
 add_cstr("TS_PATH_NOT_FOUND", "Path not found: %s")
 add_cstr("TS_NOT_A_DIR", "Not a directory: %s")
 add_cstr("TS_CANT_READ_DIR", "Cannot read directory: %s")
@@ -814,6 +814,19 @@ add_cstr("SS_FMT_ISO", "%Y-%m-%dT%H:%M:%SZ")
 if (len(RAW) + 8) & 1:
     RAW.append(0)
 
+add_bytes(
+    "RS_ERR_KEYS",
+    struct.pack("<6H", 0, OFFS["RS_PM_K_ERRMSG"], 0, OFFS["RS_K_MESSAGE"], OFFS["RS_K_DETAIL"], OFFS["RS_K_CODE"]),
+)
+add_bytes(
+    "RS_RTY_TBL",
+    bytes([0x2A, 0x23, 0x3F, 0x5B])
+    + struct.pack("<4H", OFFS["RS_TY_STR"], OFFS["RS_TY_INT"], OFFS["RS_TY_BOOL"], OFFS["RS_TY_ARR"]),
+)
+add_bytes(
+    "RS_MOD_DEFS",
+    struct.pack("<4H", OFFS["RS_OAI_DEF_MOD"], OFFS["RS_CODEX_DEF_MOD"], OFFS["RS_AZ_DEF_MOD"], OFFS["RS_RAD_DEF_MOD"]),
+)
 add_bytes(
     "TA_PK_HDRS",
     struct.pack("<4H", OFFS["TA_PK_HDR"], OFFS["TA_LG_HDR"], OFFS["TA_LO_HDR"], OFFS["TA_MT_HDR"]),

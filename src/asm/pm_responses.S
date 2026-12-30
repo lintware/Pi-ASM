@@ -39,18 +39,13 @@
 .equ OFF_RS_SLOTS, 280
 .equ SZ_RESP_STATE, 288
 
-.section __TEXT,__const
-.p2align 2
-Lrty_ch:
-    .byte 0x2a, 0x23, 0x3f, 0x5b
-.p2align 1
-Lrty_offs:
-    .hword RS_TY_STR, RS_TY_INT, RS_TY_BOOL, RS_TY_ARR
-Lrmod_defs:
-    .hword RS_OAI_DEF_MOD, RS_CODEX_DEF_MOD, RS_AZ_DEF_MOD, RS_RAD_DEF_MOD
-
 .section __TEXT,__text,regular,pure_instructions
 .subsections_via_symbols
+
+.p2align 2
+l_rjemit19:
+    mov x0, x19
+    b _pm_jemit
 
 .p2align 2
 l_rbcs19:
@@ -413,8 +408,9 @@ Lrts_p0:
     mov w23, #1
     mov x25, x21
     mov w26, #RS_TY_STR
-    adrp x9, Lrty_ch@PAGE
-    add x9, x9, Lrty_ch@PAGEOFF
+    mov w0, #RS_RTY_TBL
+    bl _pm_sp
+    mov x9, x0
     mov x10, #0
 Lrts_tchk:
     ldrb w11, [x9, x10]
@@ -622,7 +618,12 @@ Lrpj_try:
     mov x2, x21
     mov x3, #0
     bl _pm_json_parse
-    cbnz x0, Lrpj_ret
+    cbz x0, Lrpj_grow
+    ldr w9, [x0, #OFF_JVAL_TYPE]
+    cmp w9, #5
+    csel x0, x0, xzr, eq
+    b Lrpj_ret
+Lrpj_grow:
     ldr x24, [x19, #(OFF_RS_ARENA + OFF_ARENA_CAP)]
     ldr x25, [x19, #(OFF_RS_ARENA + OFF_ARENA_OFFSET)]
     cmp x24, x23
@@ -776,6 +777,30 @@ Lrje_ret:
     b _pm_ep_22
 
 .p2align 2
+l_rs_err_seq:
+    mov x9, x30
+    bl _pm_pro_22m
+    mov w0, #RS_ERR_KEYS
+    bl _pm_sp
+    mov x22, x0
+Lresq_l:
+    and w9, w21, #15
+    lsr w21, w21, #4
+    mov x0, x19
+    mov x1, x20
+    ldrh w2, [x22, w9, uxtw #1]
+    cbz w2, Lresq_obj
+    bl l_rs_jgs_err
+    b Lresq_c
+Lresq_obj:
+    bl l_rs_try_err_obj
+Lresq_c:
+    cbnz w0, Lresq_r
+    cbnz w21, Lresq_l
+Lresq_r:
+    b _pm_ep_22
+
+.p2align 2
 l_rs_extract_err_obj:
     cbz x1, Lreeo_no
     ldr w9, [x1, #OFF_JVAL_TYPE]
@@ -785,14 +810,8 @@ l_rs_extract_err_obj:
     bl _pm_pro_20m
     mov w9, #1
     str w9, [x19, #OFF_RS_HASERR]
-    mov w2, #RS_K_MESSAGE
-    bl l_rs_jgs_err
-    cbnz w0, Lreeo_yes
-    mov x0, x19
-    mov x1, x20
-    mov w2, #RS_K_CODE
-    bl l_rs_jgs_err
-Lreeo_yes:
+    mov w2, #0x53
+    bl l_rs_err_seq
     mov w0, #1
     b _pm_ep_20
 Lreeo_str:
@@ -1151,17 +1170,8 @@ Lhrs_f_def:
 Lhrs_err:
     mov x0, x19
     mov x1, x20
-    mov w2, #RS_K_MESSAGE
-    bl l_rs_jgs_err
-    cbnz w0, Lhrs_done
-    mov x0, x19
-    mov x1, x20
-    bl l_rs_try_err_obj
-    cbnz w0, Lhrs_done
-    mov x0, x19
-    mov x1, x20
-    mov w2, #RS_K_CODE
-    bl l_rs_jgs_err
+    mov w2, #0x523
+    bl l_rs_err_seq
 Lhrs_done:
     b _pm_ep_26
 
@@ -1297,17 +1307,8 @@ Lhps_err:
     str w9, [x19, #OFF_RS_HASERR]
     mov x0, x19
     mov x1, x20
-    mov w2, #RS_PM_K_ERRMSG
-    bl l_rs_jgs_err
-    cbnz w0, Lhps_done
-    mov x0, x19
-    mov x1, x20
-    bl l_rs_try_err_obj
-    cbnz w0, Lhps_done
-    mov x0, x19
-    mov x1, x20
-    mov w2, #RS_K_MESSAGE
-    bl l_rs_jgs_err
+    mov w2, #0x321
+    bl l_rs_err_seq
     cbnz w0, Lhps_done
     mov x0, x19
     mov w1, #RS_ERR_FAIL
@@ -1336,9 +1337,6 @@ l_resp_handle_sse:
     mov x2, x22
     bl l_rs_parse_json
     cbz x0, Lrhs_bad
-    ldr w9, [x0, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Lrhs_bad
     mov x23, x0
     mov w1, #RS_K_TYPE
     mov x2, sp
@@ -1400,18 +1398,11 @@ l_resp_parse_non_sse:
     ldp x1, x2, [x19, #OFF_RS_RAW]
     bl l_rs_parse_json
     cbz x0, Lrpns_done
-    ldr w9, [x0, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Lrpns_done
     mov x22, x0
     mov x0, x19
     mov x1, x22
-    bl l_rs_try_err_obj
-    cbnz w0, Lrpns_done
-    mov x0, x19
-    mov x1, x22
-    mov w2, #RS_K_DETAIL
-    bl l_rs_jgs_err
+    mov w2, #0x42
+    bl l_rs_err_seq
     cbnz w0, Lrpns_done
     ldr w9, [x19, #OFF_RS_MODE]
     cmp w9, #RESP_MODE_RADIUS
@@ -1481,23 +1472,10 @@ l_resp_parse_http_err:
     ldp x1, x2, [x19, #OFF_RS_RAW]
     bl l_rs_parse_json
     cbz x0, Lrphe_done
-    ldr w9, [x0, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Lrphe_done
-    mov x22, x0
+    mov x1, x0
     mov x0, x19
-    mov x1, x22
-    bl l_rs_try_err_obj
-    cbnz w0, Lrphe_done
-    mov x0, x19
-    mov x1, x22
-    mov w2, #RS_K_MESSAGE
-    bl l_rs_jgs_err
-    cbnz w0, Lrphe_done
-    mov x0, x19
-    mov x1, x22
-    mov w2, #RS_K_DETAIL
-    bl l_rs_jgs_err
+    mov w2, #0x432
+    bl l_rs_err_seq
 Lrphe_done:
     b _pm_ep_22
 
@@ -1878,10 +1856,9 @@ Lbrb_m_user:
     str x10, [sp, #80]
     ldp x9, x10, [x27, #OFF_BUF_DATA]
     stp x9, x10, [sp, #88]
-    mov x0, x19
     mov w1, #RS_SCR_RUSER_IMG
     add x2, sp, #80
-    bl _pm_jemit
+    bl l_rjemit19
     b Lbrb_mnext
 Lbrb_m_user_noimg:
     mov w1, #RS_J_RUSER_END
@@ -1893,10 +1870,9 @@ Lbrb_m_asst:
     cbz x3, Lbrb_m_atc
     add x1, sp, #72
     bl l_rcomma19
-    mov x0, x19
     mov w1, #RS_SCR_RASST
     add x2, x26, #OFF_MSG_TEXT
-    bl _pm_jemit
+    bl l_rjemit19
 Lbrb_m_atc:
     ldr x27, [x26, #OFF_MSG_TC_CNT]
     cbz x27, Lbrb_mnext
@@ -1917,10 +1893,9 @@ Lbrb_tcl:
     ldr x10, [sp, #128]
     ldr x9, [x10, #OFF_TC_NAME]
     str x9, [sp, #96]
-    mov x0, x19
     mov w1, #RS_SCR_RFC
     add x2, sp, #80
-    bl _pm_jemit
+    bl l_rjemit19
     ldr x10, [sp, #128]
     mov x0, x19
     ldp x1, x2, [x10, #OFF_TC_ARGS]
@@ -1949,10 +1924,9 @@ Lbrb_tr_def:
     mov x3, x0
 Lbrb_tr_ok:
     stp x2, x3, [sp, #96]
-    mov x0, x19
     mov w1, #RS_SCR_RFCOUT
     add x2, sp, #80
-    bl _pm_jemit
+    bl l_rjemit19
 Lbrb_mnext:
     add x25, x25, #1
     b Lbrb_mloop
@@ -2062,10 +2036,9 @@ Lbpm_m_user:
     cmp w9, #0
     csel w10, w10, w11, ne
     str x10, [sp, #128]
-    mov x0, x19
     mov w1, #RS_SCR_PM_USRI
     add x2, sp, #96
-    bl _pm_jemit
+    bl l_rjemit19
     b Lbpm_u_ts
 Lbpm_u_plain:
     mov w1, #RS_PM_J_USR0
@@ -2107,10 +2080,9 @@ Lbpm_a_tcl:
     ldr x10, [x26, #OFF_MSG_TCS]
     add x10, x10, x28, lsl #5
     str x10, [sp, #144]
-    mov x0, x19
     mov w1, #RS_SCR_PM_BTC
     mov x2, x10
-    bl _pm_jemit
+    bl l_rjemit19
     ldr x10, [sp, #144]
     mov x0, x19
     ldp x1, x2, [x10, #OFF_TC_ARGS]
@@ -2138,10 +2110,9 @@ Lbpm_a_pok:
     cmp x27, #0
     csel w10, w10, w11, ne
     str x10, [sp, #112]
-    mov x0, x19
     mov w1, #RS_SCR_PM_ATAIL
     add x2, sp, #96
-    bl _pm_jemit
+    bl l_rjemit19
     b Lbpm_u_ts
 Lbpm_m_tr:
     add x1, sp, #48
@@ -2156,10 +2127,9 @@ Lbpm_m_tr:
     cmp w9, #0
     csel w10, w10, w11, ne
     str x10, [sp, #128]
-    mov x0, x19
     mov w1, #RS_SCR_PM_TR
     add x2, sp, #96
-    bl _pm_jemit
+    bl l_rjemit19
     b Lbpm_u_ts
 Lbpm_mnext:
     add x25, x25, #1
@@ -2167,10 +2137,9 @@ Lbpm_mnext:
 Lbpm_end:
     ldr w9, [sp, #16]
     str x9, [sp, #96]
-    mov x0, x19
     mov w1, #RS_SCR_PM_END
     add x2, sp, #96
-    bl _pm_jemit
+    bl l_rjemit19
     b _pm_ep_28
 
 .p2align 2
@@ -2989,9 +2958,9 @@ Lrr_mod_env:
     ldrb w9, [x26]
     cbnz w9, Lrr_mod_ok
 Lrr_mod_def:
-    adrp x9, Lrmod_defs@PAGE
-    add x9, x9, Lrmod_defs@PAGEOFF
-    ldrh w0, [x9, w24, uxtw #1]
+    mov w0, #RS_MOD_DEFS
+    bl _pm_sp
+    ldrh w0, [x0, w24, uxtw #1]
     bl _pm_sp
     mov x26, x0
 Lrr_mod_ok:
@@ -3262,25 +3231,6 @@ Lrr_err_emit:
     bl _pm_buf_free
     b Lrr_cleanup
 Lrr_fin:
-    ldr w24, [x28, #OFF_RS_TCCNT]
-    ldr x25, [x28, #OFF_RS_SLOTS]
-    mov w21, #0
-    mov w20, #0
-    cbz x25, Lrr_fin_cntd
-Lrr_fin_cnt:
-    cmp w20, w24
-    b.hs Lrr_fin_cntd
-    mov x9, #SZ_RTC
-    madd x10, x20, x9, x25
-    ldr w11, [x10, #OFF_RTC_ACT]
-    cbz w11, Lrr_fin_cn
-    ldr w11, [x10, #OFF_RTC_DONE]
-    cbz w11, Lrr_fin_cn
-    add w21, w21, #1
-Lrr_fin_cn:
-    add w20, w20, #1
-    b Lrr_fin_cnt
-Lrr_fin_cntd:
     mov w0, #RS_EMPTY
     bl _pm_sp
     mov x22, x0
@@ -3292,22 +3242,22 @@ Lrr_fin_cntd:
     cmp x0, #0
     csel x0, x0, x22, ne
     ldr w1, [x28, #OFF_RS_STOP]
-    cbz w21, Lrr_mk
-    cbnz w1, Lrr_mk
-    mov w1, #1
-Lrr_mk:
     bl _pm_msg_assistant
+    ldr w24, [x28, #OFF_RS_TCCNT]
+    ldr x25, [x28, #OFF_RS_SLOTS]
     cbz x25, Lrr_usage
     mov w20, #0
+    mov w27, #0
 Lrr_add_tc:
     cmp w20, w24
-    b.hs Lrr_usage
+    b.hs Lrr_tc_stop
     mov x9, #SZ_RTC
     madd x21, x20, x9, x25
     ldr w10, [x21, #OFF_RTC_ACT]
     cbz w10, Lrr_add_nx
     ldr w10, [x21, #OFF_RTC_DONE]
     cbz w10, Lrr_add_nx
+    mov w27, #1
     ldp x1, x9, [x21, #OFF_RTC_ID]
     cmp x9, #0
     csel x1, x1, x22, ne
@@ -3322,6 +3272,11 @@ Lrr_add_tc:
 Lrr_add_nx:
     add w20, w20, #1
     b Lrr_add_tc
+Lrr_tc_stop:
+    cbz w27, Lrr_usage
+    ldr w9, [x19, #OFF_MSG_STOP]
+    cbnz w9, Lrr_usage
+    str w27, [x19, #OFF_MSG_STOP]
 Lrr_usage:
     add x14, x28, #OFF_RS_USAGE
     ldp x9, x10, [x14, #OFF_USG_IN]
