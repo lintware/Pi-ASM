@@ -1466,6 +1466,22 @@ static void on_abort_after_delta(const char *d, size_t len, void *ctx) {
     pm_abort_trigger(sig);
 }
 
+static int test_image_invalid(void) {
+    pm_provider_config_t cfg = {.kind = PM_PROV_OPENAI, .model = "test",
+        .base_url = "http://127.0.0.1:1", .api_key_env = "PM_TEST_OAI_KEY"};
+    setenv("PM_TEST_OAI_KEY", "dummy", 1);
+    setenv("PI_IMAGE_PATH", "/dev/null", 1);
+    pm_message_t m = pm_msg_user("check");
+    pm_message_t r = pm_provider_stream(&m, 1, NULL, NULL, NULL, &cfg);
+    unsetenv("PI_IMAGE_PATH");
+    unsetenv("PM_TEST_OAI_KEY");
+    PM_ASSERT(r.stop_reason == PM_STOP_ERROR && r.error_message &&
+              strstr(r.error_message, "PI_IMAGE_PATH"), "reject nonregular image locally");
+    pm_msg_free(&r);
+    pm_msg_free(&m);
+    return 0;
+}
+
 static int test_provider_anthropic_loopback(void) {
     char dir[] = "/tmp/pm-test-ant-XXXXXX";
     PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp ant");
@@ -1501,7 +1517,15 @@ static int test_provider_anthropic_loopback(void) {
     pm_register_builtin_tools(&ag.tools);
     pcfg.tools = &ag.tools;
 
+    char image[] = "/tmp/pi-image-XXXXXX";
+    int fd = mkstemp(image);
+    PM_ASSERT(fd >= 0 && write(fd, "\211PNG\r\n\032\n\0ab", 11) == 11, "binary fixture");
+    close(fd);
+    setenv("PI_IMAGE_PATH", image, 1);
     PM_ASSERT(pm_agent_prompt_text(&ag, "read hello.txt") == 0, "anthropic prompt");
+    unsetenv("PI_IMAGE_PATH");
+    unlink(image);
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"iVBORw0KGgoAYWI=\"}}]}"), "image wire block");
     PM_ASSERT(ag.error_message == NULL, "no error on anthropic 2-turn");
     PM_ASSERT(ag.msg_count >= 4, "user + assistant(tool) + toolResult + assistant");
     const pm_message_t *fin = &ag.messages[ag.msg_count - 1];
@@ -1568,7 +1592,15 @@ static int test_provider_openai_loopback(void) {
     pm_register_builtin_tools(&ag.tools);
     pcfg.tools = &ag.tools;
 
+    char image[] = "/tmp/pi-image-XXXXXX";
+    int fd = mkstemp(image);
+    PM_ASSERT(fd >= 0 && write(fd, "\211PNG\r\n\032\n\0ab", 11) == 11, "binary fixture");
+    close(fd);
+    setenv("PI_IMAGE_PATH", image, 1);
     PM_ASSERT(pm_agent_prompt_text(&ag, "read data.txt") == 0, "openai prompt");
+    unsetenv("PI_IMAGE_PATH");
+    unlink(image);
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgoAYWI=\"}}]}"), "image wire block");
     PM_ASSERT(ag.error_message == NULL, "no error on openai 2-turn");
     const pm_message_t *fin = &ag.messages[ag.msg_count - 1];
     PM_ASSERT(strcmp(fin->text, "OpenAI stream ok") == 0, "openai final streamed text");
@@ -2114,6 +2146,7 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_catalog_grok_opencode_pi_and_model_switch);
     RUN_TEST(test_metal_gpu_parity);
     RUN_TEST(test_subagent_tool_ported);
+    RUN_TEST(test_image_invalid);
     RUN_TEST(test_provider_anthropic_loopback);
     RUN_TEST(test_provider_openai_loopback);
     RUN_TEST(test_provider_opencode_session_header);
