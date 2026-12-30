@@ -96,7 +96,7 @@ Note: the entire pure ARM64 ASM engine including live HTTPS providers, Grok Buil
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/bench-startup-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="bench/charts/bench-startup-light.svg">
-  <img alt="Startup and RPC boot on Apple M3 Ultra: RPC JSONL boot 213.42 ms vs 3.65 ms (58.5x), cold --help 202.45 ms vs 4.39 ms (46.2x), cold --version 164.84 ms vs 4.60 ms (35.9x)." src="bench/charts/bench-startup-light.svg" width="100%">
+  <img alt="Startup and RPC boot on Apple M3 Ultra: RPC JSONL boot 213.42 ms vs 3.65 ms (58.5x), cold --help 202.45 ms vs 4.39 ms (46.2x), cold --version 164.84 ms vs 4.60 ms (35.9x)." src="bench/charts/bench-startup-light.svg">
 </picture>
 
 <details>
@@ -127,7 +127,7 @@ Note: the entire pure ARM64 ASM engine including live HTTPS providers, Grok Buil
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/bench-tools-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="bench/charts/bench-tools-light.svg">
-  <img alt="Tools, files, and sessions on Apple M3 Ultra: tool dispatch 100k 278.69 ms vs 8.332 ms (33.5x), event stream 10k 229.95 ms vs 23.35 ms (9.9x), transcript 100k 107.64 ms vs 58.50 ms (1.84x), file tools 41.91 ms vs 4.556 ms (9.2x), bash 20 execs 36.91 ms vs 28.35 ms (1.30x), multi-file edit 29.59 ms vs 4.053 ms (7.3x)." src="bench/charts/bench-tools-light.svg" width="100%">
+  <img alt="Tools, files, and sessions on Apple M3 Ultra: tool dispatch 100k 278.69 ms vs 8.332 ms (33.5x), event stream 10k 229.95 ms vs 23.35 ms (9.9x), transcript 100k 107.64 ms vs 58.50 ms (1.84x), file tools 41.91 ms vs 4.556 ms (9.2x), bash 20 execs 36.91 ms vs 28.35 ms (1.30x), multi-file edit 29.59 ms vs 4.053 ms (7.3x)." src="bench/charts/bench-tools-light.svg">
 </picture>
 
 <details>
@@ -193,7 +193,7 @@ All agent-loop and subagent benchmarks use scripted answers without a language m
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/bench-subagents-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="bench/charts/bench-subagents-light.svg">
-  <img alt="Agent loop and subagents (scripted answers, no model) on Apple M3 Ultra: skewed work-stealing 159.60 ms vs 0.867 ms (184.1x), 4,096 subagents 59.95 ms vs 2.400 ms (25.0x), 1,000-turn agent loop 34.40 ms vs 1.515 ms (22.7x), 1,024 subagents 15.79 ms vs 0.664 ms (23.8x), backpressure 1,024 max=32 11.31 ms vs 0.668 ms (16.9x)." src="bench/charts/bench-subagents-light.svg" width="100%">
+  <img alt="Agent loop and subagents (scripted answers, no model) on Apple M3 Ultra: skewed work-stealing 159.60 ms vs 0.867 ms (184.1x), 4,096 subagents 59.95 ms vs 2.400 ms (25.0x), 1,000-turn agent loop 34.40 ms vs 1.515 ms (22.7x), 1,024 subagents 15.79 ms vs 0.664 ms (23.8x), backpressure 1,024 max=32 11.31 ms vs 0.668 ms (16.9x)." src="bench/charts/bench-subagents-light.svg">
 </picture>
 
 <details>
@@ -236,7 +236,7 @@ All agent-loop and subagent benchmarks use scripted answers without a language m
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/bench-tui-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="bench/charts/bench-tui-light.svg">
-  <img alt="Terminal UI frame time on Apple M3 Ultra: 10k-line scroll 0.1983 vs 0.0062 ms/f (32.0x), markdown styling 0.1981 vs 0.0059 ms/f (33.8x), resize sweep 0.1439 vs 0.0443 ms/f (3.3x), 64-subagent dashboard 0.1025 vs 0.0066 ms/f (15.5x), token streaming 0.0645 vs 0.0033 ms/f (19.6x), editor 1-char update 0.0368 vs 0.0006 ms/f (58.1x)." src="bench/charts/bench-tui-light.svg" width="100%">
+  <img alt="Terminal UI frame time on Apple M3 Ultra: 10k-line scroll 0.1983 vs 0.0062 ms/f (32.0x), markdown styling 0.1981 vs 0.0059 ms/f (33.8x), resize sweep 0.1439 vs 0.0443 ms/f (3.3x), 64-subagent dashboard 0.1025 vs 0.0066 ms/f (15.5x), token streaming 0.0645 vs 0.0033 ms/f (19.6x), editor 1-char update 0.0368 vs 0.0006 ms/f (58.1x)." src="bench/charts/bench-tui-light.svg">
 </picture>
 
 <details>
@@ -275,7 +275,7 @@ Measured across 20 turns (700 to 780 SSE events, verified `4,480` streamed text 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/bench-streaming-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="bench/charts/bench-streaming-light.svg">
-  <img alt="Local test server streaming (20 turns, Python loopback HTTP server) on Apple M3 Ultra: OpenAI SSE 47.15 ms vs 9.958 ms (4.73x) and 174.6 MB vs 6.6 MB (26.5x less RAM); Anthropic SSE 44.35 ms vs 9.597 ms (4.62x) and 176.8 MB vs 5.6 MB (31.6x less RAM)." src="bench/charts/bench-streaming-light.svg" width="100%">
+  <img alt="Local test server streaming (20 turns, Python loopback HTTP server) on Apple M3 Ultra: OpenAI SSE 47.15 ms vs 9.958 ms (4.73x) and 174.6 MB vs 6.6 MB (26.5x less RAM); Anthropic SSE 44.35 ms vs 9.597 ms (4.62x) and 176.8 MB vs 5.6 MB (31.6x less RAM)." src="bench/charts/bench-streaming-light.svg">
 </picture>
 
 <details>
@@ -309,7 +309,7 @@ These GPU results compare Metal GPU compute kernels against JavaScript running o
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/bench-gpu-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="bench/charts/bench-gpu-light.svg">
-  <img alt="Metal 3 GPU vs JavaScript on CPU and Pi-ASM CPU NEON on Apple M3 Ultra: 8-pattern scan 64 MB 8.60 ms JS vs 9.32 ms CPU NEON vs 0.420 ms Metal 3 (20.5x vs JS); literal grep 256 MB 4.49 ms JS vs 4.72 ms CPU NEON vs 0.541 ms Metal 3 (8.3x vs JS); case-insensitive grep 64 MB 3.44 ms JS vs 2.54 ms CPU NEON vs 0.327 ms Metal 3 (10.5x vs JS); batch FNV-1a hash 65,536 docs 1,191.75 ms JS vs 65.85 ms CPU NEON vs 2.591 ms Metal 3 (460.0x vs JS)." src="bench/charts/bench-gpu-light.svg" width="100%">
+  <img alt="Metal 3 GPU vs JavaScript on CPU and Pi-ASM CPU NEON on Apple M3 Ultra: 8-pattern scan 64 MB 8.60 ms JS vs 9.32 ms CPU NEON vs 0.420 ms Metal 3 (20.5x vs JS); literal grep 256 MB 4.49 ms JS vs 4.72 ms CPU NEON vs 0.541 ms Metal 3 (8.3x vs JS); case-insensitive grep 64 MB 3.44 ms JS vs 2.54 ms CPU NEON vs 0.327 ms Metal 3 (10.5x vs JS); batch FNV-1a hash 65,536 docs 1,191.75 ms JS vs 65.85 ms CPU NEON vs 2.591 ms Metal 3 (460.0x vs JS)." src="bench/charts/bench-gpu-light.svg">
 </picture>
 
 <details>

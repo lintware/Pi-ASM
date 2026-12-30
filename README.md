@@ -8,7 +8,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="bench/charts/hero-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="bench/charts/hero-light.svg">
-    <img alt="Pi-ASM disk footprint: Pi 1.4.0 npm install 156 MB vs Pi-ASM single binary 101.8 KB, about 1,500x smaller." src="bench/charts/hero-light.svg" width="100%">
+    <img alt="Pi-ASM disk footprint: Pi 1.4.0 npm install 156 MB vs Pi-ASM single binary 101.8 KB, about 1,500x smaller." src="bench/charts/hero-light.svg">
   </picture>
 </p>
 
@@ -20,7 +20,7 @@
   <a href="BENCHMARKS.md">Full benchmarks</a>
 </p>
 
-Pi-ASM is a native macOS Apple Silicon port of the [Pi](https://github.com/earendil-works/pi) coding agent harness (v1.4.0), written in 100% pure ARM64 assembly, NEON SIMD, and Metal 3/4. Twenty `.S` modules (22,262 lines) with zero `.c` or `.m` files in `src/` compile to a single 101.8 KB Mach-O binary (47.2 KB gzip-9, 0 B `__DATA`, 10 B `__cstring`, 4 linked dylibs). It includes live HTTPS streaming for Anthropic and OpenAI providers, an interactive TUI with `/model` switcher, 7 core file and shell tools plus a model-callable `subagent` tool, v3 JSONL sessions, and 5 Metal compute kernels.
+Pi-ASM is a native macOS Apple Silicon port of the [Pi](https://github.com/earendil-works/pi) coding agent harness (v1.4.0). It streams from Anthropic, OpenAI, and compatible providers, edits files, runs shell commands, runs parallel subagents, and includes an interactive terminal UI with a `/model` switcher. The harness is written in 22,262 lines of ARM64 assembly and Metal with no C or Objective-C files in `src/`, compiling to a single 101.8 KB binary.
 
 ## Quickstart
 
@@ -35,24 +35,24 @@ make check-pure-asm
 
 ## Benchmarks
 
-Measured on Apple M3 Ultra (macOS 15.6, Metal 3) with 1 warmup and median of 7 strictly interleaved alternating trials against real `@earendil-works/pi-coding-agent` v1.4.0 on Node v25.7.0. Timings come from the 87,800 B pure-ASM build; the current binary is 101.8 KB after adding catalog discovery and the interactive TUI.
+Measured on Apple M3 Ultra against real Pi 1.4.0 on Node 25.7 ([method and hardware](BENCHMARKS.md#method-and-conditions)). Timings come from the 87,800 B pure-ASM build; the current binary is 101.8 KB after adding catalog discovery and the interactive TUI.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-startup-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-startup-light.svg">
-  <img alt="Cold start (--help) on Apple M3 Ultra: Pi 1.4.0 takes 202.45 ms vs Pi-ASM 4.39 ms (46.2x faster), linear scale from 0 ms." src="bench/charts/readme-startup-light.svg" width="100%">
+  <img alt="Cold start (--help) on Apple M3 Ultra: Pi 1.4.0 takes 202.45 ms vs Pi-ASM 4.39 ms (46.2x faster), linear scale from 0 ms." src="bench/charts/readme-startup-light.svg">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-memory-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-memory-light.svg">
-  <img alt="Peak memory (RSS) on Apple M3 Ultra: cold start 119.9 MB vs 2.7 MB, local Anthropic SSE 20 turns 176.8 MB vs 5.6 MB (31.6x less), TUI 10k-line scroll 269.9 MB vs 3.8 MB (71.0x less)." src="bench/charts/readme-memory-light.svg" width="100%">
+  <img alt="Peak memory (RSS) on Apple M3 Ultra: cold start 119.9 MB vs 2.7 MB, local Anthropic SSE 20 turns 176.8 MB vs 5.6 MB (31.6x less), TUI 10k-line scroll 269.9 MB vs 3.8 MB (71.0x less)." src="bench/charts/readme-memory-light.svg">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-subagents-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-subagents-light.svg">
-  <img alt="4,096 subagents (scripted answers, no model involved) on Apple M3 Ultra: total time 59.95 ms vs 2.400 ms (25.0x faster), peak memory 211.2 MB vs 6.4 MB (33.0x less)." src="bench/charts/readme-subagents-light.svg" width="100%">
+  <img alt="4,096 subagents (scripted answers, no model involved) on Apple M3 Ultra: total time 59.95 ms vs 2.400 ms (25.0x faster), peak memory 211.2 MB vs 6.4 MB (33.0x less)." src="bench/charts/readme-subagents-light.svg">
 </picture>
 
 Where the work is bound by the macOS kernel (`posix_spawn` for `bash`), APFS and DRAM throughput, or local loopback TCP sockets, the speedup is much smaller:
@@ -60,7 +60,7 @@ Where the work is bound by the macOS kernel (`posix_spawn` for `bash`), APFS and
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-honest-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-honest-light.svg">
-  <img alt="Where the speedup is smaller over Pi 1.4.0 on Apple M3 Ultra: bash commands 1.30x, transcript 100,000 messages 1.84x, local test server stream 4.73x, multi-file edits 7.3x." src="bench/charts/readme-honest-light.svg" width="100%">
+  <img alt="Where the speedup is smaller over Pi 1.4.0 on Apple M3 Ultra: bash commands 1.30x, transcript 100,000 messages 1.84x, local test server stream 4.73x, multi-file edits 7.3x." src="bench/charts/readme-honest-light.svg">
 </picture>
 
 | Workload | Pi 1.4.0 | Pi-ASM | Result |
@@ -72,7 +72,7 @@ Where the work is bound by the macOS kernel (`posix_spawn` for `bash`), APFS and
 | 4,096 subagents (scripted) | 59.95 ms | 2.400 ms | 25.0x faster |
 | TUI 10k-line scroll | 0.1983 ms/f | 0.0062 ms/f | 32.0x faster |
 
-See [BENCHMARKS.md](BENCHMARKS.md) for all 37 interleaved workloads on Apple M3 Ultra and Apple M5, `cntvct_el0` micro-op counters (1.24 ns lookup on M5, 1.79 ns on M3 Ultra, 986 ps arena alloc, 1.96 ns SPSC, 62.2 ns zero-copy JSON parse), Metal 3/4 CPU-vs-GPU crossover sweeps, binary size audit, and roofline analysis.
+See [BENCHMARKS.md](BENCHMARKS.md) for all 37 workloads on Apple M3 Ultra and Apple M5, hardware counter micro-ops, Metal 3/4 CPU-vs-GPU crossover sweeps, binary size audit, and roofline analysis.
 
 ## Providers and Configuration
 
@@ -133,7 +133,7 @@ Inside `--tui`, type `/model` to open the live-filtered model switcher (`Up`/`Do
 
 ## Architecture and Tests
 
-Zero `.c` or `.m` files exist in `src/` (enforced by `make check-pure-asm`). Production binaries link only 4 system dylibs (`libSystem`, `libobjc`, `libz`, `Metal`) and fit inside 5 `__TEXT` pages with `0 B` of on-disk `__DATA` and `10 B` of `__cstring`.
+Twenty `.S` modules (22,262 lines) using ARM64 assembly, NEON SIMD, and 5 Metal 3/4 compute kernels compile with zero `.c` or `.m` files in `src/` (enforced by `make check-pure-asm`). The `101.8 KB` Mach-O production binary (`47.2 KB` gzip-9) links only 4 system dylibs (`libSystem`, `libobjc`, `libz`, `Metal`), fits inside 5 `__TEXT` pages with `0 B` of on-disk `__DATA` and `10 B` of `__cstring`, and persists transcripts in v3 JSONL sessions.
 
 <details>
 <summary>Build outputs, module layout, and subagent tool architecture</summary>
