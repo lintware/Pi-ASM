@@ -196,6 +196,10 @@ All 24 suites in `tests/test_pi_ported.c` link `build/asm_*.o` and pass with zer
 
 </details>
 
+## Contributing
+
+Bug reports, tests and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the rules for the code and how to test a change.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Pi-ASM is a port of [Pi](https://github.com/earendil-works/pi) by Earendil Inc., which is also MIT licensed.
