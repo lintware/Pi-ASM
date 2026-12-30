@@ -2091,9 +2091,32 @@ static int test_catalog_grok_opencode_pi_and_model_switch(void) {
     return 0;
 }
 
+static int test_skill_prompt(void) {
+    char path[] = "/tmp/pi-skill-XXXXXX";
+    int fd = mkstemp(path);
+    PM_ASSERT(fd >= 0, "skill fixture");
+    const char doc[] = "---\r\nname: review\r\ndescription: internal\r\n---\r\nCheck bounds.\n";
+    PM_ASSERT(write(fd, doc, sizeof(doc)-1) == sizeof(doc)-1, "write skill");
+    char *text = pm_skill_prompt(path, "review this");
+    PM_ASSERT(text && !strcmp(text, "Check bounds.\n\nreview this"), "skill body before original prompt");
+    free(text);
+    char *args[] = {"pi", "--mock", "-p", "review this", "--skill", path, NULL};
+    PM_ASSERT(pm_run_cli(6, args) == 0, "CLI accepts skill");
+    PM_ASSERT(pm_run_cli(5, args) != 0, "missing skill argument");
+    PM_ASSERT(ftruncate(fd, 65537) == 0 && !pm_skill_prompt(path, "x"), "oversized skill");
+    PM_ASSERT(ftruncate(fd, 9) == 0 && !pm_skill_prompt(path, "x"), "unclosed frontmatter");
+    PM_ASSERT(ftruncate(fd, 0) == 0 && !pm_skill_prompt(path, "x"), "empty skill");
+    PM_ASSERT(pwrite(fd, "a\0b", 3, 0) == 3 && !pm_skill_prompt(path, "x"), "binary skill");
+    close(fd);
+    unlink(path);
+    PM_ASSERT(pm_run_cli(6, args) != 0, "no fallback on missing skill");
+    return 0;
+}
+
 int pm_run_all_tests(void) {
     g_tests_run = 0;
     g_tests_failed = 0;
+    RUN_TEST(test_skill_prompt);
     RUN_TEST(test_asm_arena_and_slab);
     RUN_TEST(test_asm_lockfree_rings_and_mt);
     RUN_TEST(test_asm_neon_strings_and_hash);
