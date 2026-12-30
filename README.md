@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="bench/charts/logo.png" alt="Pi-ASM logo: a brushed-metal bone engraved with pi" width="300">
+</p>
+
 <h1 align="center">Pi-ASM</h1>
 
 <p align="center">
@@ -20,7 +24,7 @@
   <a href="BENCHMARKS.md">Full benchmarks</a>
 </p>
 
-Pi-ASM is a native macOS Apple Silicon port of the [Pi](https://github.com/earendil-works/pi) coding agent harness (v1.4.0). It streams from Anthropic, OpenAI, and compatible providers, edits files, runs shell commands, runs parallel subagents, and includes an interactive terminal UI with a `/model` switcher. The harness is written in 22,262 lines of ARM64 assembly and Metal with no C or Objective-C files in `src/`, compiling to a single 101.8 KB binary.
+Pi-ASM is a native macOS Apple Silicon port of the [Pi](https://github.com/earendil-works/pi) coding agent harness (v1.4.0). It streams from Anthropic, OpenAI, and compatible providers, edits files, runs shell commands, runs parallel subagents, and includes an interactive terminal UI with a `/model` switcher. The harness is written in 22,262 lines of ARM64 assembly plus Metal GPU kernels, with no C or Objective-C files in `src/`, compiling to a single 101.8 KB binary.
 
 ## Quickstart
 
@@ -37,31 +41,39 @@ make check-pure-asm
 
 Measured on Apple M3 Ultra against real Pi 1.4.0 on Node 25.7 ([method and hardware](BENCHMARKS.md#method-and-conditions)). Timings come from the 87,800 B pure-ASM build; the current binary is 101.8 KB after adding catalog discovery and the interactive TUI.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-startup-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-startup-light.svg">
-  <img alt="Cold start (--help) on Apple M3 Ultra: Pi 1.4.0 takes 202.45 ms vs Pi-ASM 4.39 ms (46.2x faster), linear scale from 0 ms." src="bench/charts/readme-startup-light.svg">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-startup-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-startup-light.svg">
+    <img alt="Cold start (--help) on Apple M3 Ultra: Pi 1.4.0 takes 202.45 ms vs Pi-ASM 4.39 ms (46.2x faster), linear scale from 0 ms." src="bench/charts/readme-startup-light.svg">
+  </picture>
+</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-memory-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-memory-light.svg">
-  <img alt="Peak memory (RSS) on Apple M3 Ultra: cold start 119.9 MB vs 2.7 MB, local Anthropic SSE 20 turns 176.8 MB vs 5.6 MB (31.6x less), TUI 10k-line scroll 269.9 MB vs 3.8 MB (71.0x less)." src="bench/charts/readme-memory-light.svg">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-memory-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-memory-light.svg">
+    <img alt="Peak memory (RSS) on Apple M3 Ultra: cold start 119.9 MB vs 2.7 MB, local Anthropic SSE 20 turns 176.8 MB vs 5.6 MB (31.6x less), TUI 10k-line scroll 269.9 MB vs 3.8 MB (71.0x less)." src="bench/charts/readme-memory-light.svg">
+  </picture>
+</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-subagents-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-subagents-light.svg">
-  <img alt="4,096 subagents (scripted answers, no model involved) on Apple M3 Ultra: total time 59.95 ms vs 2.400 ms (25.0x faster), peak memory 211.2 MB vs 6.4 MB (33.0x less)." src="bench/charts/readme-subagents-light.svg">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-subagents-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-subagents-light.svg">
+    <img alt="4,096 subagents (scripted answers, no model involved) on Apple M3 Ultra: total time 59.95 ms vs 2.400 ms (25.0x faster), peak memory 211.2 MB vs 6.4 MB (33.0x less)." src="bench/charts/readme-subagents-light.svg">
+  </picture>
+</p>
 
 Where the work is bound by the macOS kernel (`posix_spawn` for `bash`), APFS and DRAM throughput, or local loopback TCP sockets, the speedup is much smaller:
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-honest-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-honest-light.svg">
-  <img alt="Where the speedup is smaller over Pi 1.4.0 on Apple M3 Ultra: bash commands 1.30x, transcript 100,000 messages 1.84x, local test server stream 4.73x, multi-file edits 7.3x." src="bench/charts/readme-honest-light.svg">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-honest-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-honest-light.svg">
+    <img alt="Where the speedup is smaller over Pi 1.4.0 on Apple M3 Ultra: bash commands 1.30x, transcript 100,000 messages 1.84x, local test server stream 4.73x, multi-file edits 7.3x." src="bench/charts/readme-honest-light.svg">
+  </picture>
+</p>
 
 | Workload | Pi 1.4.0 | Pi-ASM | Result |
 |---|---:|---:|---:|
