@@ -1599,9 +1599,7 @@ _atbl.append(0xFF)
 add_bytes("AS_PROV_TBL", bytes(_atbl))
 
 add_cstr("PS_EMPTY", "")
-add_cstr("PS_COMMA", ",")
 add_cstr("PS_EOBJ", "{}")
-add_cstr("PS_NL2", "\n\n")
 add_cstr("PS_LIBCURL", "/usr/lib/libcurl.4.dylib")
 add_cstr("PS_ANTH", "anthropic")
 add_cstr("PS_CLAUDE", "claude")
@@ -1616,16 +1614,8 @@ add_cstr("PS_DEF_OURL", "https://api.openai.com/v1")
 add_cstr("PS_DEF_AMOD", "claude-sonnet-4-20250514")
 add_cstr("PS_DEF_OMOD", "gpt-4o")
 add_cstr("PS_P_V1MSG", "/v1/messages")
-add_cstr("PS_P_V1", "/v1")
 add_cstr("PS_P_V1CHAT", "/v1/chat/completions")
-add_cstr("PS_P_V1RESP", "/v1/responses")
-add_cstr("PS_P_MSGS", "/messages")
 add_cstr("PS_P_COMPAT", "/compat")
-add_cstr("PS_P_OPENAI", "/openai")
-add_cstr("PS_P_GMOD", "/models/")
-add_cstr("PS_P_GSSE", ":streamGenerateContent?alt=sse")
-add_cstr("PS_P_BMOD", "/model/")
-add_cstr("PS_P_BCON", "/converse-stream")
 add_cstr("PS_ERR_AKEY", "Missing ANTHROPIC_API_KEY (or pass --base-url / --mock)")
 add_cstr("PS_ERR_OKEY", "Missing OPENAI_API_KEY (or pass --base-url / --mock)")
 add_cstr("PS_ERR_CURL", "Failed to load /usr/lib/libcurl.4.dylib")
@@ -1639,52 +1629,22 @@ add_cstr("PS_HDR_AVER", "anthropic-version: 2023-06-01")
 add_cstr("PS_HDR_AKEY", "x-api-key: ")
 add_cstr("PS_HDR_AUTH", "Authorization: Bearer ")
 add_cstr("PS_HDR_CFAIG", "cf-aig-authorization: Bearer ")
-add_cstr("PS_HDR_AZKEY", "api-key: ")
-add_cstr("PS_HDR_GOOG", "x-goog-api-key: ")
-add_cstr("PS_HDR_AMZD", "x-amz-date: ")
-add_cstr("PS_HDR_AMZS", "x-amz-content-sha256: ")
-add_cstr("PS_HDR_AMZT", "x-amz-security-token: ")
-add_cstr("PS_ENV_AZURL", "AZURE_OPENAI_BASE_URL")
-add_cstr("PS_ENV_AZRES", "AZURE_OPENAI_RESOURCE_NAME")
-add_cstr("PS_ENV_AZVER", "AZURE_OPENAI_API_VERSION")
-add_cstr("PS_ENV_AZMAP", "AZURE_OPENAI_DEPLOYMENT_NAME_MAP")
-add_cstr("PS_ENV_VPROJ", "GOOGLE_CLOUD_PROJECT")
-add_cstr("PS_ENV_VPROJ2", "GCLOUD_PROJECT")
-add_cstr("PS_ENV_VLOC", "GOOGLE_CLOUD_LOCATION")
-add_cstr("PS_POST", "POST")
-add_cstr("PS_BEDROCK", "bedrock")
-add_cstr("PS_AZ_FMT", "https://%s.openai.azure.com/openai/v1")
-add_cstr("PS_VX_APIK", "https://aiplatform.googleapis.com/v1/publishers/google/models/")
-add_cstr("PS_VX_ADC", "https://%s-aiplatform.googleapis.com")
-add_cstr("PS_VX_PATH", "/v1/projects/%s/locations/%s/publishers/google/models/")
-add_cstr("PS_BR_FMT", "https://bedrock-runtime.%s.amazonaws.com")
-add_cstr("PS_AZ_VERQ", "?api-version=")
-add_cstr("PS_ERR_AZ", "Missing Azure OpenAI base URL (set AZURE_OPENAI_BASE_URL or AZURE_OPENAI_RESOURCE_NAME)")
-add_cstr("PS_ERR_VX", "Missing Vertex AI credentials (set GOOGLE_CLOUD_API_KEY or ADC + GOOGLE_CLOUD_PROJECT + GOOGLE_CLOUD_LOCATION)")
-add_cstr("PS_ERR_BR", "Missing Amazon Bedrock credentials (set AWS_BEARER_TOKEN_BEDROCK, AWS_PROFILE, or AWS_ACCESS_KEY_ID)")
 add_cstr("PS_OC_HOST", "opencode.ai")
 add_cstr("PS_HDR_OCSID", "x-opencode-session: ses_%012llx%08x%08x")
-add_cstr("PS_HTTP", "HTTP ")
 add_cstr("PS_COLSP", ": ")
-add_cstr("PS_CURL_ERR", "curl error ")
 add_cstr("PS_DONE", "[DONE]")
 add_cstr("PS_TYPE", "type")
-add_cstr("PS_MSG_START", "message_start")
 add_cstr("PS_MESSAGE", "message")
 add_cstr("PS_USAGE", "usage")
-add_cstr("PS_CB_START", "content_block_start")
 add_cstr("PS_CBLOCK", "content_block")
 add_cstr("PS_TOOL_USE", "tool_use")
 add_cstr("PS_ID", "id")
 add_cstr("PS_NAME", "name")
-add_cstr("PS_CB_DELTA", "content_block_delta")
 add_cstr("PS_DELTA", "delta")
 add_cstr("PS_TXT_DELTA", "text_delta")
 add_cstr("PS_TEXT", "text")
 add_cstr("PS_INJ_DELTA", "input_json_delta")
 add_cstr("PS_PART_JSON", "partial_json")
-add_cstr("PS_CB_STOP", "content_block_stop")
-add_cstr("PS_MSG_DELTA", "message_delta")
 add_cstr("PS_STOP_RSN", "stop_reason")
 add_cstr("PS_ERROR", "error")
 add_cstr("PS_CHOICES", "choices")
@@ -1708,16 +1668,12 @@ add_cstr("PS_J_PARAMS", ',"parameters":')
 add_cstr("PS_J_CC", '}}')
 add_cstr("PS_J_MSGS", ',"messages":[')
 add_cstr("PS_J_R_SYS", '{"role":"system","content":')
-add_cstr("PS_IMAGE_ENV", "PI_IMAGE_PATH")
 add_cstr("PS_IMAGE_ERR", "PI_IMAGE_PATH: expected a readable regular PNG or JPEG up to 3 MiB")
-add_cstr("PS_BASE64", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
 add_cstr("PS_IMAGE_A", '},{"type":"image","source":{"type":"base64","media_type":"image/')
 add_cstr("PS_IMAGE_O", '},{"type":"image_url","image_url":{"url":"data:image/')
 add_cstr("PS_IMAGE_DATA", '","data":"')
 add_cstr("PS_IMAGE_URI", ';base64,')
 add_cstr("PS_IMAGE_END", '"}}]}')
-add_cstr("PS_PNG", "png")
-add_cstr("PS_JPEG", "jpeg")
 add_cstr("PS_J_R_USER", '{"role":"user","content":')
 add_cstr("PS_J_R_ASST", '{"role":"assistant","content":')
 add_cstr("PS_J_R_AARR", '{"role":"assistant","content":[')
@@ -1737,18 +1693,44 @@ add_cstr("PS_J_OA_TCARG", ',"arguments":')
 add_cstr("PS_J_ARR_END", ']}')
 add_cstr("PS_TRUE", "true")
 add_cstr("PS_FALSE", "false")
-add_cstr("PS_SC_HEAD", '{"type":"object","properties":{')
-add_cstr("PS_SC_REQ", ',"required":[')
-add_cstr("PS_TY_STR", ':{"type":"string"}')
-add_cstr("PS_TY_INT", ':{"type":"integer"}')
-add_cstr("PS_TY_BOOL", ':{"type":"boolean"}')
-add_cstr("PS_TY_ARR", ':{"type":"array"}')
+
+add_cstr_list("PS_ANTH_EV_TBL", [
+    "message_start",
+    "content_block_start",
+    "content_block_delta",
+    "content_block_stop",
+    "message_delta",
+    "error",
+])
+add_script("PS_SCR_IMG_A", [
+    (OP_LIT, "PS_IMAGE_A"),
+    (OP_LIT_SLOT, 0),
+    (OP_LIT, "PS_IMAGE_DATA"),
+    (OP_RAW, 1),
+    (OP_LIT, "PS_IMAGE_END"),
+])
+add_script("PS_SCR_IMG_O", [
+    (OP_LIT, "PS_IMAGE_O"),
+    (OP_LIT_SLOT, 0),
+    (OP_LIT, "PS_IMAGE_URI"),
+    (OP_RAW, 1),
+    (OP_LIT, "PS_IMAGE_END"),
+])
+add_script("PS_SCR_HDR", [
+    (OP_KV, "PS_J_MODEL", 0),
+    (OP_KV_U64, "PS_J_MAXTOK", 1),
+    (OP_LIT, "PS_J_STREAM"),
+])
+for _tname, _tkeys in (
+    ("TOOL_FMT_ANTH", ("PS_J_TOOLS", "PS_J_AN_T0", "PS_J_DESC", "PS_J_INSCH", "RS_RBRACE", "RS_RBRACK")),
+    ("TOOL_FMT_OAI_CHAT", ("PS_J_TOOLS", "PS_J_OA_T0", "PS_J_DESC", "PS_J_PARAMS", "PS_J_CC", "RS_RBRACK")),
+):
+    add_bytes(_tname, struct.pack("<6H", *(OFFS[k] for k in _tkeys)))
 
 add_bytes(
     "PS_CURL_SYMS",
     b"curl_easy_init\0curl_easy_setopt\0curl_slist_append\0curl_easy_perform\0curl_easy_getinfo\0curl_slist_free_all\0curl_easy_cleanup\0",
 )
-OFFS["PS_SCHEMA_TBL"] = OFFS["RS_SCHEMA_TBL"]
 add_bytes("PS_STOP_TBL", b"tool_use\0max_tokens\0end_turn\0tool_calls\0length\0stop\0\0")
 add_bytes("PS_STOP_VALS", bytes([1, 2, 0, 1, 2, 0]))
 add_bytes(
