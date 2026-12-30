@@ -1,0 +1,2 @@
+src/asm/*.S linguist-language=Assembly
+include/*.inc linguist-language=Assembly
