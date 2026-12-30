@@ -509,10 +509,101 @@ static int test_openai_responses_image_abort_and_errors(void) {
     return 0;
 }
 
+static int test_azure_responses_and_config(void) {
+    char dir[] = "/tmp/pm-test-az-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp az");
+    char fpath[256];
+    snprintf(fpath, sizeof(fpath), "%s/az.txt", dir);
+    write_file_raw(fpath, "AZURE_RESPONSES_OK\n", 19);
+
+    pm_provider_config_t miss_cfg;
+    memset(&miss_cfg, 0, sizeof(miss_cfg));
+    miss_cfg.kind = PM_PROV_AZURE_RESPONSES;
+    miss_cfg.provider_name = "azure";
+    miss_cfg.model = "gpt-5.4";
+    unsetenv("AZURE_OPENAI_BASE_URL");
+    unsetenv("AZURE_OPENAI_RESOURCE_NAME");
+    unsetenv("AZURE_OPENAI_API_VERSION");
+    unsetenv("AZURE_OPENAI_DEPLOYMENT_NAME_MAP");
+    setenv("AZURE_OPENAI_API_KEY", "az_key_missing_url", 1);
+    pm_message_t um = pm_msg_user("check az");
+    pm_message_t mr = pm_responses_stream(&um, 1, NULL, NULL, NULL, &miss_cfg);
+    PM_ASSERT(mr.stop_reason == PM_STOP_ERROR && mr.error_message &&
+              strstr(mr.error_message, "AZURE_OPENAI_BASE_URL") != NULL, "azure missing url error");
+    pm_msg_free(&mr);
+
+    char turn1[2048];
+    snprintf(turn1, sizeof(turn1),
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_az_1\",\"call_id\":\"call_az_1\",\"name\":\"read\",\"arguments\":\"\"}}\n\n"
+        "data: {\"type\":\"response.function_call_arguments.delta\",\"output_index\":0,\"delta\":\"{\\\"path\\\":\\\"%s\\\"}\"}\n\n"
+        "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_az_1\",\"call_id\":\"call_az_1\",\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"%s\\\"}\"}}\n\n"
+        "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":40,\"output_tokens\":10,\"total_tokens\":50}}}\n\n",
+        fpath, fpath);
+    const char *turn2 =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"Azure done!\"}\n\n"
+        "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":90,\"output_tokens\":12,\"total_tokens\":102}}}\n\n";
+
+    mock_srv_t srv;
+    PM_ASSERT(mock_srv_start(&srv, 2) == 0, "start az mock");
+    srv.responses[0] = turn1;
+    srv.responses[1] = turn2;
+    pthread_t th;
+    pthread_create(&th, NULL, mock_srv_thread, &srv);
+
+    char az_url[128];
+    snprintf(az_url, sizeof(az_url), "http://127.0.0.1:%d/openai/v1", srv.port);
+    setenv("AZURE_OPENAI_BASE_URL", az_url, 1);
+    setenv("AZURE_OPENAI_API_VERSION", "2025-03-01-preview", 1);
+    setenv("AZURE_OPENAI_DEPLOYMENT_NAME_MAP", "gpt-5.4=my-gpt54-deploy, other=foo", 1);
+    setenv("AZURE_OPENAI_API_KEY", "test_azure_key_123", 1);
+
+    pm_agent_t ag;
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_AZURE_RESPONSES;
+    pcfg.provider_name = "azure";
+    pcfg.model = "gpt-5.4";
+    pcfg.api_key_env = "AZURE_OPENAI_API_KEY";
+    pcfg.max_tokens = 256;
+
+    pm_agent_config_t acfg;
+    memset(&acfg, 0, sizeof(acfg));
+    acfg.cwd = dir;
+    acfg.stream_fn = pm_responses_stream;
+    acfg.stream_ctx = &pcfg;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read az.txt") == 0, "azure prompt ok");
+    PM_ASSERT(ag.error_message == NULL, "no azure error");
+    const pm_message_t *fin = &ag.messages[ag.msg_count - 1];
+    PM_ASSERT(fin->text && strcmp(fin->text, "Azure done!") == 0, "azure streamed text");
+    PM_ASSERT(strcmp(srv.req_paths[0], "/openai/v1/responses?api-version=2025-03-01-preview") == 0, "azure path + api-version");
+    PM_ASSERT(strcasestr(srv.req_headers[0], "api-key: test_azure_key_123") != NULL, "azure api-key header");
+    PM_ASSERT(strcasestr(srv.req_headers[0], "Authorization:") == NULL, "azure omits bearer header");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"model\":\"my-gpt54-deploy\"") != NULL, "azure deployment mapping");
+    PM_ASSERT(strstr(srv.req_bodies[1], "AZURE_RESPONSES_OK") != NULL, "azure tool output");
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+    pm_agent_destroy(&ag);
+    unsetenv("AZURE_OPENAI_BASE_URL");
+    unsetenv("AZURE_OPENAI_API_VERSION");
+    unsetenv("AZURE_OPENAI_DEPLOYMENT_NAME_MAP");
+    unsetenv("AZURE_OPENAI_API_KEY");
+    pm_msg_free(&um);
+    rm_rf_dir(dir);
+    return 0;
+}
+
 int main(void) {
     RUN_TEST(test_codex_responses_multiturn_and_long_jwt);
     RUN_TEST(test_codex_bad_jwt_and_oversized_token);
     RUN_TEST(test_openai_responses_image_abort_and_errors);
+    RUN_TEST(test_azure_responses_and_config);
     printf("responses tests: %d run, %d failed\n", g_tests_run, g_tests_failed);
     return g_tests_failed ? 1 : 0;
 }

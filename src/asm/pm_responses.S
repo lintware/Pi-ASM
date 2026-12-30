@@ -2218,6 +2218,382 @@ Lrou_done:
     b _pm_ep_22
 
 .p2align 2
+l_az_prov_id:
+    cbz x0, Lazp_def
+    ldr x9, [x0, #OFF_PCFG_PNAME]
+    cbz x9, Lazp_def
+    ldrb w10, [x9]
+    cbz w10, Lazp_def
+    mov x0, x9
+    ret
+Lazp_def:
+    mov w0, #RS_AZ_PROV
+    b l_rsp
+
+.p2align 2
+l_is_az_host:
+    mov x9, x30
+    bl _pm_pro_22m
+    mov w0, #RS_AZ_H1
+    bl l_rsp
+    mov x2, x0
+    mov x0, x19
+    mov x1, x20
+    bl l_rends_with
+    cbnz w0, Liah_yes
+    mov w0, #RS_AZ_H2
+    bl l_rsp
+    mov x2, x0
+    mov x0, x19
+    mov x1, x20
+    bl l_rends_with
+    cbnz w0, Liah_yes
+    mov w0, #RS_AZ_H3
+    bl l_rsp
+    mov x2, x0
+    mov x0, x19
+    mov x1, x20
+    bl l_rends_with
+    b _pm_ep_22
+Liah_yes:
+    mov w0, #1
+    b _pm_ep_22
+
+.p2align 2
+l_resolve_azure_url:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #576
+    mov x0, x20
+    bl l_az_prov_id
+    mov x21, x0
+    mov w0, #RS_AZ_ENV_URL
+    bl l_rsp
+    mov x1, x0
+    mov x0, x21
+    mov x2, sp
+    mov x3, #512
+    bl _pm_auth_get_env
+    cbz w0, Lrau_res
+    mov x0, x19
+    mov x1, sp
+    bl _pm_buf_append_cstr
+    b Lrau_norm
+Lrau_res:
+    mov w0, #RS_AZ_ENV_RES
+    bl l_rsp
+    mov x1, x0
+    mov x0, x21
+    mov x2, sp
+    mov x3, #512
+    bl _pm_auth_get_env
+    cbz w0, Lrau_cfg
+    mov w1, #RS_AZ_HTTPS
+    bl l_rbcs19
+    mov x0, x19
+    mov x1, sp
+    bl _pm_buf_append_cstr
+    mov w1, #RS_AZ_DOMAIN
+    bl l_rbcs19
+    b Lrau_norm
+Lrau_cfg:
+    cbz x20, Lrau_miss
+    ldr x22, [x20, #OFF_PCFG_URL]
+    cbz x22, Lrau_miss
+    ldrb w9, [x22]
+    cbz w9, Lrau_miss
+    mov x0, x19
+    mov x1, x22
+    bl _pm_buf_append_cstr
+Lrau_norm:
+    mov x0, x19
+    bl l_strip_slashes
+    ldp x22, x23, [x19, #OFF_BUF_DATA]
+    mov x24, #0
+Lrau_sch:
+    add x9, x24, #2
+    cmp x9, x23
+    b.hs Lrau_resp
+    ldrb w10, [x22, x24]
+    cmp w10, #0x3a
+    b.ne Lrau_sch_nx
+    add x11, x24, #1
+    ldrb w10, [x22, x11]
+    cmp w10, #0x2f
+    b.ne Lrau_sch_nx
+    add x11, x24, #2
+    ldrb w10, [x22, x11]
+    cmp w10, #0x2f
+    b.eq Lrau_host
+Lrau_sch_nx:
+    add x24, x24, #1
+    b Lrau_sch
+Lrau_host:
+    add x24, x24, #3
+    mov x25, x24
+Lrau_hend:
+    cmp x25, x23
+    b.hs Lrau_hchk
+    ldrb w10, [x22, x25]
+    cmp w10, #0x2f
+    b.eq Lrau_hchk
+    cmp w10, #0x3f
+    b.eq Lrau_hchk
+    cmp w10, #0x3a
+    b.eq Lrau_hchk
+    add x25, x25, #1
+    b Lrau_hend
+Lrau_hchk:
+    add x0, x22, x24
+    sub x1, x25, x24
+    bl l_is_az_host
+    cbz w0, Lrau_resp
+    mov x26, x25
+Lrau_pstart:
+    cmp x26, x23
+    b.hs Lrau_pend
+    ldrb w10, [x22, x26]
+    cmp w10, #0x2f
+    b.eq Lrau_pend
+    cmp w10, #0x3f
+    b.eq Lrau_pend
+    add x26, x26, #1
+    b Lrau_pstart
+Lrau_pend:
+    mov x27, x26
+Lrau_pq:
+    cmp x27, x23
+    b.hs Lrau_ptrim
+    ldrb w10, [x22, x27]
+    cmp w10, #0x3f
+    b.eq Lrau_ptrim
+    add x27, x27, #1
+    b Lrau_pq
+Lrau_ptrim:
+    cmp x27, x26
+    b.ls Lrau_pmatch
+    sub x9, x27, #1
+    ldrb w10, [x22, x9]
+    cmp w10, #0x2f
+    b.ne Lrau_pmatch
+    mov x27, x9
+    b Lrau_ptrim
+Lrau_pmatch:
+    sub x28, x27, x26
+    cbz x28, Lrau_rewrite
+    add x0, x22, x26
+    mov x1, x28
+    mov w2, #RS_AZ_OPENAI_P
+    bl l_rseq
+    cbnz w0, Lrau_rewrite
+    add x0, x22, x26
+    mov x1, x28
+    mov w2, #RS_AZ_OAI_V1R
+    bl l_rseq
+    cbz w0, Lrau_resp
+Lrau_rewrite:
+    str x26, [x19, #OFF_BUF_LEN]
+    strb wzr, [x22, x26]
+    mov w1, #RS_AZ_OAI_V1
+    bl l_rbcs19
+Lrau_resp:
+    mov x0, x19
+    bl l_strip_slashes
+    ldr x0, [x19, #OFF_BUF_DATA]
+    mov w1, #0x3f
+    bl _strchr
+    mov x22, x0
+    cbnz x22, Lrau_resp_q
+    mov w0, #RS_P_RESP
+    bl l_rsp
+    mov x2, x0
+    ldp x0, x1, [x19, #OFF_BUF_DATA]
+    bl l_rends_with
+    cbnz w0, Lrau_ver
+    mov w1, #RS_P_RESP
+    bl l_rbcs19
+    b Lrau_ver
+Lrau_resp_q:
+    ldr x23, [x19, #OFF_BUF_DATA]
+    sub x24, x22, x23
+    mov w0, #RS_P_RESP
+    bl l_rsp
+    mov x2, x0
+    mov x0, x23
+    mov x1, x24
+    bl l_rends_with
+    cbnz w0, Lrau_ver
+    add x0, sp, #512
+    mov x1, #64
+    bl _pm_buf_init
+    add x0, sp, #512
+    mov x1, x22
+    bl _pm_buf_append_cstr
+    str x24, [x19, #OFF_BUF_LEN]
+    strb wzr, [x23, x24]
+    mov x0, x19
+    bl l_strip_slashes
+    mov w1, #RS_P_RESP
+    bl l_rbcs19
+    mov x0, x19
+    add x9, sp, #512
+    ldp x1, x2, [x9]
+    bl _pm_buf_append
+    add x0, sp, #512
+    bl _pm_buf_free
+Lrau_ver:
+    mov w0, #RS_AZ_APIVER_Q
+    bl l_rsp
+    mov x1, x0
+    ldr x0, [x19, #OFF_BUF_DATA]
+    bl _strstr
+    cbnz x0, Lrau_ok
+    mov w0, #RS_AZ_ENV_VER
+    bl l_rsp
+    mov x1, x0
+    mov x0, x21
+    mov x2, sp
+    mov x3, #512
+    bl _pm_auth_get_env
+    cbnz w0, Lrau_vhave
+    mov w0, #RS_V1
+    bl l_rsp
+    mov x22, x0
+    b Lrau_vapp
+Lrau_vhave:
+    mov x22, sp
+Lrau_vapp:
+    ldr x0, [x19, #OFF_BUF_DATA]
+    mov w1, #0x3f
+    bl _strchr
+    mov w1, #RS_AZ_A_VER
+    mov w2, #RS_AZ_Q_VER
+    cmp x0, #0
+    csel w1, w1, w2, ne
+    bl l_rbcs19
+    mov x0, x19
+    mov x1, x22
+    bl _pm_buf_append_cstr
+Lrau_ok:
+    mov w0, #0
+    b _pm_ep_28
+Lrau_miss:
+    mov w0, #1
+    b _pm_ep_28
+
+.p2align 2
+l_resolve_azure_deploy:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #512
+    mov x0, x20
+    bl l_az_prov_id
+    mov x23, x0
+    mov w0, #RS_AZ_ENV_MAP
+    bl l_rsp
+    mov x1, x0
+    mov x0, x23
+    mov x2, sp
+    mov x3, #512
+    bl _pm_auth_get_env
+    cbz w0, Lrad_def
+    mov x23, sp
+Lrad_loop:
+    ldrb w9, [x23]
+    cbz w9, Lrad_def
+    cmp w9, #0x20
+    b.eq Lrad_sk0
+    cmp w9, #0x09
+    b.eq Lrad_sk0
+    cmp w9, #0x2c
+    b.ne Lrad_ent
+Lrad_sk0:
+    add x23, x23, #1
+    b Lrad_loop
+Lrad_ent:
+    mov x24, x23
+    mov x25, #0
+Lrad_scan:
+    ldrb w9, [x24]
+    cbz w9, Lrad_eend
+    cmp w9, #0x2c
+    b.eq Lrad_eend
+    cmp w9, #0x3d
+    b.ne Lrad_snx
+    cbnz x25, Lrad_snx
+    mov x25, x24
+Lrad_snx:
+    add x24, x24, #1
+    b Lrad_scan
+Lrad_eend:
+    cbz x25, Lrad_nxent
+    mov x26, x25
+Lrad_kt:
+    cmp x26, x23
+    b.ls Lrad_nxent
+    sub x9, x26, #1
+    ldrb w10, [x9]
+    cmp w10, #0x20
+    b.eq Lrad_ktd
+    cmp w10, #0x09
+    b.ne Lrad_kchk
+Lrad_ktd:
+    mov x26, x9
+    b Lrad_kt
+Lrad_kchk:
+    mov x0, x23
+    sub x1, x26, x23
+    mov x2, x19
+    bl l_rstr_eq_c
+    cbz w0, Lrad_nxent
+    add x27, x25, #1
+Lrad_vl:
+    cmp x27, x24
+    b.hs Lrad_nxent
+    ldrb w10, [x27]
+    cmp w10, #0x20
+    b.eq Lrad_vli
+    cmp w10, #0x09
+    b.ne Lrad_vr0
+Lrad_vli:
+    add x27, x27, #1
+    b Lrad_vl
+Lrad_vr0:
+    mov x28, x24
+Lrad_vr:
+    cmp x28, x27
+    b.ls Lrad_nxent
+    sub x9, x28, #1
+    ldrb w10, [x9]
+    cmp w10, #0x20
+    b.eq Lrad_vrd
+    cmp w10, #0x09
+    b.ne Lrad_hit
+Lrad_vrd:
+    mov x28, x9
+    b Lrad_vr
+Lrad_hit:
+    sub x2, x28, x27
+    sub x9, x22, #1
+    cmp x2, x9
+    csel x2, x2, x9, lo
+    mov x0, x21
+    mov x1, x27
+    mov x25, x2
+    bl _memcpy
+    strb wzr, [x21, x25]
+    mov x0, x21
+    b _pm_ep_28
+Lrad_nxent:
+    ldrb w9, [x24]
+    cbz w9, Lrad_def
+    add x23, x24, #1
+    b Lrad_loop
+Lrad_def:
+    mov x0, x19
+    b _pm_ep_28
+
+.p2align 2
 l_resolve_key_large:
     mov x9, x30
     bl _pm_pro_26m
@@ -2428,10 +2804,25 @@ Lrr_img_ok:
     str x9, [sp, #64]
 Lrr_url:
     cmp w24, #RESP_MODE_CODEX
-    b.ne Lrr_url_oai
+    b.ne Lrr_url_az
     add x0, sp, #96
     mov x1, x23
     bl l_resolve_codex_url
+    mov w9, #1
+    str w9, [sp, #80]
+    b Lrr_key
+Lrr_url_az:
+    cmp w24, #RESP_MODE_AZURE
+    b.ne Lrr_url_oai
+    add x0, sp, #96
+    mov x1, x23
+    bl l_resolve_azure_url
+    cbz w0, Lrr_url_az_ok
+    mov x0, x19
+    mov w1, #RS_ERR_AZ_URL
+    bl l_rs_err_rs
+    b Lrr_cleanup
+Lrr_url_az_ok:
     mov w9, #1
     str w9, [sp, #80]
     b Lrr_key
@@ -2499,9 +2890,21 @@ Lrr_mod_def:
     mov w9, #RS_CODEX_DEF_MOD
     cmp w24, #RESP_MODE_CODEX
     csel w0, w9, w0, eq
+    mov w9, #RS_AZ_DEF_MOD
+    cmp w24, #RESP_MODE_AZURE
+    csel w0, w9, w0, eq
     bl l_rsp
     mov x26, x0
 Lrr_mod_ok:
+    cmp w24, #RESP_MODE_AZURE
+    b.ne Lrr_maxtok_cfg
+    mov x0, x26
+    mov x1, x23
+    add x2, sp, #384
+    mov x3, #128
+    bl l_resolve_azure_deploy
+    mov x26, x0
+Lrr_maxtok_cfg:
     mov w27, #4096
     cbz x23, Lrr_cgpt_chk
     ldr w9, [x23, #OFF_PCFG_MAXTOK]
@@ -2605,6 +3008,10 @@ Lrr_build:
 Lrr_hdr_auth:
     cbz x25, Lrr_hdr_end
     mov w1, #RS_HDR_AUTH
+    cmp w24, #RESP_MODE_AZURE
+    mov w10, #RS_HDR_AZKEY
+    csel w1, w10, w1, eq
+    b.eq Lrr_hdr_auth_set
     cbz x23, Lrr_hdr_auth_set
     ldrb w9, [x23, #OFF_PCFG_AFLAGS]
     tst w9, #PM_AFLAG_CF_AIG_V
