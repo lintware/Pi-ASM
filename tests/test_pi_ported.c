@@ -1725,6 +1725,272 @@ static int test_tui_pi_layout_and_pty_ported(void) {
     return 0;
 }
 
+static void write_test_file(const char *path, const char *data) {
+    FILE *f = fopen(path, "wb");
+    if (f) {
+        fwrite(data, 1, strlen(data), f);
+        fclose(f);
+    }
+}
+
+static int test_catalog_grok_opencode_pi_and_model_switch(void) {
+    char tmpl[] = "/tmp/pm_cat_home_XXXXXX";
+    char *home = mkdtemp(tmpl);
+    PM_ASSERT(home != NULL, "mkdtemp sandbox home");
+
+    char pbuf[512];
+    snprintf(pbuf, sizeof(pbuf), "%s/.grok", home);
+    mkdir(pbuf, 0755);
+    snprintf(pbuf, sizeof(pbuf), "%s/.grok/bin", home);
+    mkdir(pbuf, 0755);
+    snprintf(pbuf, sizeof(pbuf), "%s/.config", home);
+    mkdir(pbuf, 0755);
+    snprintf(pbuf, sizeof(pbuf), "%s/.config/opencode", home);
+    mkdir(pbuf, 0755);
+    snprintf(pbuf, sizeof(pbuf), "%s/.cache", home);
+    mkdir(pbuf, 0755);
+    snprintf(pbuf, sizeof(pbuf), "%s/.cache/opencode", home);
+    mkdir(pbuf, 0755);
+    snprintf(pbuf, sizeof(pbuf), "%s/.local", home);
+    mkdir(pbuf, 0755);
+    snprintf(pbuf, sizeof(pbuf), "%s/.local/share", home);
+    mkdir(pbuf, 0755);
+    snprintf(pbuf, sizeof(pbuf), "%s/.local/share/opencode", home);
+    mkdir(pbuf, 0755);
+    snprintf(pbuf, sizeof(pbuf), "%s/.pi", home);
+    mkdir(pbuf, 0755);
+    snprintf(pbuf, sizeof(pbuf), "%s/.pi/agent", home);
+    mkdir(pbuf, 0755);
+
+    char cmd_path[512];
+    snprintf(cmd_path, sizeof(cmd_path), "%s/.grok/bin/lutheos-tok", home);
+    write_test_file(cmd_path, "#!/bin/sh\necho tok-lutheos-test\n");
+    chmod(cmd_path, 0755);
+
+    char grok_toml[2048];
+    snprintf(grok_toml, sizeof(grok_toml),
+        "[models]\n"
+        "default = \"deepseek-v4.1-flash\"\n"
+        "[model.grok-4.5]\n"
+        "hidden = true\n"
+        "base_url = \"https://example.invalid/v1\"\n"
+        "[model.\"deepseek-v4.1-flash\"]\n"
+        "model = \"deepseek-v4.1-flash\"\n"
+        "model_provider = \"qwen-intl\"\n"
+        "context_window = 1000000\n"
+        "[model.\"glm-5.3-flash-zai\"]\n"
+        "model = \"GLM-5.3-Flash\"\n"
+        "model_provider = \"zai\"\n"
+        "context_window = 1048576\n"
+        "[model.\"deepseek-v4.1-flash-lutheos\"]\n"
+        "model = \"deepseek-v4.1-flash\"\n"
+        "base_url = \"https://lutheos.com/v1\"\n"
+        "auth_provider = \"lutheos\"\n"
+        "context_window = 1000000\n"
+        "[auth_provider.lutheos]\n"
+        "command = \"%s\"\n"
+        "[model_providers.qwen-intl]\n"
+        "base_url = \"https://dashscope-intl.aliyuncs.com/compatible-mode/v1\"\n"
+        "env_key = \"DASHSCOPE_API_KEY\"\n"
+        "api_key = \"toml-dash-test\"\n"
+        "[model_providers.zai]\n"
+        "base_url = \"https://api.z.ai/api/paas/v4\"\n"
+        "env_key = \"ZAI_API_KEY\"\n",
+        cmd_path);
+    snprintf(pbuf, sizeof(pbuf), "%s/.grok/config.toml", home);
+    write_test_file(pbuf, grok_toml);
+
+    snprintf(pbuf, sizeof(pbuf), "%s/.config/opencode/opencode.jsonc", home);
+    write_test_file(pbuf,
+        "{\n"
+        "  // opencode custom gateway\n"
+        "  \"model\": \"opencode-go/deepseek-v4.1-flash\",\n"
+        "  \"provider\": {\n"
+        "    \"lintlabs\": {\n"
+        "      \"npm\": \"@ai-sdk/openai-compatible\",\n"
+        "      \"options\": { \"baseURL\": \"https://llm.lintware.com/v1\", },\n"
+        "      \"models\": {\n"
+        "        \"deepseek-v4.1-flash\": { \"name\": \"DeepSeek V4.1 Flash\" },\n"
+        "        \"gpt-6-astra\": { \"name\": \"GPT-6 Astra\" },\n"
+        "      },\n"
+        "    },\n"
+        "  },\n"
+        "}\n");
+
+    snprintf(pbuf, sizeof(pbuf), "%s/.cache/opencode/models.json", home);
+    write_test_file(pbuf,
+        "{\"other\":{\"id\":\"other\",\"models\":{}},"
+        "\"opencode\":{\"id\":\"opencode\",\"api\":\"https://opencode.ai/inference/openai/v1\",\"models\":{"
+        "\"deepseek-v4.1-flash-ultra-fast\":{\"id\":\"deepseek-v4.1-flash-ultra-fast\",\"limit\":{\"context\":1000000,\"output\":384000}},"
+        "\"gemini-3-flash\":{\"id\":\"gemini-3-flash\",\"provider\":{\"npm\":\"@ai-sdk/google\"},\"limit\":{\"context\":1000000,\"output\":65536}}"
+        "}},"
+        "\"opencode-go\":{\"id\":\"opencode-go\",\"api\":\"https://opencode.ai/inference/go/openai/v1\",\"models\":{"
+        "\"deepseek-v4.1-flash\":{\"id\":\"deepseek-v4.1-flash\",\"limit\":{\"context\":1000000,\"output\":384000}}"
+        "}}}");
+
+    snprintf(pbuf, sizeof(pbuf), "%s/.local/share/opencode/auth.json", home);
+    write_test_file(pbuf,
+        "{\"opencode\":{\"type\":\"api\",\"key\":\"oc-file-test\"},\"lintlabs\":{\"type\":\"api\",\"key\":\"ll-file-test\"}}");
+
+    snprintf(pbuf, sizeof(pbuf), "%s/.pi/agent/models.json", home);
+    write_test_file(pbuf,
+        "{\"providers\":{\"gemini-enterprise\":{\"baseUrl\":\"http://127.0.0.1:8791/v1\",\"api\":\"openai-completions\",\"apiKey\":\"ge-local-test\","
+        "\"models\":[{\"id\":\"gemini-4-hydrogen\",\"contextWindow\":1000000}]}}}");
+
+    const char *orig_home = getenv("HOME");
+    char saved_home[512];
+    saved_home[0] = '\0';
+    if (orig_home) strncpy(saved_home, orig_home, sizeof(saved_home) - 1);
+    saved_home[sizeof(saved_home) - 1] = '\0';
+
+    setenv("HOME", home, 1);
+    unsetenv("OPENCODE_API_KEY");
+    unsetenv("DASHSCOPE_API_KEY");
+    unsetenv("PM_ENV_ONLY");
+    pm_catalog_reset_global();
+
+    pm_model_catalog_t cat;
+    pm_catalog_init(&cat);
+    PM_ASSERT(cat.count >= 12, "catalog loaded builtins + grok + opencode + pi");
+    PM_ASSERT(pm_catalog_find(&cat, NULL, "grok-4.5") == NULL, "hidden grok model skipped");
+    PM_ASSERT(pm_catalog_find(&cat, "opencode", "gemini-3-flash") == NULL, "google protocol model skipped");
+
+    pm_provider_config_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.model = "opencode/deepseek-v4.1-flash-ultra-fast";
+    PM_ASSERT(pm_catalog_apply_cfg(&cat, &cfg), "apply opencode/deepseek-v4.1-flash-ultra-fast");
+    PM_ASSERT(cfg.kind == PM_PROV_OPENAI, "opencode is openai-compatible");
+    PM_ASSERT(strcmp(cfg.base_url, "https://opencode.ai/inference/openai/v1") == 0, "opencode endpoint exact");
+    PM_ASSERT(strcmp(cfg.model, "deepseek-v4.1-flash-ultra-fast") == 0, "ultra-fast wire model exact");
+    PM_ASSERT(strcmp(cfg.provider_name, "opencode") == 0, "provider label exact");
+    PM_ASSERT(cfg.context_window == 1000000, "1M context window exact");
+
+    char kbuf[128];
+    PM_ASSERT(pm_catalog_resolve_key(&cfg, kbuf, sizeof(kbuf)) > 0, "resolve opencode auth fallback");
+    PM_ASSERT(strcmp(kbuf, "oc-file-test") == 0, "opencode auth fallback matches sandbox");
+    setenv("OPENCODE_API_KEY", "oc-env-wins", 1);
+    PM_ASSERT(pm_catalog_resolve_key(&cfg, kbuf, sizeof(kbuf)) > 0, "resolve opencode env");
+    PM_ASSERT(strcmp(kbuf, "oc-env-wins") == 0, "env var takes precedence over auth file");
+    unsetenv("OPENCODE_API_KEY");
+    setenv("PM_ENV_ONLY", "1", 1);
+    PM_ASSERT(pm_catalog_resolve_key(&cfg, kbuf, sizeof(kbuf)) == 0, "PM_ENV_ONLY disables file fallback");
+    unsetenv("PM_ENV_ONLY");
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.provider_name = "grok";
+    cfg.model = "glm-5.3-flash-zai";
+    PM_ASSERT(pm_catalog_apply_cfg(&cat, &cfg), "apply grok glm-5.3-flash-zai");
+    PM_ASSERT(strcmp(cfg.base_url, "https://api.z.ai/api/paas/v4") == 0, "zai /v4 base_url exact");
+    PM_ASSERT(strcmp(cfg.model, "GLM-5.3-Flash") == 0, "zai wire model exact");
+    PM_ASSERT(strcmp(cfg.api_key_env, "ZAI_API_KEY") == 0, "zai env_key inherited from model_providers");
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.provider_name = "grok";
+    cfg.model = "deepseek-v4.1-flash";
+    PM_ASSERT(pm_catalog_apply_cfg(&cat, &cfg), "apply grok deepseek-v4.1-flash");
+    PM_ASSERT(strcmp(cfg.base_url, "https://dashscope-intl.aliyuncs.com/compatible-mode/v1") == 0, "grok qwen-intl url");
+    PM_ASSERT(pm_catalog_resolve_key(&cfg, kbuf, sizeof(kbuf)) > 0 && strcmp(kbuf, "toml-dash-test") == 0, "grok toml fallback");
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.model = "deepseek-v4.1-flash-lutheos";
+    PM_ASSERT(pm_catalog_apply_cfg(&cat, &cfg), "apply lutheos auth_provider model");
+    PM_ASSERT(cfg.auth_src == PM_AUTH_GROK_CMD, "lutheos uses auth_cmd");
+    PM_ASSERT(pm_catalog_resolve_key(&cfg, kbuf, sizeof(kbuf)) > 0 && strcmp(kbuf, "tok-lutheos-test") == 0, "auth_provider command resolved token");
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.model = "lintlabs/deepseek-v4.1-flash";
+    PM_ASSERT(pm_catalog_apply_cfg(&cat, &cfg), "apply opencode jsonc lintlabs");
+    PM_ASSERT(strcmp(cfg.base_url, "https://llm.lintware.com/v1") == 0, "lintlabs baseURL exact");
+    PM_ASSERT(pm_catalog_resolve_key(&cfg, kbuf, sizeof(kbuf)) > 0 && strcmp(kbuf, "ll-file-test") == 0, "lintlabs opencode auth");
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.model = "gemini-4-hydrogen";
+    PM_ASSERT(pm_catalog_apply_cfg(&cat, &cfg), "apply pi models.json gemini-4-hydrogen");
+    PM_ASSERT(strcmp(cfg.base_url, "http://127.0.0.1:8791/v1") == 0, "pi models url exact");
+    PM_ASSERT(pm_catalog_resolve_key(&cfg, kbuf, sizeof(kbuf)) > 0 && strcmp(kbuf, "ge-local-test") == 0, "pi models apiKey fallback");
+
+    pm_catalog_free(&cat);
+
+    int master_fd = -1;
+    int slave_fd = -1;
+    struct winsize ws;
+    memset(&ws, 0, sizeof(ws));
+    ws.ws_col = 120;
+    ws.ws_row = 36;
+    PM_ASSERT(openpty(&master_fd, &slave_fd, NULL, NULL, &ws) == 0, "openpty picker");
+
+    pid_t pid = fork();
+    PM_ASSERT(pid >= 0, "fork picker");
+    if (pid == 0) {
+        close(master_fd);
+        setsid();
+        dup2(slave_fd, 0);
+        dup2(slave_fd, 1);
+        dup2(slave_fd, 2);
+        if (slave_fd > 2) close(slave_fd);
+        int rc = pm_tui_run_interactive_cfg("/tmp", false, tui_pty_check_stream, NULL, NULL);
+        _exit(rc);
+    }
+    close(slave_fd);
+
+    char *cap = (char *)calloc(1, 131072);
+    size_t clen = 0;
+    const char *steps[5] = {
+        NULL,
+        "/model\r",
+        "ultra-fast\r\x0c",
+        "/model glm-5.3-flash-zai\r\x0c",
+        "/quit\r"
+    };
+    int wait_ms[5] = { 160, 200, 240, 240, 260 };
+    for (int s = 0; s < 5; s++) {
+        if (steps[s]) {
+            ssize_t w = write(master_fd, steps[s], strlen(steps[s]));
+            (void)w;
+        }
+        int elapsed = 0;
+        while (elapsed < wait_ms[s]) {
+            struct pollfd pfd;
+            pfd.fd = master_fd;
+            pfd.events = POLLIN;
+            pfd.revents = 0;
+            int pr = poll(&pfd, 1, 20);
+            if (pr > 0 && (pfd.revents & POLLIN)) {
+                char tmp[2048];
+                ssize_t nr = read(master_fd, tmp, sizeof(tmp));
+                if (nr <= 0) break;
+                if (clen + (size_t)nr < 131071) {
+                    memcpy(cap + clen, tmp, (size_t)nr);
+                    clen += (size_t)nr;
+                    cap[clen] = '\0';
+                }
+            }
+            elapsed += 20;
+        }
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    close(master_fd);
+
+    PM_ASSERT(WIFEXITED(status) && WEXITSTATUS(status) == 0, "picker tui exits 0");
+    PM_ASSERT(strstr(cap, "Select Model") != NULL, "interactive /model picker opened");
+    PM_ASSERT(strstr(cap, "Switched to opencode/deepseek-v4.1-flash-ultra-fast") != NULL, "ultra-fast selected in /model picker");
+    PM_ASSERT(strstr(cap, "(opencode) deepseek-v4.1-flash-ultra-fast") != NULL, "footer shows opencode ultra-fast");
+    PM_ASSERT(strstr(cap, "/1.0M (auto)") != NULL, "footer updated to 1.0M context window");
+    PM_ASSERT(strstr(cap, "(zai) GLM-5.3-Flash") != NULL, "direct /model glm-5.3-flash-zai switched");
+    free(cap);
+
+    if (saved_home[0]) setenv("HOME", saved_home, 1);
+    else unsetenv("HOME");
+    pm_catalog_reset_global();
+
+    char rmcmd[600];
+    snprintf(rmcmd, sizeof(rmcmd), "rm -rf '%s'", home);
+    int rrc = system(rmcmd);
+    (void)rrc;
+    return 0;
+}
+
 int pm_run_all_tests(void) {
     g_tests_run = 0;
     g_tests_failed = 0;
@@ -1745,6 +2011,7 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_subagent_bounded_and_abort_ported);
     RUN_TEST(test_tui_diff_ported);
     RUN_TEST(test_tui_pi_layout_and_pty_ported);
+    RUN_TEST(test_catalog_grok_opencode_pi_and_model_switch);
     RUN_TEST(test_metal_gpu_parity);
     RUN_TEST(test_subagent_tool_ported);
     RUN_TEST(test_provider_anthropic_loopback);

@@ -1681,7 +1681,7 @@ Lpd_ret:
 _pm_provider_stream:
     mov x9, x30
     bl _pm_pro_28
-    sub sp, sp, #576
+    sub sp, sp, #832
     mov x19, x8
     mov x20, x0
     mov x21, x1
@@ -1751,16 +1751,44 @@ Lpst_isdef:
     ldp x0, x1, [sp, #32]
     bl l_ends_with
     cbnz w0, Lpst_key
-    mov w0, #PS_P_V1
-    bl l_sp
-    mov x2, x0
     ldp x0, x1, [sp, #32]
-    bl l_ends_with
-    cmp w0, #0
+    mov w9, #0
+    cmp x1, #3
+    b.lo Lpst_addp
+    sub x10, x1, #3
+    ldrb w11, [x0, x10]
+    cmp w11, #0x2f
+    b.ne Lpst_addp
+    add x10, x10, #1
+    ldrb w11, [x0, x10]
+    cmp w11, #0x76
+    b.ne Lpst_addp
+    add x10, x10, #1
+    ldrb w11, [x0, x10]
+    sub w11, w11, #0x30
+    cmp w11, #10
+    cset w9, lo
+Lpst_addp:
+    cmp w9, #0
     csel w1, w28, w27, ne
     add x0, sp, #32
     bl l_bcs
 Lpst_key:
+    mov x25, #0
+    cbz x23, Lpst_key_std
+    mov x0, x23
+    add x1, sp, #576
+    mov w2, #256
+    bl _pm_catalog_resolve_key
+    cbz w0, Lpst_key_fb
+    add x25, sp, #576
+    b Lpst_model
+Lpst_key_fb:
+    ldr x9, [x23, #OFF_PCFG_KEYENV]
+    cbnz x9, Lpst_key_empty
+    ldrb w9, [x23, #OFF_PCFG_ASRC]
+    cbnz w9, Lpst_key_empty
+Lpst_key_std:
     mov w3, #PS_ENV_AKEY
     mov w9, #PS_ENV_OKEY
     cmp w24, #1
@@ -1889,8 +1917,15 @@ Lpst_hdr_key:
     ldr x9, [x20, #OFF_CF_SLIST_APP]
     blr x9
     mov x26, x0
+    ldp x0, x1, [sp, #80]
+    cbz x0, Lpst_hk_fr
+    bl _pm_zero
+Lpst_hk_fr:
     add x0, sp, #80
     bl _pm_buf_free
+    add x0, sp, #576
+    mov w1, #256
+    bl _pm_zero
 Lpst_opts:
     sub sp, sp, #112
     ldr x9, [sp, #(112 + 32 + OFF_BUF_DATA)]

@@ -769,6 +769,14 @@ typedef enum {
     PM_PROV_OPENAI = 2
 } pm_provider_kind_t;
 
+typedef enum {
+    PM_AUTH_ENV = 0,
+    PM_AUTH_OPENCODE = 1,
+    PM_AUTH_GROK_TOML = 2,
+    PM_AUTH_GROK_CMD = 3,
+    PM_AUTH_PI_MODELS = 4
+} pm_auth_src_t;
+
 typedef struct {
     pm_provider_kind_t kind;
     const char *base_url;
@@ -777,7 +785,42 @@ typedef struct {
     const char *system_prompt;
     uint32_t max_tokens;
     const pm_tool_registry_t *tools;
+    const char *provider_name;
+    const char *auth_cmd;
+    uint32_t context_window;
+    uint8_t auth_src;
+    uint8_t pad[3];
 } pm_provider_config_t;
+
+typedef struct {
+    char provider[48];
+    char id[80];
+    char wire_model[80];
+    char base_url[160];
+    char env_key[48];
+    char auth_cmd[128];
+    char source[16];
+    uint32_t kind;
+    uint32_t context_window;
+    uint8_t auth_src;
+    uint8_t is_default;
+    uint8_t pad[6];
+} pm_model_entry_t;
+
+typedef struct {
+    pm_model_entry_t *entries;
+    size_t count;
+    size_t cap;
+} pm_model_catalog_t;
+
+void pm_catalog_init(pm_model_catalog_t *cat);
+void pm_catalog_free(pm_model_catalog_t *cat);
+pm_model_catalog_t *pm_catalog_global(void);
+void pm_catalog_reset_global(void);
+const pm_model_entry_t *pm_catalog_find(const pm_model_catalog_t *cat, const char *provider, const char *model);
+bool pm_catalog_apply_cfg(const pm_model_catalog_t *cat, pm_provider_config_t *cfg);
+int pm_catalog_resolve_key(const pm_provider_config_t *cfg, char *out_buf, size_t out_cap);
+void pm_catalog_print_models(const pm_model_catalog_t *cat, int fd);
 
 typedef struct {
     pm_subagent_pool_t *pool;

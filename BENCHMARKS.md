@@ -21,45 +21,46 @@ Every benchmark below ran **1 uncounted alternating warmup + 7 strictly interlea
 | Mac Studio (`hcserver`) | Apple M3 Ultra | 28 CPU / 60 GPU | 96 GB | macOS 15.6 | Metal 3 | v25.7.0 | `3.89, 3.87, 4.95` |
 | MacBook Air (on AC, 100%) | Apple M5 | 10 CPU / 10 GPU | 32 GB | macOS 26.6.2 | Metal 4 (`MTL4CommandQueue`) | v25.8.2 | `1.99, 5.69, 8.37` |
 
-## 1. Binary Size Audit (v1 `216,216 B` -> v2 `71,080 B` C `-Oz` -> v3 `87,640 B` Pure ASM + Live Providers + Pi 1.4.0 TUI)
+## 1. Binary Size Audit (v1 `216,216 B` -> v2 `71,080 B` C `-Oz` -> v3 `104,248 B` Pure ASM + Live Providers + Catalog + Pi 1.4.0 TUI)
 
 On Apple Silicon macOS, Mach-O segments are 16 KB (`16,384 B`) page-aligned, and macOS 26 `dyld` requires `LC_UUID`. An empty `puts("ok")` C program occupies `33,352 B` (2 pages + `__LINKEDIT`).
 
-Moving from v2 (`223000f`, C `-Oz -flto -moutline`, mock-only, 7 tools, no HTTP/TLS client) to v3 (100% pure ARM64 assembly, 0 `.c`/`.m` files in `src/`) added live HTTPS/TLS Anthropic + OpenAI streaming (`pm_provider.S`, `7,908 B`), the 8th model-callable `subagent` tool (`~1.1 KB`), and the faithful Pi 1.4.0 borderless interactive TUI (`pm_tui_app.S`, `9,642 B`). All of it still fits inside **4 `__TEXT` pages (`65,536 B`, `60,864 B` live payload)** with **`0 B` on-disk `__DATA`** and **`10 B` of `__cstring`**:
+Moving from v2 (`223000f`, C `-Oz -flto -moutline`, mock-only, 7 tools, no HTTP/TLS client) to v3 (100% pure ARM64 assembly, 0 `.c`/`.m` files in `src/`) added live HTTPS/TLS Anthropic + OpenAI streaming (`pm_provider.S`, `8,032 B`), pure ARM64 Grok Build / OpenCode / Pi model catalog + runtime auth discovery (`pm_catalog.S`, `10,242 B`), the 8th model-callable `subagent` tool (`~1.1 KB`), and the faithful Pi 1.4.0 borderless interactive TUI + `/model` picker (`pm_tui_app.S`, `11,867 B`). All of it fits inside **5 `__TEXT` pages (`81,920 B`, `73,444 B` live payload)** with **`0 B` on-disk `__DATA`** and **`10 B` of `__cstring`**:
 
-| Segment / Metric | v1 C+ObjC+ASM (Mock, 7 tools) | v2 `223000f` C `-Oz`+ASM (Mock, 7 tools) | v3 Pure ASM M3 Ultra (Live HTTPS + 8 tools + Pi TUI) | v3 Pure ASM M5 (Live HTTPS + 8 tools + Pi TUI) |
+| Segment / Metric | v1 C+ObjC+ASM (Mock, 7 tools) | v2 `223000f` C `-Oz`+ASM (Mock, 7 tools) | v3 Pure ASM M3 Ultra (Live HTTPS + Catalog + Pi TUI) | v3 Pure ASM M5 (Live HTTPS + Catalog + Pi TUI) |
 |---|---:|---:|---:|---:|
 | **C / ObjC files in `src/`** | `12` | `11` | **`0`** | **`0`** |
-| **Total Mach-O on disk** | `216,216 B` (`211.1 KB`) | `71,080 B` (`69.4 KB`) | **`87,640 B` (`85.6 KB`)** | **`87,576 B` (`85.5 KB`)** |
-| **gzip-9 compressed** | n/a | `33,950 B` (`33.2 KB`) | **`41,419 B` (`40.4 KB`)** | **`41,394 B` (`40.4 KB`)** |
-| `__TEXT` segment (file) | `163,840 B` (10 pages) | `49,152 B` (3 pages) | **`65,536 B` (4 pages)** | **`65,536 B` (4 pages)** |
-| `  __TEXT.__text` | `104,148 B` | `40,788 B` | `54,584 B` | `54,584 B` |
-| `  __TEXT.__stubs` | `1,308 B` | `1,020 B` | `1,056 B` | `1,056 B` |
-| `  __TEXT.__const` | `12,188 B` | `3,088 B` | `5,214 B` | `5,214 B` |
+| **Total Mach-O on disk** | `216,216 B` (`211.1 KB`) | `71,080 B` (`69.4 KB`) | **`104,248 B` (`101.8 KB`)** | **`104,200 B` (`101.8 KB`)** |
+| **gzip-9 compressed** | n/a | `33,950 B` (`33.2 KB`) | **`48,311 B` (`47.2 KB`)** | **`48,281 B` (`47.1 KB`)** |
+| `__TEXT` segment (file) | `163,840 B` (10 pages) | `49,152 B` (3 pages) | **`81,920 B` (5 pages)** | **`81,920 B` (5 pages)** |
+| `  __TEXT.__text` | `104,148 B` | `40,788 B` | `65,448 B` | `65,448 B` |
+| `  __TEXT.__stubs` | `1,308 B` | `1,020 B` | `1,068 B` | `1,068 B` |
+| `  __TEXT.__const` | `12,188 B` | `3,088 B` | `6,918 B` | `6,918 B` |
 | `  __TEXT.__cstring` | `38,412 B` | `2,679 B` | **`10 B`** | **`10 B`** |
-| `  __TEXT` live payload total | `156,056 B` | `47,575 B` | `60,864 B` | `60,864 B` |
+| `  __TEXT` live payload total | `156,056 B` | `47,575 B` | `73,444 B` | `73,444 B` |
 | `__DATA_CONST` segment (file) | `16,384 B` (1 page) | `16,384 B` (1 page) | **`16,384 B` (1 page)** | **`16,384 B` (1 page)** |
-| `  __DATA_CONST.__got` | `824 B` | `696 B` | `712 B` | `712 B` |
-| `__DATA` segment (file) | `16,384 B` (1 page) | **`0 B`** (0 pages) | **`0 B`** (0 pages) | **`0 B`** (0 pages)** |
-| `  __DATA.__bss` (zerofill) | `~800 B` | `800 B` | `7,028 B` | `7,028 B` |
-| `__LINKEDIT` segment (file) | `19,608 B` | `5,544 B` | `5,720 B` | `5,656 B` |
+| `  __DATA_CONST.__got` | `824 B` | `696 B` | `720 B` | `720 B` |
+| `__DATA` segment (file) | `16,384 B` (1 page) | **`0 B`** (0 pages) | **`0 B`** (0 pages) | **`0 B`** (0 pages) |
+| `  __DATA.__bss` (zerofill) | `~800 B` | `800 B` | `7,060 B` | `7,060 B` |
+| `__LINKEDIT` segment (file) | `19,608 B` | `5,544 B` | `5,944 B` | `5,896 B` |
 | Linked dylibs (`otool -L`) | `6` | `4` | **`4`** (lazy `dlopen` libcurl) | **`4`** (lazy `dlopen` libcurl) |
-| Reference: real Pi 1.4.0 npm | `156 MB` | `156 MB` | `156 MB` (~1,823x larger) | `156 MB` (~1,823x larger) |
+| Reference: real Pi 1.4.0 npm | `156 MB` | `156 MB` | `156 MB` (~1,533x larger) | `156 MB` (~1,533x larger) |
 
 ### Per-Object Pure ARM64 ASM Breakdown (`size build/asm_*.o`, before `ld64 -dead_strip`)
 
 | Object (`src/asm/*.S`) | `__TEXT` (B) | `__DATA` / `__bss` (B) | Role |
 |---|---:|---:|---|
 | `asm_pm_tools.o` | `15,172` | `2,312` | Core 7 Pi tools (`read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`) + zlib-9 string blob |
-| `asm_pm_tui_app.o` | `9,642` | `4` | Faithful Pi 1.4.0 interactive TUI (logo, borderless transcript, markdown/tool bands, rule editor, live streaming, footer, commands) |
-| `asm_pm_provider.o` | `7,908` | `2,376` | Live HTTPS Anthropic + OpenAI streaming client + schemas + lazy `libcurl` loader |
+| `asm_pm_tui_app.o` | `11,867` | `4` | Faithful Pi 1.4.0 interactive TUI + inline filtered `/model` picker, markdown/tool bands, rule editor, live streaming, dynamic footer |
+| `asm_pm_catalog.o` | `10,242` | `28` | Built-in provider presets + Grok Build TOML, OpenCode JSONC/cache NEON slice, and Pi `models.json` discovery + env-first runtime key resolver |
+| `asm_pm_provider.o` | `8,032` | `2,376` | Live HTTPS Anthropic + OpenAI (`/v1` & `/v4`) streaming client + schemas + lazy `libcurl` loader |
 | `asm_pm_metal.o` | `7,530` | `1,024` | Metal 3 + Metal 4 `objc_msgSend` host (`1,275 B` core + `1,822 B` dead-stripped extra shaders) |
 | `asm_pm_agent.o` | `5,525` | `0` | Pi agent loop, parallel tool execution, hooks, steering/follow-up queues |
 | `asm_pm_session.o` | `3,606` | `8` | Session v3 JSONL persistence, reload, branching, `context_edit`, compaction |
 | `asm_pm_subagent.o` | `3,604` | `0` | Chase-Lev work-stealing subagent pool + model-callable 8th `subagent` tool |
 | `asm_pm_json.o` | `2,945` | `0` | Zero-copy recursive-descent JSON parser + partial salvage + object lookup |
 | `asm_pm_tui.o` | `2,658` | `0` | Double-buffered screen, row fill/hline, markdown/code styling, subagent grid, ANSI diff emitter |
-| `asm_pm_cli.o` | `2,344` | `1,288` | CLI parser, live/mock dispatch, JSON event stream, LF-only RPC loop |
+| `asm_pm_cli.o` | `2,394` | `1,288` | CLI parser (`--list-models`, arbitrary `--provider`/`--model`), live/mock dispatch, JSON event stream, LF-only RPC loop |
 | `asm_pm_runtime.o` | `2,092` | `8` | Shared AAPCS64 prologues/epilogues, buffers, messages, zlib unpack-once |
 | `asm_pm_stream.o` | `1,554` | `0` | JSON serializer, incremental SSE decoder, LF-only JSONL framer |
 | `asm_pm_hash_str.o` | `1,488` | `0` | NEON `memchr`/`count_byte`/`memeq`/`find_substr`/`to_lower`, FNV-1a, wyhash, CRC32C |
@@ -70,7 +71,7 @@ Moving from v2 (`223000f`, C `-Oz -flto -moutline`, mock-only, 7 tools, no HTTP/
 | `asm_pm_clock_arena.o` | `264` | `0` | `cntvct_el0` / `cntfrq_el0`, bump arena, LSE `casal` ABA-tagged slab |
 | `asm_pm_main.o` | `4` | `0` | 1-instruction `b _pm_run_cli` entry trampoline |
 
-Note: the core non-TUI pure ARM64 ASM engine plus live HTTPS providers and the faithful Pi 1.4.0 interactive TUI still stays inside 4 `__TEXT` pages (`60,864 B` live payload inside `65,536 B`) through shared global prologue/epilogue helpers (`_pm_pro_28..20`, `_pm_ep_28..20`), zlib-9 packed string tables unpacked into `__bss`, and split Metal kernel blobs that `ld64 -dead_strip` omits from `build/pi-metal` while preserving all 5 kernels in `build/pi-metal-test` and `build/pi-metal-bench`.
+Note: the entire pure ARM64 ASM engine including live HTTPS providers, Grok Build/OpenCode/Pi catalog discovery (`269` models parsed in `15.6 ms` on M5), and the faithful Pi 1.4.0 interactive TUI + `/model` picker stays inside 5 `__TEXT` pages (`73,444 B` live payload inside `81,920 B`) while keeping lazy catalog loading off the `--version`/`--help` path (`3.52 ms` warm `--version` on M5).
 
 ## Reproducing Commands
 
