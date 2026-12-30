@@ -1998,6 +1998,31 @@ Lhs_slash:
     mov w2, #10
     bl _strncmp
     cbz w0, Lhs_sub
+    mov x0, x22
+    adrp x1, Ls_trust@PAGE
+    add x1, x1, Ls_trust@PAGEOFF
+    mov w2, #17
+    bl _strncmp
+    cbnz w0, Lhs_native
+    add x0, x22, #17
+    bl _pm_extension_load
+    adrp x2, Ls_loaded@PAGE
+    add x2, x2, Ls_loaded@PAGEOFF
+    cbz w0, Lhs_native_notice
+    adrp x2, Ls_load_failed@PAGE
+    add x2, x2, Ls_load_failed@PAGEOFF
+    b Lhs_native_notice
+Lhs_native:
+    mov x0, x22
+    bl _pm_extension_dispatch
+    cbz x0, Lhs_unknown
+    mov x2, x0
+Lhs_native_notice:
+    mov x0, x19
+    mov w1, #1
+    bl l_set_notice
+    b Lhs_done
+Lhs_unknown:
     mov x0, x19
     mov w1, #1
     adrp x2, Ls_unkcmd@PAGE
@@ -3014,6 +3039,12 @@ Ls_pk_row:
     .asciz "%s%s/%s  %s  [%s]"
 Ls_pmfmt:
     .asciz "(%s) %s"
+Ls_trust:
+    .asciz "/trust-extension "
+Ls_loaded:
+    .asciz "Native commands registered."
+Ls_load_failed:
+    .asciz "Extension failed. Use /trust-extension /absolute/path.dylib (trusted native code only)."
 Ls_cmd_quit:
     .asciz "/quit"
 Ls_cmd_exit:
@@ -3037,7 +3068,7 @@ Ls_cmd_sub:
 Ls_unkcmd:
     .asciz "Unknown command. Try /help, /model <id>, /provider <anthropic|openai>, /compact, /clear, /settings, /subagents [N], /quit"
 Ls_helptxt:
-    .asciz "Commands: /help  /model <id>  /provider <anthropic|openai>  /compact  /clear  /settings  /subagents [N]  /quit\nKeys: esc interrupt, ctrl+c clear (2x exit), ctrl+d exit, ctrl+o expand, !cmd bash, PgUp/PgDn scroll"
+    .asciz "Commands: /help  /model <id>  /provider <anthropic|openai>  /compact  /clear  /settings  /subagents [N]  /quit\n/trust-extension /absolute/path.dylib runs unsandboxed native code\nKeys: esc interrupt, ctrl+c clear (2x exit), ctrl+d exit, ctrl+o expand, !cmd bash, PgUp/PgDn scroll"
 Ls_def:
     .asciz "default"
 Ls_setfmt:
