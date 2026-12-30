@@ -266,6 +266,10 @@ _pm_run_cli:
     mov x9, x30
     bl l_cpro
     sub sp, sp, #3, lsl #12
+    .equ CLI_SKILL_PATH, 12288
+    .equ CLI_SKILL_TEXT, 12296
+    str xzr, [sp, #CLI_SKILL_PATH]
+    str xzr, [sp, #CLI_SKILL_TEXT]
     ldrb w9, [x27]
     cbnz w9, Lcli_uok
     mov w9, #CLI_RAW_LEN
@@ -330,12 +334,48 @@ Lcli_fenum:
     bl l_find_cstr
     b Lcli_fstr
 Lcli_pos:
+    mov x0, x22
+    adrp x1, Lskill_flag@PAGE
+    add x1, x1, Lskill_flag@PAGEOFF
+    bl _strcmp
+    cbnz w0, Lcli_plain
+    ldr x9, [sp, #CLI_SKILL_PATH]
+    cbnz x9, Lcli_skill_error
+    cmp x20, x19
+    b.hs Lcli_skill_error
+    ldr x9, [x20], #8
+    ldrb w10, [x9]
+    cmp w10, #45
+    b.eq Lcli_skill_error
+    str x9, [sp, #CLI_SKILL_PATH]
+    b Lcli_argl
+Lcli_plain:
     ldrb w9, [x22]
     cmp w9, #0x2d
     b.eq Lcli_argl
     str x22, [x28, #96]
     b Lcli_argl
+Lcli_skill_error:
+    mov w0, #2
+    adrp x1, Lskill_error@PAGE
+    add x1, x1, Lskill_error@PAGEOFF
+    bl _dprintf
+    mov w0, #2
+    b Lcli_ret
 Lcli_ad:
+    ldr x0, [sp, #CLI_SKILL_PATH]
+    cbz x0, Lcli_catalog
+    ldr w9, [x28, #112]
+    cbnz w9, Lcli_skill_error
+    ldr w9, [x28, #80]
+    cmp w9, #2
+    b.eq Lcli_skill_error
+    ldr x1, [x28, #96]
+    bl _pm_skill_prompt
+    cbz x0, Lcli_skill_error
+    str x0, [sp, #CLI_SKILL_TEXT]
+    str x0, [x28, #96]
+Lcli_catalog:
     ldr w22, [x28, #124]
     cbnz w22, Lcli_nocat
     ldr x9, [x28, #OFF_PCFG_PNAME]
@@ -565,7 +605,17 @@ Lcli_des_pool:
 Lcli_ret_rc:
     ldr w0, [x28, #128]
 Lcli_ret:
+    mov w19, w0
+    ldr x0, [sp, #CLI_SKILL_TEXT]
+    bl _free
+    mov w0, w19
     b _pm_ep_28
+
+.section __TEXT,__cstring,cstring_literals
+Lskill_flag:
+    .asciz "--skill"
+Lskill_error:
+    .asciz "Expected --skill PATH with a readable skill and a one-shot prompt\n"
 
 .section __TEXT,__const
 Ls_mock_fmt:

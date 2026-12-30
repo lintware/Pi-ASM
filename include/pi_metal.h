@@ -851,6 +851,7 @@ int pm_tui_run_interactive(const char *cwd, bool demo_subagents);
 int pm_tui_run_interactive_cfg(const char *cwd, bool demo_subagents, pm_stream_fn stream_fn, void *stream_ctx, pm_subagent_tool_ctx_t *sub_ctx);
 pm_message_t pm_default_mock_stream(const pm_message_t *msgs, size_t cnt, pm_abort_signal_t *sig, void (*on_delta)(const char *, size_t, void *), void *dctx, void *ctx);
 
+char *pm_skill_prompt(const char *path, const char *prompt);
 int pm_run_cli(int argc, char **argv);
 int pm_run_all_tests(void);
 int pm_run_benchmarks(int argc, char **argv);
