@@ -99,9 +99,7 @@ Lh4_bad:
 .p2align 2
 l_jp_parse_string_escaped:
     mov x9, x30
-    bl _pm_pro_28
-    mov x19, x0
-    mov x20, x1
+    bl _pm_pro_28m
     ldr x23, [x19, #OFF_JP_SRC]
     ldp x25, x24, [x19, #OFF_JP_LEN]
     ldrb w26, [x19, #OFF_JP_STRM]
@@ -260,12 +258,10 @@ Lsr_use_neon:
     str x10, [x0, #OFF_JP_POS]
     mov x11, x9
     mov x9, x30
-    bl _pm_pro_22
-    mov x19, x0
-    mov x20, x1
-    mov x21, x10
-    add x0, x8, x10
-    sub x1, x11, x10
+    bl _pm_pro_22m
+    ldr x21, [x19, #OFF_JP_POS]
+    add x0, x8, x21
+    sub x1, x11, x21
     bl _pm_neon_json_str_end
     ldr x8, [x19, #OFF_JP_SRC]
     ldr x9, [x19, #OFF_JP_LEN]
@@ -298,11 +294,7 @@ Lsr_exp:
 .p2align 2
 l_jp_grow_arr:
     mov x9, x30
-    bl _pm_pro_24
-    mov x19, x0
-    mov x20, x1
-    mov x21, x2
-    mov x22, x3
+    bl _pm_pro_24m
     mov x8, #8
     lsl x9, x21, #1
     cmp x21, #0
@@ -357,9 +349,7 @@ Lsep_zero:
 .p2align 2
 l_jp_parse_array:
     mov x9, x30
-    bl _pm_pro_26
-    mov x19, x0
-    mov w20, w1
+    bl _pm_pro_26m
     mov w1, #PM_JSON_ARRAY
     bl l_jp_alloc_val
     cbz x0, Lpa_ret
