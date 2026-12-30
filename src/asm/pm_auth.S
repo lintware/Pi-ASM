@@ -601,14 +601,25 @@ Lau_ret0:
 
 .p2align 2
 l_read_file_raw:
+    mov x3, #0
+    b _pm_auth_read_file_raw
+
+.globl _pm_auth_read_file_raw
+.p2align 2
+_pm_auth_read_file_raw:
     mov x9, x30
     bl _pm_pro_26m
     sub sp, sp, #176
+    cbz x20, Lrfr_nol0
     str xzr, [x20]
+Lrfr_nol0:
     mov w9, #-1
     cbz x21, Lrfr_noex
     str w9, [x21]
 Lrfr_noex:
+    cbnz x22, Lrfr_open
+    movz x22, #0x40, lsl #16
+Lrfr_open:
     mov x0, x19
     mov w1, #(SYS_O_RDONLY | SYS_O_CLOEXEC)
     str xzr, [sp]
@@ -624,7 +635,7 @@ Lrfr_noex:
     str w9, [x21]
     b Lrfr_miss
 Lrfr_open_ok:
-    mov w22, w0
+    mov w26, w0
     add x1, sp, #16
     bl _fstat
     cbnz w0, Lrfr_cl
@@ -637,8 +648,7 @@ Lrfr_open_ok:
 Lrfr_sz_nz:
     cmp x23, #0
     b.lt Lrfr_cl
-    movz x9, #0x40, lsl #16
-    cmp x23, x9
+    cmp x23, x22
     b.hi Lrfr_cl
     add x0, x23, #1
     bl _malloc
@@ -648,7 +658,7 @@ Lrfr_sz_nz:
 Lrfr_rd:
     cmp x25, x23
     b.hs Lrfr_eof
-    mov w0, w22
+    mov w0, w26
     add x1, x24, x25
     sub x2, x23, x25
     bl _read
@@ -668,7 +678,7 @@ Lrfr_rd_add:
     b Lrfr_rd
 Lrfr_eof:
     strb wzr, [x24, x25]
-    mov w0, w22
+    mov w0, w26
     bl _close
     cmp x25, #3
     b.lo Lrfr_nobom
@@ -687,14 +697,16 @@ Lrfr_eof:
     add x2, x25, #1
     bl _memmove
 Lrfr_nobom:
+    cbz x20, Lrfr_nol1
     str x25, [x20]
+Lrfr_nol1:
     cbz x21, Lrfr_okret
     str wzr, [x21]
 Lrfr_okret:
     mov x0, x24
     b _pm_ep_26
 Lrfr_cl:
-    mov w0, w22
+    mov w0, w26
     bl _close
 Lrfr_miss:
     mov x0, #0
@@ -1236,12 +1248,67 @@ Lrwt_err:
     mov w0, #-1
     b _pm_ep_24
 
+.globl _pm_auth_atomic_write
+.p2align 2
+_pm_auth_atomic_write:
+    mov x9, x30
+    bl _pm_pro_24m
+    sub sp, sp, #1120
+    bl _getpid
+    mov w22, w0
+    bl _arc4random
+    mov w23, w0
+    stp x19, x22, [sp, #0]
+    str x23, [sp, #16]
+    add x0, sp, #32
+    mov w1, #1088
+    mov w2, #AS_TMP_FMT
+    bl _pm_snpr_id
+    cmp w0, #0
+    b.le Laaw_err
+    cmp w0, #1088
+    b.ge Laaw_err
+    add x0, sp, #32
+    movz w1, #(SYS_O_WRONLY | SYS_O_CREAT | SYS_O_EXCL)
+    movk w1, #0x0100, lsl #16
+    mov x9, #0x180
+    str x9, [sp, #0]
+    bl _open
+    mov w22, w0
+    cmp w22, #0
+    b.lt Laaw_err
+    mov w0, w22
+    mov w1, #0x180
+    bl _fchmod
+    mov w0, w22
+    mov x1, x20
+    mov x2, x21
+    bl _pm_write_all
+    mov w23, w0
+    mov w0, w22
+    bl _fsync
+    mov w0, w22
+    bl _close
+    cbnz w23, Laaw_unlk
+    add x0, sp, #32
+    mov x1, x19
+    bl _rename
+    cbz w0, Laaw_ok
+Laaw_unlk:
+    add x0, sp, #32
+    bl _unlink
+Laaw_err:
+    mov w0, #-1
+    b _pm_ep_24
+Laaw_ok:
+    mov w0, #0
+    b _pm_ep_24
+
 .p2align 2
 l_auth_modify:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #4096
-    sub sp, sp, #320
+    sub sp, sp, #3328
     str w21, [sp, #120]
     cbz x19, Lam_m1
     ldrb w9, [x19]
@@ -1387,60 +1454,14 @@ Lam_write:
     bl l_resolve_write_target
     mov w28, #-1
     cbnz w0, Lam_clean_buf
-    bl _getpid
-    mov w26, w0
-    bl _arc4random
-    mov w27, w0
-    add x9, sp, #2208
-    sub sp, sp, #32
-    stp x9, x26, [sp, #0]
-    str x27, [sp, #16]
-    add x0, sp, #(3232 + 32)
-    mov w1, #1088
-    mov w2, #AS_TMP_FMT
-    bl _pm_snpr_id
-    add sp, sp, #32
-    cmp w0, #0
-    b.le Lam_clean_buf
-    cmp w0, #1088
-    b.ge Lam_clean_buf
-    add x0, sp, #3232
-    movz w1, #(SYS_O_WRONLY | SYS_O_CREAT | SYS_O_EXCL)
-    movk w1, #0x0100, lsl #16
-    sub sp, sp, #16
-    mov x9, #0x180
-    str x9, [sp, #0]
-    bl _open
-    add sp, sp, #16
-    mov w26, w0
-    mov w28, #-1
-    cmp w26, #0
-    b.lt Lam_clean_buf
-    mov w0, w26
-    mov w1, #0x180
-    bl _fchmod
-    mov w0, w26
+    add x0, sp, #2208
     ldp x1, x2, [sp, #(48 + OFF_BUF_DATA)]
-    bl _pm_write_all
-    mov w27, w0
-    mov w0, w26
-    bl _fsync
-    mov w0, w26
-    bl _close
-    cbnz w27, Lam_unlk_tmp
-    add x0, sp, #3232
-    add x1, sp, #2208
-    bl _rename
-    cbnz w0, Lam_unlk_tmp
+    bl _pm_auth_atomic_write
+    cbnz w0, Lam_clean_buf
     cmp x20, #0
     mov w9, #0
     mov w10, #1
     csel w28, w9, w10, ne
-    b Lam_clean_buf
-Lam_unlk_tmp:
-    add x0, sp, #3232
-    bl _unlink
-    mov w28, #-1
 Lam_clean_buf:
     add x0, sp, #48
     bl _pm_buf_zero_free

@@ -1484,13 +1484,92 @@ add_cstr("OS_ST_BAD_URL", "Invalid pasted callback URL")
 add_cstr("OS_ST_PASTE_LONG", "Pasted input is too long")
 add_cstr("OS_SET_FILE", "/settings.json")
 add_cstr("OS_K_DEVID", "deviceId")
-add_cstr("OS_TMP_FMT", "%s.tmp.%d.%u")
 add_cstr("OS_J_OPEN", "{\n")
 add_cstr("OS_J_CLOSE", "\n}\n")
 add_cstr("OS_J_SEP", ",\n")
 add_cstr("OS_J_IND2", "  ")
 add_cstr("OS_J_COL", ": ")
 add_cstr("OS_J_DEVID_K", '  "deviceId": ')
+
+def add_form_script(name, items):
+    if len(RAW) & 1:
+        RAW.append(0)
+    b = bytearray()
+    for k, v in items:
+        if isinstance(v, int):
+            b.extend(struct.pack("<HH", OFFS[k], 0x8000 | v))
+        else:
+            b.extend(struct.pack("<HH", OFFS[k], OFFS[v]))
+    b.extend(b"\x00\x00")
+    add_bytes(name, bytes(b))
+
+add_form_script("OS_F_CODEX_EXCH", [
+    ("OS_P_GRANT", "OS_P_GT_CODE"),
+    ("OS_P_CID", "OS_CODEX_CID"),
+    ("OS_P_CODE", 0),
+    ("OS_P_VERIF", 1),
+    ("OS_P_REDIR", 2),
+])
+add_form_script("OS_F_CODEX_AUTH", [
+    ("OS_P_RESP_TYPE", "OS_P_CODE"),
+    ("OS_P_CID", "OS_CODEX_CID"),
+    ("OS_P_REDIR", 0),
+    ("OS_P_SCOPE", "OS_CODEX_SCOPE"),
+    ("OS_P_CHAL", 1),
+    ("OS_P_CHAL_M", "OS_P_S256"),
+    ("OS_P_STATE", 2),
+    ("OS_P_ID_ORG", "OS_P_TRUE"),
+    ("OS_P_CODEX_SIMP", "OS_P_TRUE"),
+    ("OS_P_ORIG", "OS_ORIGINATOR"),
+])
+add_form_script("OS_F_CGPT_AUTH", [
+    ("OS_P_CID", "OS_CGPT_CID"),
+    ("OS_P_AGENT_HINT", "OS_ORIGINATOR"),
+    ("OS_P_HOST_ID", 0),
+    ("OS_P_RESP_TYPE", "OS_P_CODE"),
+    ("OS_P_REDIR", 1),
+    ("OS_P_RES", "OS_CGPT_RES"),
+    ("OS_P_SCOPE", "OS_CGPT_SCOPE"),
+    ("OS_P_STATE", 2),
+    ("OS_P_CHAL", 3),
+    ("OS_P_CHAL_M", "OS_P_S256"),
+    ("OS_P_NONCE", 4),
+])
+add_form_script("OS_F_CGPT_EXCH", [
+    ("OS_P_GRANT", "OS_P_GT_CODE"),
+    ("OS_P_CID", 0),
+    ("OS_P_CODE", 1),
+    ("OS_P_VERIF", 2),
+    ("OS_P_REDIR", 3),
+    ("OS_P_RES", "OS_CGPT_RES"),
+])
+add_form_script("OS_F_STD_POLL", [
+    ("OS_P_GRANT", "OS_P_GT_DEV"),
+    ("OS_P_CID", 0),
+    ("OS_P_DEV_CODE", 1),
+])
+add_form_script("OS_F_OR_AUTH", [
+    ("OS_P_CB_URL", 0),
+    ("OS_P_CHAL", 1),
+    ("OS_P_CHAL_M", "OS_P_S256"),
+])
+add_form_script("OS_F_RAD_AUTH", [
+    ("OS_P_RESP_TYPE", "OS_P_CODE"),
+    ("OS_P_CID", "OS_RAD_CID"),
+    ("OS_P_REDIR", 0),
+    ("OS_P_SCOPE", "OS_RAD_SCOPE"),
+    ("OS_P_CHAL", 1),
+    ("OS_P_CHAL_M", "OS_P_S256"),
+    ("OS_P_HANDOFF", "OS_P_URL"),
+    ("OS_P_STATE", 2),
+])
+add_form_script("OS_F_RAD_EXCH", [
+    ("OS_P_GRANT", "OS_P_GT_CODE"),
+    ("OS_P_CID", "OS_RAD_CID"),
+    ("OS_P_REDIR", 0),
+    ("OS_P_CODE", 1),
+    ("OS_P_VERIF", 2),
+])
 
 F_API = 0x01
 F_OAUTH = 0x02

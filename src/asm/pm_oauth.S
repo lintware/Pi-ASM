@@ -99,6 +99,12 @@ Lstd_ref_tbl:
     .hword 2, 0, OS_RAD_TOK_P, OS_RAD_CID, 60
     .byte 4, 1, 2, 0
 
+Lcf_tbl:
+    .hword OFF_AC_KEY, CAP_AC_KEY
+    .hword OFF_AC_REFRESH, CAP_AC_REFRESH
+    .hword OFF_AC_EXTRA_ID, CAP_AC_EXTRA_ID
+    .hword OFF_AC_EXTRA_SC, CAP_AC_EXTRA_SC
+
 .section __TEXT,__text,regular,pure_instructions
 .subsections_via_symbols
 
@@ -203,23 +209,43 @@ Ljne_0:
     b _pm_ep_20
 
 .p2align 2
-l_cred_copy_strict:
-    cmp x3, x1
-    b.hs Lccs_err
+l_cred_fill:
     mov x9, x30
-    bl _pm_pro_22m
-    cbz x22, Lccs_nul
+    bl _pm_pro_24m
     mov x0, x19
-    mov x1, x21
-    mov x2, x22
+    bl _pm_auth_zero_cred
+    mov w9, #2
+    str w9, [x19, #OFF_AC_TYPE]
+    str x21, [x19, #OFF_AC_EXPIRES]
+    adrp x23, Lcf_tbl@PAGE
+    add x23, x23, Lcf_tbl@PAGEOFF
+    mov w24, #0
+Lcf_l:
+    cmp w24, #4
+    b.hs Lcf_ok
+    ldrh w9, [x23], #2
+    ldrh w10, [x23], #2
+    ldp x1, x2, [x22], #16
+    cbz x2, Lcf_nx
+    cmp x2, x10
+    b.hs Lcf_long
+    add x0, x19, x9
+    strb wzr, [x0, x2]
     bl _memcpy
-Lccs_nul:
-    strb wzr, [x19, x22]
+Lcf_nx:
+    add w24, w24, #1
+    b Lcf_l
+Lcf_ok:
     mov w0, #0
-    b _pm_ep_22
-Lccs_err:
+    b _pm_ep_24
+Lcf_long:
+    mov x0, x19
+    bl _pm_auth_zero_cred
+    mov x0, x20
+    mov w1, #OS_ST_TOKEN_LONG
+    bl l_ui_status
     mov w0, #-1
-    ret
+    b _pm_ep_24
 
 .p2align 2
 l_base_url:
@@ -347,90 +373,64 @@ Lbum_p:
 
 .p2align 2
 l_hdrs_form:
+    mov w2, #OS_HDR_FORM
+l_hdrs_ct:
     mov x9, x30
-    bl _pm_pro_20m
+    bl _pm_pro_22m
     cbz w20, Lhf_ct
     mov w0, #OS_HDR_ACCEPT
     bl _pm_sp
     str x0, [x19], #8
 Lhf_ct:
-    mov w0, #OS_HDR_FORM
+    cbz w21, Lhf_end
+    mov w0, w21
     bl _pm_sp
     str x0, [x19], #8
+Lhf_end:
     str xzr, [x19]
-    b _pm_ep_20
+    b _pm_ep_22
 
 .p2align 2
 l_b64url_encode:
     mov x9, x30
-    bl _pm_pro_24m
+    bl _pm_pro_22m
     mov w0, #OS_B64URL
     bl _pm_sp
-    mov x22, x0
-    mov x23, #0
-    mov x24, #0
+    mov x9, x0
+    mov x10, #0
+    mov x11, #0
+    mov w12, #0
+    mov w13, #0
 Lb64e_l:
-    sub x9, x20, x23
-    cmp x9, #3
-    b.lo Lb64e_rem
-    ldrb w10, [x19, x23]
-    add x11, x23, #1
-    ldrb w11, [x19, x11]
-    add x12, x23, #2
-    ldrb w12, [x19, x12]
-    orr w13, w12, w11, lsl #8
-    orr w13, w13, w10, lsl #16
-    ubfx w14, w13, #18, #6
-    ldrb w14, [x22, w14, uxtw]
-    strb w14, [x21, x24]
-    add x24, x24, #1
-    ubfx w14, w13, #12, #6
-    ldrb w14, [x22, w14, uxtw]
-    strb w14, [x21, x24]
-    add x24, x24, #1
-    ubfx w14, w13, #6, #6
-    ldrb w14, [x22, w14, uxtw]
-    strb w14, [x21, x24]
-    add x24, x24, #1
-    and w14, w13, #63
-    ldrb w14, [x22, w14, uxtw]
-    strb w14, [x21, x24]
-    add x24, x24, #1
-    add x23, x23, #3
-    b Lb64e_l
-Lb64e_rem:
-    cbz x9, Lb64e_done
-    ldrb w10, [x19, x23]
-    lsr w14, w10, #2
-    ldrb w14, [x22, w14, uxtw]
-    strb w14, [x21, x24]
-    add x24, x24, #1
-    cmp x9, #1
-    b.ne Lb64e_r2
-    and w14, w10, #3
-    lsl w14, w14, #4
-    ldrb w14, [x22, w14, uxtw]
-    strb w14, [x21, x24]
-    add x24, x24, #1
-    b Lb64e_done
-Lb64e_r2:
-    add x11, x23, #1
-    ldrb w11, [x19, x11]
-    and w14, w10, #3
-    lsl w14, w14, #4
-    orr w14, w14, w11, lsr #4
-    ldrb w14, [x22, w14, uxtw]
-    strb w14, [x21, x24]
-    add x24, x24, #1
-    and w14, w11, #15
-    lsl w14, w14, #2
-    ldrb w14, [x22, w14, uxtw]
-    strb w14, [x21, x24]
-    add x24, x24, #1
+    cmp x10, x20
+    b.hs Lb64e_tail
+    ldrb w14, [x19, x10]
+    add x10, x10, #1
+    orr w12, w14, w12, lsl #8
+    add w13, w13, #8
+Lb64e_emit:
+    cmp w13, #6
+    b.lt Lb64e_l
+    sub w13, w13, #6
+    lsr w14, w12, w13
+    and w14, w14, #63
+    ldrb w14, [x9, w14, uxtw]
+    strb w14, [x21, x11]
+    add x11, x11, #1
+    b Lb64e_emit
+Lb64e_tail:
+    cbz w13, Lb64e_done
+    mov w14, #6
+    sub w14, w14, w13
+    lsl w14, w12, w14
+    and w14, w14, #63
+    ldrb w14, [x9, w14, uxtw]
+    strb w14, [x21, x11]
+    add x11, x11, #1
 Lb64e_done:
-    strb wzr, [x21, x24]
-    mov x0, x24
-    b _pm_ep_24
+    strb wzr, [x21, x11]
+    mov x0, x11
+    b _pm_ep_22
 
 .p2align 2
 l_b64url_decode:
@@ -609,6 +609,34 @@ l_form_add_id:
     mov x1, x20
     mov w2, w21
     bl l_form_add
+    b _pm_ep_24
+
+.p2align 2
+l_form_emit:
+    mov x9, x30
+    bl _pm_pro_24m
+    sub sp, sp, #16
+    str wzr, [sp]
+    mov w0, w20
+    bl _pm_sp
+    mov x22, x0
+Lfe_l:
+    ldrh w23, [x22], #2
+    cbz w23, Lfe_done
+    ldrh w24, [x22], #2
+    mov x0, x19
+    mov x1, sp
+    mov w2, w23
+    tbnz w24, #15, Lfe_dyn
+    mov w3, w24
+    bl l_form_add_id
+    b Lfe_l
+Lfe_dyn:
+    and w9, w24, #0x7fff
+    ldr x3, [x21, w9, uxtw #3]
+    bl l_form_add
+    b Lfe_l
+Lfe_done:
     b _pm_ep_24
 
 .p2align 2
@@ -840,8 +868,7 @@ Liu_no:
 l_get_or_create_device_id:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #4096
-    sub sp, sp, #512
+    sub sp, sp, #3264
     add x0, sp, #128
     mov w1, #1024
     bl _pm_auth_agent_dir
@@ -868,65 +895,18 @@ l_get_or_create_device_id:
     mov x21, #0
     mov x22, #0
     add x0, sp, #128
-    mov w1, #(SYS_O_RDONLY | SYS_O_CLOEXEC)
-    sub sp, sp, #16
-    str xzr, [sp]
-    bl _open
-    add sp, sp, #16
-    cmp w0, #0
-    b.ge Lgcd_rd_open
-    bl ___error
-    ldr w9, [x0]
-    cmp w9, #SYS_ENOENT
+    add x1, sp, #88
+    add x2, sp, #96
+    movz x3, #0x10, lsl #16
+    bl _pm_auth_read_file_raw
+    cbnz x0, Lgcd_rd_ok
+    ldr w9, [sp, #96]
+    cmp w9, #1
     b.eq Lgcd_gen
     b Lgcd_gen_only
-Lgcd_rd_open:
-    mov w24, w0
-    add x1, sp, #2208
-    bl _fstat
-    cbnz w0, Lgcd_cl_ro
-    ldr x25, [sp, #(2208 + OFF_STAT_SIZE)]
-    cbnz x25, Lgcd_sz_nz
-    mov w0, w24
-    bl _close
-    b Lgcd_gen
-Lgcd_sz_nz:
-    cmp x25, #0
-    b.lt Lgcd_cl_ro
-    movz x9, #0x10, lsl #16
-    cmp x25, x9
-    b.hi Lgcd_cl_ro
-    add x0, x25, #1
-    bl _malloc
-    cbz x0, Lgcd_cl_ro
+Lgcd_rd_ok:
     mov x21, x0
-    mov x22, #0
-Lgcd_rdl:
-    cmp x22, x25
-    b.hs Lgcd_rdeof
-    mov w0, w24
-    add x1, x21, x22
-    sub x2, x25, x22
-    bl _read
-    cmp x0, #0
-    b.gt Lgcd_rdadv
-    b.eq Lgcd_rdeof
-    bl ___error
-    ldr w9, [x0]
-    cmp w9, #SYS_EINTR
-    b.eq Lgcd_rdl
-    mov w0, w24
-    bl _close
-    mov x0, x21
-    bl _free
-    b Lgcd_gen_only
-Lgcd_rdadv:
-    add x22, x22, x0
-    b Lgcd_rdl
-Lgcd_rdeof:
-    strb wzr, [x21, x22]
-    mov w0, w24
-    bl _close
+    ldr x22, [sp, #88]
     add x0, sp, #0
     lsl x1, x22, #4
     movz x9, #1, lsl #16
@@ -956,10 +936,6 @@ Lgcd_rdeof:
     bl _memcpy
     strb wzr, [x19, #36]
     b Lgcd_noa
-Lgcd_cl_ro:
-    mov w0, w24
-    bl _close
-    b Lgcd_gen_only
 Lgcd_free_a:
     add x0, sp, #0
     bl _pm_arena_destroy
@@ -1032,62 +1008,17 @@ Lgcd_id0:
     mov w1, #OS_J_CLOSE
     bl _pm_bcs
     add x0, sp, #128
-    add x1, sp, #2368
+    add x1, sp, #2208
     bl _realpath
     cbnz x0, Lgcd_wtmp
-    add x0, sp, #2368
+    add x0, sp, #2208
     add x1, sp, #128
     mov w2, #1024
     bl _memcpy
 Lgcd_wtmp:
-    bl _getpid
-    mov w26, w0
-    bl _arc4random
-    mov w27, w0
-    add x9, sp, #2368
-    sub sp, sp, #32
-    stp x9, x26, [sp, #0]
-    str x27, [sp, #16]
-    add x0, sp, #(3392 + 32)
-    mov w1, #1088
-    mov w2, #OS_TMP_FMT
-    bl _pm_snpr_id
-    add sp, sp, #32
-    cmp w0, #0
-    b.le Lgcd_wclean
-    cmp w0, #1088
-    b.ge Lgcd_wclean
-    add x0, sp, #3392
-    movz w1, #(SYS_O_WRONLY | SYS_O_CREAT | SYS_O_EXCL)
-    movk w1, #0x0100, lsl #16
-    sub sp, sp, #16
-    mov x9, #0x180
-    str x9, [sp, #0]
-    bl _open
-    add sp, sp, #16
-    mov w26, w0
-    cmp w26, #0
-    b.lt Lgcd_wclean
-    mov w0, w26
-    mov w1, #0x180
-    bl _fchmod
-    mov w0, w26
+    add x0, sp, #2208
     ldp x1, x2, [sp, #(48 + OFF_BUF_DATA)]
-    bl _pm_write_all
-    mov w27, w0
-    mov w0, w26
-    bl _fsync
-    mov w0, w26
-    bl _close
-    cbnz w27, Lgcd_unltmp
-    add x0, sp, #3392
-    add x1, sp, #2368
-    bl _rename
-    cbz w0, Lgcd_wclean
-Lgcd_unltmp:
-    add x0, sp, #3392
-    bl _unlink
-Lgcd_wclean:
+    bl _pm_auth_atomic_write
     add x0, sp, #48
     bl _pm_buf_free
 Lgcd_noa:
@@ -1160,24 +1091,20 @@ l_open_browser:
     mov w0, #OS_DEVNULL
     bl _pm_sp
     mov x20, x0
+    mov w21, #0
+Lob_fd:
     add x0, sp, #0
-    mov w1, #0
+    mov w1, w21
     mov x2, x20
     mov w3, #SYS_O_RDONLY
+    mov w9, #SYS_O_WRONLY
+    cmp w21, #0
+    csel w3, w3, w9, eq
     mov w4, #0
     bl _posix_spawn_file_actions_addopen
-    add x0, sp, #0
-    mov w1, #1
-    mov x2, x20
-    mov w3, #SYS_O_WRONLY
-    mov w4, #0
-    bl _posix_spawn_file_actions_addopen
-    add x0, sp, #0
-    mov w1, #2
-    mov x2, x20
-    mov w3, #SYS_O_WRONLY
-    mov w4, #0
-    bl _posix_spawn_file_actions_addopen
+    add w21, w21, #1
+    cmp w21, #3
+    b.lo Lob_fd
     mov w0, #OS_OPEN_BIN
     bl _pm_sp
     mov x21, x0
@@ -1437,6 +1364,8 @@ Ljpr_null:
 
 .p2align 2
 l_json_pos_num:
+    mov w3, #0
+l_json_num_checked:
     mov x9, x30
     bl _pm_pro_22m
     sub sp, sp, #16
@@ -1451,7 +1380,10 @@ l_json_pos_num:
     cmp x10, #0x7ff
     b.eq Ljpn_no
     fcmp d0, #0.0
-    b.le Ljpn_no
+    b.lt Ljpn_no
+    b.gt Ljpn_ok
+    cbz w22, Ljpn_no
+Ljpn_ok:
     fcvtzs x9, d0
     str x9, [x21]
     mov w0, #1
@@ -1464,24 +1396,10 @@ Ljpn_no:
 l_json_nonneg_num_or_str:
     mov x9, x30
     bl _pm_pro_22m
-    sub sp, sp, #32
-    mov x0, x19
-    mov w1, w20
-    mov x2, sp
-    bl _pm_jgn
-    cbz w0, Ljnns_str
-    ldr d0, [sp]
-    fmov x9, d0
-    ubfx x10, x9, #52, #11
-    cmp x10, #0x7ff
-    b.eq Ljnns_no
-    fcmp d0, #0.0
-    b.lt Ljnns_no
-    fcvtzs x9, d0
-    str x9, [x21]
-    mov w0, #1
-    b _pm_ep_22
-Ljnns_str:
+    sub sp, sp, #16
+    mov w3, #1
+    bl l_json_num_checked
+    cbnz w0, Ljnns_ok
     mov x0, x19
     mov w1, w20
     mov x2, sp
@@ -1526,6 +1444,7 @@ Ljnns_trail:
 Ljnns_end:
     cbz w14, Ljnns_no
     str x13, [x21]
+Ljnns_ok:
     mov w0, #1
     b _pm_ep_22
 Ljnns_no:
@@ -1572,6 +1491,18 @@ l_build_redir_uri:
     mov x1, x22
     bl _pm_buf_append_cstr
     b _pm_ep_24
+
+.p2align 2
+l_dev_show:
+    mov x9, x30
+    bl _pm_pro_22m
+    bl l_ui_show
+    mov x0, x20
+    bl l_open_browser
+    mov x0, x19
+    mov w1, #OS_ST_WAIT_DEV
+    bl l_ui_status
+    b _pm_ep_22
 
 .p2align 2
 l_cb_show_and_wait:
@@ -1723,24 +1654,25 @@ l_cb_drain_headers:
     sub sp, sp, #528
     mov x22, #0
     mov w23, #0
-    mov x24, #0
-Lcdh_scan0:
-    cmp x24, x21
+    mov x24, x20
+    mov x25, x21
+Lcdh_scan:
+    mov x26, #0
+Lcdh_sl:
+    cmp x26, x25
     b.hs Lcdh_poll
-    ldrb w9, [x20, x24]
+    ldrb w9, [x24, x26]
+    add x26, x26, #1
     cmp w9, #0x0a
-    b.ne Lcdh_s0_cr
-    cmp w23, #1
-    b.eq Lcdh_done
+    b.ne Lcdh_cr
+    cbnz w23, Lcdh_done
     mov w23, #1
-    b Lcdh_s0_nx
-Lcdh_s0_cr:
+    b Lcdh_sl
+Lcdh_cr:
     cmp w9, #0x0d
-    b.eq Lcdh_s0_nx
+    b.eq Lcdh_sl
     mov w23, #0
-Lcdh_s0_nx:
-    add x24, x24, #1
-    b Lcdh_scan0
+    b Lcdh_sl
 Lcdh_poll:
     movz x9, #1, lsl #16
     cmp x22, x9
@@ -1760,27 +1692,10 @@ Lcdh_poll:
     bl _read
     cmp x0, #0
     b.le Lcdh_done
+    add x22, x22, x0
+    add x24, sp, #16
     mov x25, x0
-    add x22, x22, x25
-    mov x24, #0
-Lcdh_scan1:
-    cmp x24, x25
-    b.hs Lcdh_poll
-    add x9, sp, #16
-    ldrb w10, [x9, x24]
-    cmp w10, #0x0a
-    b.ne Lcdh_s1_cr
-    cmp w23, #1
-    b.eq Lcdh_done
-    mov w23, #1
-    b Lcdh_s1_nx
-Lcdh_s1_cr:
-    cmp w10, #0x0d
-    b.eq Lcdh_s1_nx
-    mov w23, #0
-Lcdh_s1_nx:
-    add x24, x24, #1
-    b Lcdh_scan1
+    b Lcdh_scan
 Lcdh_done:
     add x0, sp, #16
     mov x1, #512
@@ -2556,54 +2471,33 @@ l_codex_parse_token:
     cbz w0, Lcpt_err_a
     mov x0, x23
     mov w1, #OS_JK_EXPIRES
-    add x2, sp, #64
+    add x2, sp, #120
     bl l_json_pos_num
     cbz w0, Lcpt_err_a
-    add x0, sp, #72
+    add x0, sp, #96
     mov x1, #128
     bl _pm_buf_init
     ldp x0, x1, [sp, #32]
-    add x2, sp, #72
+    add x2, sp, #96
     bl l_codex_extract_acct
     cbnz w0, Lcpt_err_b
-    mov x0, x20
-    bl _pm_auth_zero_cred
-    mov w9, #2
-    str w9, [x20, #OFF_AC_TYPE]
+    ldp x9, x10, [sp, #(96 + OFF_BUF_DATA)]
+    stp x9, x10, [sp, #64]
+    stp xzr, xzr, [sp, #80]
     bl _pm_now_ms
-    ldr x9, [sp, #64]
+    ldr x9, [sp, #120]
     mov w10, #1000
-    madd x9, x9, x10, x0
-    str x9, [x20, #OFF_AC_EXPIRES]
-    add x0, x20, #OFF_AC_KEY
-    mov x1, #CAP_AC_KEY
-    ldp x2, x3, [sp, #32]
-    bl l_cred_copy_strict
-    cbnz w0, Lcpt_long
-    mov w9, #OFF_AC_REFRESH
-    add x0, x20, x9
-    mov x1, #CAP_AC_REFRESH
-    ldp x2, x3, [sp, #48]
-    bl l_cred_copy_strict
-    cbnz w0, Lcpt_long
-    mov w9, #OFF_AC_EXTRA_ID
-    add x0, x20, x9
-    mov x1, #CAP_AC_EXTRA_ID
-    ldp x2, x3, [sp, #(72 + OFF_BUF_DATA)]
-    bl l_cred_copy_strict
-    cbnz w0, Lcpt_long
-    mov w22, #0
-    b Lcpt_fin_b
-Lcpt_long:
+    madd x2, x9, x10, x0
     mov x0, x20
-    bl _pm_auth_zero_cred
-    mov x0, x21
-    mov w1, #OS_ST_TOKEN_LONG
-    bl l_ui_status
+    mov x1, x21
+    add x3, sp, #32
+    bl l_cred_fill
+    mov w22, w0
+    b Lcpt_fin_b
 Lcpt_err_b:
     mov w22, #-1
 Lcpt_fin_b:
-    add x0, sp, #72
+    add x0, sp, #96
     bl _pm_buf_zero_free
     b Lcpt_fin_a
 Lcpt_err_a:
@@ -2618,7 +2512,7 @@ Lcpt_fin_a:
 l_codex_exchange:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #112
+    sub sp, sp, #128
     mov x23, x4
     mov x24, x5
     add x0, sp, #0
@@ -2632,32 +2526,12 @@ l_codex_exchange:
     mov w2, #OS_OAI_BASE
     mov w3, #OS_CODEX_TOK_P
     bl l_base_url_mode
-    str wzr, [sp, #96]
+    stp x19, x20, [sp, #96]
+    str x21, [sp, #112]
     add x0, sp, #24
-    add x1, sp, #96
-    mov w2, #OS_P_GRANT
-    mov w3, #OS_P_GT_CODE
-    bl l_form_add_id
-    add x0, sp, #24
-    add x1, sp, #96
-    mov w2, #OS_P_CID
-    mov w3, #OS_CODEX_CID
-    bl l_form_add_id
-    add x0, sp, #24
-    add x1, sp, #96
-    mov w2, #OS_P_CODE
-    mov x3, x19
-    bl l_form_add
-    add x0, sp, #24
-    add x1, sp, #96
-    mov w2, #OS_P_VERIF
-    mov x3, x20
-    bl l_form_add
-    add x0, sp, #24
-    add x1, sp, #96
-    mov w2, #OS_P_REDIR
-    mov x3, x21
-    bl l_form_add
+    mov w1, #OS_F_CODEX_EXCH
+    add x2, sp, #96
+    bl l_form_emit
     add x0, sp, #72
     mov w1, #0
     bl l_hdrs_form
@@ -2737,57 +2611,15 @@ Llcb_redir:
     add x0, sp, #0
     mov w1, #0x3f
     bl _pm_buf_append_char
-    str wzr, [sp, #372]
+    ldr x9, [sp, #(24 + OFF_BUF_DATA)]
+    add x10, sp, #240
+    stp x9, x10, [sp, #376]
+    add x9, sp, #304
+    str x9, [sp, #392]
     add x0, sp, #0
-    add x1, sp, #372
-    mov w2, #OS_P_RESP_TYPE
-    mov w3, #OS_P_CODE
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #372
-    mov w2, #OS_P_CID
-    mov w3, #OS_CODEX_CID
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #372
-    mov w2, #OS_P_REDIR
-    ldr x3, [sp, #(24 + OFF_BUF_DATA)]
-    bl l_form_add
-    add x0, sp, #0
-    add x1, sp, #372
-    mov w2, #OS_P_SCOPE
-    mov w3, #OS_CODEX_SCOPE
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #372
-    mov w2, #OS_P_CHAL
-    add x3, sp, #240
-    bl l_form_add
-    add x0, sp, #0
-    add x1, sp, #372
-    mov w2, #OS_P_CHAL_M
-    mov w3, #OS_P_S256
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #372
-    mov w2, #OS_P_STATE
-    add x3, sp, #304
-    bl l_form_add
-    add x0, sp, #0
-    add x1, sp, #372
-    mov w2, #OS_P_ID_ORG
-    mov w3, #OS_P_TRUE
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #372
-    mov w2, #OS_P_CODEX_SIMP
-    mov w3, #OS_P_TRUE
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #372
-    mov w2, #OS_P_ORIG
-    mov w3, #OS_ORIGINATOR
-    bl l_form_add_id
+    mov w1, #OS_F_CODEX_AUTH
+    add x2, sp, #376
+    bl l_form_emit
     mov w9, #(CB_FL_BARE_CODE | CB_FL_HASH_STATE)
     strh w9, [sp, #(72 + OFF_CB_FLAGS)]
     mov w0, #OS_CODEX_CB_PATH
@@ -2848,10 +2680,10 @@ l_codex_dev_poll_cb:
     add x0, sp, #0
     mov w1, #0x7d
     bl _pm_buf_append_char
-    mov w0, #OS_HDR_JSON
-    bl _pm_sp
-    str x0, [sp, #48]
-    str xzr, [sp, #56]
+    add x0, sp, #48
+    mov w1, #0
+    mov w2, #OS_HDR_JSON
+    bl l_hdrs_ct
     ldr x0, [x19, #OFF_CDP_URL]
     add x1, sp, #48
     ldp x2, x3, [sp, #(0 + OFF_BUF_DATA)]
@@ -2970,10 +2802,10 @@ l_login_codex_device:
     add x0, sp, #24
     mov w1, #0x7d
     bl _pm_buf_append_char
-    mov w0, #OS_HDR_JSON
-    bl _pm_sp
-    str x0, [sp, #168]
-    str xzr, [sp, #176]
+    add x0, sp, #168
+    mov w1, #0
+    mov w2, #OS_HDR_JSON
+    bl l_hdrs_ct
     ldr x0, [sp, #(0 + OFF_BUF_DATA)]
     add x1, sp, #168
     ldp x2, x3, [sp, #(24 + OFF_BUF_DATA)]
@@ -3021,12 +2853,7 @@ l_login_codex_device:
     mov x0, x19
     ldr x1, [sp, #(0 + OFF_BUF_DATA)]
     ldr x2, [sp, #(96 + OFF_BUF_DATA)]
-    bl l_ui_show
-    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
-    bl l_open_browser
-    mov x0, x19
-    mov w1, #OS_ST_WAIT_DEV
-    bl l_ui_status
+    bl l_dev_show
     add x0, sp, #0
     mov w1, #0
     mov w2, #OS_OAI_BASE
@@ -3091,7 +2918,7 @@ Llcd_fin:
 l_chatgpt_parse_token:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #128
+    sub sp, sp, #112
     mov x23, x4
     add x0, sp, #0
     mov x1, x19
@@ -3117,64 +2944,34 @@ Lcgpt_acc:
     cbz w0, Lcgpt_err
     mov x0, x24
     mov w1, #OS_JK_SCOPE
-    add x2, sp, #64
+    add x2, sp, #80
     bl _pm_jgs
     cbz w0, Lcgpt_err
-    ldp x0, x1, [sp, #64]
+    ldp x0, x1, [sp, #80]
     mov w2, #OS_CGPT_DIRECT_SC
     bl l_scope_has_token
     cbz w0, Lcgpt_err
     mov x0, x24
     mov w1, #OS_JK_EXPIRES
-    add x2, sp, #80
+    add x2, sp, #96
     bl l_json_pos_num
     cbz w0, Lcgpt_err
-    mov x0, x22
-    bl _pm_auth_zero_cred
-    mov w9, #2
-    str w9, [x22, #OFF_AC_TYPE]
-    bl _pm_now_ms
-    ldr x9, [sp, #80]
-    mov w10, #1000
-    madd x9, x9, x10, x0
-    movz x10, #0x0002, lsl #16
-    movk x10, #0xbf20
-    sub x9, x9, x10
-    str x9, [x22, #OFF_AC_EXPIRES]
-    add x0, x22, #OFF_AC_KEY
-    mov x1, #CAP_AC_KEY
-    ldp x2, x3, [sp, #32]
-    bl l_cred_copy_strict
-    cbnz w0, Lcgpt_long
-    mov w9, #OFF_AC_REFRESH
-    add x0, x22, x9
-    mov x1, #CAP_AC_REFRESH
-    ldp x2, x3, [sp, #48]
-    bl l_cred_copy_strict
-    cbnz w0, Lcgpt_long
     mov x0, x20
     bl _strlen
-    mov x3, x0
-    mov w9, #OFF_AC_EXTRA_ID
-    add x0, x22, x9
-    mov x1, #CAP_AC_EXTRA_ID
-    mov x2, x20
-    bl l_cred_copy_strict
-    cbnz w0, Lcgpt_long
-    mov w9, #OFF_AC_EXTRA_SC
-    add x0, x22, x9
-    mov x1, #CAP_AC_EXTRA_SC
-    ldp x2, x3, [sp, #64]
-    bl l_cred_copy_strict
-    cbnz w0, Lcgpt_long
-    mov w24, #0
-    b Lcgpt_fin
-Lcgpt_long:
+    stp x20, x0, [sp, #64]
+    bl _pm_now_ms
+    ldr x9, [sp, #96]
+    mov w10, #1000
+    madd x2, x9, x10, x0
+    movz x10, #0x0002, lsl #16
+    movk x10, #0xbf20
+    sub x2, x2, x10
     mov x0, x22
-    bl _pm_auth_zero_cred
-    mov x0, x23
-    mov w1, #OS_ST_TOKEN_LONG
-    bl l_ui_status
+    mov x1, x23
+    add x3, sp, #32
+    bl l_cred_fill
+    mov w24, w0
+    b Lcgpt_fin
 Lcgpt_err:
     mov w24, #-1
 Lcgpt_fin:
@@ -3258,62 +3055,18 @@ Llcg_redir:
     add x0, sp, #0
     mov w1, #0x3f
     bl _pm_buf_append_char
-    str wzr, [sp, #516]
+    add x2, sp, #576
+    add x9, sp, #448
+    ldr x10, [sp, #(24 + OFF_BUF_DATA)]
+    stp x9, x10, [x2, #0]
+    add x9, sp, #352
+    add x10, sp, #272
+    stp x9, x10, [x2, #16]
+    add x9, sp, #400
+    str x9, [x2, #32]
     add x0, sp, #0
-    add x1, sp, #516
-    mov w2, #OS_P_CID
-    mov w3, #OS_CGPT_CID
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #516
-    mov w2, #OS_P_AGENT_HINT
-    mov w3, #OS_ORIGINATOR
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #516
-    mov w2, #OS_P_HOST_ID
-    add x3, sp, #448
-    bl l_form_add
-    add x0, sp, #0
-    add x1, sp, #516
-    mov w2, #OS_P_RESP_TYPE
-    mov w3, #OS_P_CODE
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #516
-    mov w2, #OS_P_REDIR
-    ldr x3, [sp, #(24 + OFF_BUF_DATA)]
-    bl l_form_add
-    add x0, sp, #0
-    add x1, sp, #516
-    mov w2, #OS_P_RES
-    mov w3, #OS_CGPT_RES
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #516
-    mov w2, #OS_P_SCOPE
-    mov w3, #OS_CGPT_SCOPE
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #516
-    mov w2, #OS_P_STATE
-    add x3, sp, #352
-    bl l_form_add
-    add x0, sp, #0
-    add x1, sp, #516
-    mov w2, #OS_P_CHAL
-    add x3, sp, #272
-    bl l_form_add
-    add x0, sp, #0
-    add x1, sp, #516
-    mov w2, #OS_P_CHAL_M
-    mov w3, #OS_P_S256
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #516
-    mov w2, #OS_P_NONCE
-    add x3, sp, #400
-    bl l_form_add
+    mov w1, #OS_F_CGPT_AUTH
+    bl l_form_emit
     mov w9, #(CB_FL_REQ_CID | CB_FL_STRICT_PFX)
     strh w9, [sp, #(144 + OFF_CB_FLAGS)]
     mov w0, #OS_CODEX_CB_PATH
@@ -3343,37 +3096,16 @@ Llcg_redir:
     mov w2, #OS_OAI_BASE
     mov w3, #OS_CGPT_TOK_P
     bl l_base_url_mode
-    str wzr, [sp, #516]
+    add x2, sp, #576
+    ldr x9, [sp, #(72 + OFF_BUF_DATA)]
+    ldr x10, [sp, #(48 + OFF_BUF_DATA)]
+    stp x9, x10, [x2, #0]
+    add x9, sp, #224
+    ldr x10, [sp, #(24 + OFF_BUF_DATA)]
+    stp x9, x10, [x2, #16]
     add x0, sp, #96
-    add x1, sp, #516
-    mov w2, #OS_P_GRANT
-    mov w3, #OS_P_GT_CODE
-    bl l_form_add_id
-    add x0, sp, #96
-    add x1, sp, #516
-    mov w2, #OS_P_CID
-    ldr x3, [sp, #(72 + OFF_BUF_DATA)]
-    bl l_form_add
-    add x0, sp, #96
-    add x1, sp, #516
-    mov w2, #OS_P_CODE
-    ldr x3, [sp, #(48 + OFF_BUF_DATA)]
-    bl l_form_add
-    add x0, sp, #96
-    add x1, sp, #516
-    mov w2, #OS_P_VERIF
-    add x3, sp, #224
-    bl l_form_add
-    add x0, sp, #96
-    add x1, sp, #516
-    mov w2, #OS_P_REDIR
-    ldr x3, [sp, #(24 + OFF_BUF_DATA)]
-    bl l_form_add
-    add x0, sp, #96
-    add x1, sp, #516
-    mov w2, #OS_P_RES
-    mov w3, #OS_CGPT_RES
-    bl l_form_add_id
+    mov w1, #OS_F_CGPT_EXCH
+    bl l_form_emit
     add x0, sp, #528
     mov w1, #1
     bl l_hdrs_form
@@ -3437,7 +3169,7 @@ Lpst_ref_ok:
 Lpst_exp:
     mov x0, x26
     mov w1, #OS_JK_EXPIRES
-    add x2, sp, #64
+    add x2, sp, #96
     bl l_json_pos_num
     cbnz w0, Lpst_scope
     tst w25, #1
@@ -3447,8 +3179,9 @@ Lpst_exp:
     bl _pm_jog
     cbnz x0, Lpst_err
     mov x9, #3600
-    str x9, [sp, #64]
+    str x9, [sp, #96]
 Lpst_scope:
+    stp xzr, xzr, [sp, #64]
     stp xzr, xzr, [sp, #80]
     tst w25, #2
     b.eq Lpst_fill
@@ -3457,43 +3190,17 @@ Lpst_scope:
     add x2, sp, #80
     bl _pm_jgs
 Lpst_fill:
-    mov x0, x20
-    bl _pm_auth_zero_cred
-    mov w9, #2
-    str w9, [x20, #OFF_AC_TYPE]
     bl _pm_now_ms
-    ldr x9, [sp, #64]
+    ldr x9, [sp, #96]
     mov w10, #1000
-    madd x9, x9, x10, x0
-    sub x9, x9, x23
-    str x9, [x20, #OFF_AC_EXPIRES]
-    add x0, x20, #OFF_AC_KEY
-    mov x1, #CAP_AC_KEY
-    ldp x2, x3, [sp, #32]
-    bl l_cred_copy_strict
-    cbnz w0, Lpst_long
-    mov w9, #OFF_AC_REFRESH
-    add x0, x20, x9
-    mov x1, #CAP_AC_REFRESH
-    ldp x2, x3, [sp, #48]
-    bl l_cred_copy_strict
-    cbnz w0, Lpst_long
-    ldp x2, x3, [sp, #80]
-    cbz x3, Lpst_ok
-    mov w9, #OFF_AC_EXTRA_SC
-    add x0, x20, x9
-    mov x1, #CAP_AC_EXTRA_SC
-    bl l_cred_copy_strict
-    cbnz w0, Lpst_long
-Lpst_ok:
-    mov w26, #0
-    b Lpst_fin
-Lpst_long:
+    madd x2, x9, x10, x0
+    sub x2, x2, x23
     mov x0, x20
-    bl _pm_auth_zero_cred
-    mov x0, x21
-    mov w1, #OS_ST_TOKEN_LONG
-    bl l_ui_status
+    mov x1, x21
+    add x3, sp, #32
+    bl l_cred_fill
+    mov w26, w0
+    b Lpst_fin
 Lpst_err:
     mov w26, #-1
 Lpst_fin:
@@ -3510,22 +3217,13 @@ l_std_dev_poll_cb:
     add x0, sp, #0
     mov w1, #2
     bl l_sec_buf_init_n
-    str wzr, [sp, #80]
+    ldr x9, [x19, #OFF_SDP_CID]
+    ldr x10, [x19, #OFF_SDP_DCODE]
+    stp x9, x10, [sp, #144]
     add x0, sp, #0
-    add x1, sp, #80
-    mov w2, #OS_P_GRANT
-    mov w3, #OS_P_GT_DEV
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #80
-    mov w2, #OS_P_CID
-    ldr x3, [x19, #OFF_SDP_CID]
-    bl l_form_add
-    add x0, sp, #0
-    add x1, sp, #80
-    mov w2, #OS_P_DEV_CODE
-    ldr x3, [x19, #OFF_SDP_DCODE]
-    bl l_form_add
+    mov w1, #OS_F_STD_POLL
+    add x2, sp, #144
+    bl l_form_emit
     add x0, sp, #48
     mov w1, #1
     bl l_hdrs_form
@@ -3657,7 +3355,7 @@ Lsdpc_fin:
 l_meta_mint_key:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #208
+    sub sp, sp, #224
     mov x25, x4
     add x0, sp, #0
     mov x1, #256
@@ -3727,37 +3425,21 @@ Lmmk_app:
     add x2, sp, #152
     bl l_jgs_ne
     cbz w0, Lmmk_err_a
-    mov x0, x22
-    bl _pm_auth_zero_cred
-    mov w9, #2
-    str w9, [x22, #OFF_AC_TYPE]
+    mov x0, x19
+    bl _strlen
+    stp x19, x0, [sp, #168]
+    stp xzr, xzr, [sp, #184]
+    stp xzr, xzr, [sp, #200]
     bl _pm_now_ms
     movz x9, #0x0526, lsl #16
     movk x9, #0x5c00
-    add x9, x0, x9
-    str x9, [x22, #OFF_AC_EXPIRES]
-    add x0, x22, #OFF_AC_KEY
-    mov x1, #CAP_AC_KEY
-    ldp x2, x3, [sp, #152]
-    bl l_cred_copy_strict
-    cbnz w0, Lmmk_long
-    mov x0, x19
-    bl _strlen
-    mov x3, x0
-    mov w9, #OFF_AC_REFRESH
-    add x0, x22, x9
-    mov x1, #CAP_AC_REFRESH
-    mov x2, x19
-    bl l_cred_copy_strict
-    cbnz w0, Lmmk_long
-    mov w23, #0
-    b Lmmk_fin_a
-Lmmk_long:
+    add x2, x0, x9
     mov x0, x22
-    bl _pm_auth_zero_cred
-    mov x0, x21
-    mov w1, #OS_ST_TOKEN_LONG
-    bl l_ui_status
+    mov x1, x21
+    add x3, sp, #152
+    bl l_cred_fill
+    mov w23, w0
+    b Lmmk_fin_a
 Lmmk_err_a:
     mov w23, #-1
 Lmmk_fin_a:
@@ -3939,12 +3621,7 @@ Llsd_int:
     mov x0, x19
     ldr x1, [sp, #(120 + OFF_BUF_DATA)]
     ldr x2, [sp, #(96 + OFF_BUF_DATA)]
-    bl l_ui_show
-    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
-    bl l_open_browser
-    mov x0, x19
-    mov w1, #OS_ST_WAIT_DEV
-    bl l_ui_status
+    bl l_dev_show
     add x0, sp, #0
     ldrh w1, [x24, #OFF_DD_UMODE]
     ldrh w2, [x24, #OFF_DD_BASE]
@@ -4258,7 +3935,7 @@ Lrs_err0:
 l_login_openrouter:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #496
+    sub sp, sp, #512
     add x0, sp, #0
     mov w1, #4
     mov x2, #256
@@ -4300,22 +3977,13 @@ l_login_openrouter:
     add x0, sp, #0
     mov w1, #0x3f
     bl _pm_buf_append_char
-    str wzr, [sp, #372]
+    ldr x9, [sp, #(24 + OFF_BUF_DATA)]
+    add x10, sp, #272
+    stp x9, x10, [sp, #480]
     add x0, sp, #0
-    add x1, sp, #372
-    mov w2, #OS_P_CB_URL
-    ldr x3, [sp, #(24 + OFF_BUF_DATA)]
-    bl l_form_add
-    add x0, sp, #0
-    add x1, sp, #372
-    mov w2, #OS_P_CHAL
-    add x3, sp, #272
-    bl l_form_add
-    add x0, sp, #0
-    add x1, sp, #372
-    mov w2, #OS_P_CHAL_M
-    mov w3, #OS_P_S256
-    bl l_form_add_id
+    mov w1, #OS_F_OR_AUTH
+    add x2, sp, #480
+    bl l_form_emit
     mov w9, #CB_FL_BARE_CODE
     strh w9, [sp, #(144 + OFF_CB_FLAGS)]
     ldr x9, [sp, #(72 + OFF_BUF_DATA)]
@@ -4352,13 +4020,10 @@ l_login_openrouter:
     add x0, sp, #96
     mov w1, #OS_J_OR2
     bl _pm_bcs
-    mov w0, #OS_HDR_ACCEPT
-    bl _pm_sp
-    str x0, [sp, #384]
-    mov w0, #OS_HDR_JSON
-    bl _pm_sp
-    str x0, [sp, #392]
-    str xzr, [sp, #400]
+    add x0, sp, #384
+    mov w1, #1
+    mov w2, #OS_HDR_JSON
+    bl l_hdrs_ct
     ldr x0, [sp, #(0 + OFF_BUF_DATA)]
     add x1, sp, #384
     ldp x2, x3, [sp, #(96 + OFF_BUF_DATA)]
@@ -4377,28 +4042,19 @@ l_login_openrouter:
     add x2, sp, #448
     bl l_jgs_ne
     cbz w0, Llor_err_a
+    stp xzr, xzr, [sp, #464]
+    stp xzr, xzr, [sp, #480]
+    stp xzr, xzr, [sp, #496]
+    movz x2, #0x001f, lsl #48
+    movk x2, #0xffff, lsl #32
+    movk x2, #0xffff, lsl #16
+    movk x2, #0xffff
     mov x0, x21
-    bl _pm_auth_zero_cred
-    mov w9, #2
-    str w9, [x21, #OFF_AC_TYPE]
-    movz x9, #0x001f, lsl #48
-    movk x9, #0xffff, lsl #32
-    movk x9, #0xffff, lsl #16
-    movk x9, #0xffff
-    str x9, [x21, #OFF_AC_EXPIRES]
-    add x0, x21, #OFF_AC_KEY
-    mov x1, #CAP_AC_KEY
-    ldp x2, x3, [sp, #448]
-    bl l_cred_copy_strict
-    cbnz w0, Llor_long
-    mov w24, #0
+    mov x1, x19
+    add x3, sp, #448
+    bl l_cred_fill
+    mov w24, w0
     b Llor_fin_a
-Llor_long:
-    mov x0, x21
-    bl _pm_auth_zero_cred
-    mov x0, x19
-    mov w1, #OS_ST_TOKEN_LONG
-    bl l_ui_status
 Llor_err_a:
     mov w24, #-1
 Llor_fin_a:
@@ -4434,10 +4090,10 @@ l_login_radius_browser:
     mov w2, #0
     mov w3, #OS_RAD_DISC_P
     bl l_base_url_mode
-    mov w0, #OS_HDR_ACCEPT
-    bl _pm_sp
-    str x0, [sp, #384]
-    str xzr, [sp, #392]
+    add x0, sp, #384
+    mov w1, #1
+    mov w2, #0
+    bl l_hdrs_ct
     ldr x0, [sp, #(0 + OFF_BUF_DATA)]
     add x1, sp, #384
     mov x2, #0
@@ -4517,47 +4173,15 @@ Llrb_cutq_d:
     add x0, sp, #0
     mov w1, #0x3f
     bl _pm_buf_append_char
-    str wzr, [sp, #468]
+    ldr x9, [sp, #(24 + OFF_BUF_DATA)]
+    add x10, sp, #272
+    stp x9, x10, [sp, #480]
+    add x9, sp, #320
+    str x9, [sp, #496]
     add x0, sp, #0
-    add x1, sp, #468
-    mov w2, #OS_P_RESP_TYPE
-    mov w3, #OS_P_CODE
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #468
-    mov w2, #OS_P_CID
-    mov w3, #OS_RAD_CID
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #468
-    mov w2, #OS_P_REDIR
-    ldr x3, [sp, #(24 + OFF_BUF_DATA)]
-    bl l_form_add
-    add x0, sp, #0
-    add x1, sp, #468
-    mov w2, #OS_P_SCOPE
-    mov w3, #OS_RAD_SCOPE
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #468
-    mov w2, #OS_P_CHAL
-    add x3, sp, #272
-    bl l_form_add
-    add x0, sp, #0
-    add x1, sp, #468
-    mov w2, #OS_P_CHAL_M
-    mov w3, #OS_P_S256
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #468
-    mov w2, #OS_P_HANDOFF
-    mov w3, #OS_P_URL
-    bl l_form_add_id
-    add x0, sp, #0
-    add x1, sp, #468
-    mov w2, #OS_P_STATE
-    add x3, sp, #320
-    bl l_form_add
+    mov w1, #OS_F_RAD_AUTH
+    add x2, sp, #480
+    bl l_form_emit
     mov w9, #CB_FL_BARE_CODE
     strh w9, [sp, #(144 + OFF_CB_FLAGS)]
     mov w0, #OS_RAD_CB_PATH
@@ -4585,32 +4209,15 @@ Llrb_cutq_d:
     mov w2, #0
     mov w3, #OS_RAD_TOK_P
     bl l_base_url_mode
-    str wzr, [sp, #468]
+    ldr x9, [sp, #(24 + OFF_BUF_DATA)]
+    ldr x10, [sp, #(48 + OFF_BUF_DATA)]
+    stp x9, x10, [sp, #480]
+    add x9, sp, #224
+    str x9, [sp, #496]
     add x0, sp, #96
-    add x1, sp, #468
-    mov w2, #OS_P_GRANT
-    mov w3, #OS_P_GT_CODE
-    bl l_form_add_id
-    add x0, sp, #96
-    add x1, sp, #468
-    mov w2, #OS_P_CID
-    mov w3, #OS_RAD_CID
-    bl l_form_add_id
-    add x0, sp, #96
-    add x1, sp, #468
-    mov w2, #OS_P_REDIR
-    ldr x3, [sp, #(24 + OFF_BUF_DATA)]
-    bl l_form_add
-    add x0, sp, #96
-    add x1, sp, #468
-    mov w2, #OS_P_CODE
-    ldr x3, [sp, #(48 + OFF_BUF_DATA)]
-    bl l_form_add
-    add x0, sp, #96
-    add x1, sp, #468
-    mov w2, #OS_P_VERIF
-    add x3, sp, #224
-    bl l_form_add
+    mov w1, #OS_F_RAD_EXCH
+    add x2, sp, #480
+    bl l_form_emit
     add x0, sp, #384
     mov w1, #1
     bl l_hdrs_form
