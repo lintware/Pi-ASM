@@ -901,7 +901,24 @@ typedef struct {
 } pm_subagent_tool_ctx_t;
 
 pm_provider_kind_t pm_provider_detect(const pm_provider_config_t *cfg);
+int pm_http_stream(const char *url, const char *const *headers, const char *body, size_t body_len,
+                   pm_abort_signal_t *sig, int (*on_bytes)(const char *, size_t, void *), void *ctx,
+                   long *status, char *err, size_t err_cap);
 pm_message_t pm_provider_stream(
+    const pm_message_t *messages,
+    size_t msg_count,
+    pm_abort_signal_t *sig,
+    void (*on_delta)(const char *delta, size_t len, void *dctx),
+    void *dctx,
+    void *stream_ctx);
+pm_message_t pm_responses_stream(
+    const pm_message_t *messages,
+    size_t msg_count,
+    pm_abort_signal_t *sig,
+    void (*on_delta)(const char *delta, size_t len, void *dctx),
+    void *dctx,
+    void *stream_ctx);
+pm_message_t pm_pi_messages_stream(
     const pm_message_t *messages,
     size_t msg_count,
     pm_abort_signal_t *sig,
