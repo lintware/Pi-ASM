@@ -1,4 +1,5 @@
 .include "pm_asm_abi.inc"
+.include "pm_common_defs.inc"
 
 .equ OFF_GATE_AGENT, 0
 .equ OFF_GATE_TC, 8
@@ -21,26 +22,8 @@
 .equ OFF_DCTX_AGENT, 0
 .equ OFF_DCTX_PARTIAL, 8
 
-.equ AS_EMPTY, 0
-.equ AS_DOT, 1
-.equ AS_EMPTY_OBJ, 3
-.equ AS_MOCK, 6
-.equ AS_ABORTED, 20
-.equ AS_INV_JSON, 38
-.equ AS_BLOCKED, 66
-.equ AS_FMT_SKIP, 79
-.equ AS_FMT_NF, 117
-.equ AS_FMT_MARG, 135
-
 .section __TEXT,__text,regular,pure_instructions
 .subsections_via_symbols
-
-.p2align 2
-l_sptr:
-    adrp x9, l_astr@PAGE
-    add x9, x9, l_astr@PAGEOFF
-    add x0, x9, w0, uxtw
-    ret
 
 .p2align 2
 l_dup_opt:
@@ -52,8 +35,13 @@ Ldo_n:
 .p2align 2
 l_dup_empty:
     cbnz x0, Lde_g
-    adrp x0, l_astr@PAGE
-    add x0, x0, l_astr@PAGEOFF
+    mov x9, x30
+    bl _pm_pro_20
+    bl _pm_str_ensure
+    mov w0, #CS_EMPTY
+    bl _pm_sp
+    bl _strdup
+    b _pm_ep_20
 Lde_g:
     b _strdup
 
@@ -128,8 +116,9 @@ _pm_msg_add_tool_call:
     bl l_dup_empty
     str x0, [x24, #OFF_TC_NAME]
     cbnz x22, Lmatc_a
-    mov w0, #AS_EMPTY_OBJ
-    bl l_sptr
+    bl _pm_str_ensure
+    mov w0, #RS_EOBJ
+    bl _pm_sp
     mov x22, x0
 Lmatc_a:
     mov x0, x22
@@ -555,8 +544,8 @@ Ldtc_chk:
     orr x2, x0, x1
     cbz x2, Ldtc_dn
     add x8, sp, #32
-    adrp x0, l_astr@PAGE
-    add x0, x0, l_astr@PAGEOFF
+    mov w0, #CS_EMPTY
+    bl _pm_sp
     bl _pm_msg_system
     ldr x0, [sp, #0]
     ldr x1, [sp, #16]
@@ -598,7 +587,9 @@ _pm_agent_init:
     mov x9, x30
     bl _pm_pro_22m
     sub sp, sp, #176
+    bl _pm_str_ensure
     add x21, x19, #0x2000
+    mov x0, x19
     mov x1, #SZ_PM_AGENT
     bl _pm_zero
     cbz x20, Lai_nc
@@ -609,8 +600,8 @@ _pm_agent_init:
 Lai_nc:
     ldr x0, [x19, #OFF_ACFG_CWD]
     cbnz x0, Lai_cwd
-    mov w0, #AS_DOT
-    bl l_sptr
+    mov w0, #TS_DOT
+    bl _pm_sp
     str x0, [x19, #OFF_ACFG_CWD]
 Lai_cwd:
     ldr w0, [x19, #OFF_ACFG_TEXEC]
@@ -843,7 +834,7 @@ l_prepare_one_call:
     mov w1, #65536
     bl _pm_arena_init
     cbz w21, Lpoc_ab
-    mov w0, #AS_FMT_SKIP
+    mov w0, #AG_FMT_SKIP
     ldr x3, [x20, #OFF_TC_NAME]
     b Lpoc_ff
 Lpoc_ab:
@@ -851,7 +842,7 @@ Lpoc_ab:
     add x28, x28, #(OFF_AG_SIG - 0x2000)
     ldarb w0, [x28]
     cbz w0, Lpoc_fn
-    mov w0, #AS_ABORTED
+    mov w0, #TS_OP_ABORTED
     b Lpoc_sf0
 Lpoc_fn:
     mov x0, x19
@@ -866,7 +857,7 @@ Lpoc_fn:
     blr x2
     cbnz x0, Lpoc_f0
 Lpoc_nfd:
-    mov w0, #AS_FMT_NF
+    mov w0, #AG_FMT_NF
     ldr x3, [x20, #OFF_TC_NAME]
     b Lpoc_ff
 Lpoc_ps:
@@ -883,7 +874,7 @@ Lpoc_ps:
 Lpoc_bj:
     ldr x0, [sp, #272]
     cbnz x0, Lpoc_f0
-    mov w0, #AS_INV_JSON
+    mov w0, #AG_INV_JSON
     b Lpoc_sf0
 Lpoc_pr:
     ldr x2, [x23, #OFF_TDEF_PREP]
@@ -902,7 +893,7 @@ Lpoc_rl:
     mov x1, x27
     bl _pm_json_obj_get
     cbnz x0, Lpoc_rn
-    mov w0, #AS_FMT_MARG
+    mov w0, #AG_FMT_MARG
     mov x3, x27
     b Lpoc_ff
 Lpoc_rn:
@@ -923,14 +914,14 @@ Lpoc_bf:
     cbz w2, Lpoc_ok
     ldrb w28, [sp, #(280 + OFF_BTR_TERM)]
     cbz w0, Lpoc_br
-    mov w0, #AS_ABORTED
-    bl l_sptr
-    b Lpoc_fl
+    mov w0, #TS_OP_ABORTED
+    b Lpoc_sfl
 Lpoc_br:
     ldr x0, [sp, #(280 + OFF_BTR_REASON)]
     cbnz x0, Lpoc_fl
-    mov w0, #AS_BLOCKED
-    bl l_sptr
+    mov w0, #AG_BLOCKED
+Lpoc_sfl:
+    bl _pm_sp
     b Lpoc_fl
 Lpoc_ok:
     str x23, [x22, #OFF_PC_TOOL]
@@ -938,7 +929,7 @@ Lpoc_ok:
     b Lpoc_r
 Lpoc_ff:
     str x3, [sp, #0]
-    bl l_sptr
+    bl _pm_sp
     mov x2, x0
     add x0, sp, #16
     mov x1, #256
@@ -946,7 +937,7 @@ Lpoc_ff:
     add x0, sp, #16
     b Lpoc_f0
 Lpoc_sf0:
-    bl l_sptr
+    bl _pm_sp
 Lpoc_f0:
     mov w28, #0
 Lpoc_fl:
@@ -968,8 +959,8 @@ l_execute_and_finalize_call:
     add x0, x21, #(OFF_AG_SIG - 0x2000)
     ldarb w0, [x0]
     cbz w0, Leaf_run
-    mov w0, #AS_ABORTED
-    bl l_sptr
+    mov w0, #TS_OP_ABORTED
+    bl _pm_sp
     add x8, x19, #OFF_PC_RES
     bl _pm_tool_result_err
     b Leaf_em
@@ -1085,8 +1076,9 @@ l_make_tool_result_msg:
     ldp x0, x1, [x20, #OFF_TRES_TEXT]
     str x1, [x21, #OFF_MSG_TEXT_LEN]
     cbnz x0, Lmtr_ht
-    adrp x0, l_astr@PAGE
-    add x0, x0, l_astr@PAGEOFF
+    mov w0, #CS_EMPTY
+    bl _pm_sp
+    mov x1, #0
 Lmtr_ht:
     bl _strndup
     str x0, [x21, #OFF_MSG_TEXT]
@@ -1298,9 +1290,9 @@ Lrlc_fnx:
 Lrlc_fd:
     stp x25, x28, [sp, #472]
 Lrlc_ds:
+    mov w0, #CS_EMPTY
+    bl _pm_sp
     add x8, sp, #96
-    adrp x0, l_astr@PAGE
-    add x0, x0, l_astr@PAGEOFF
     mov w1, #0
     bl _pm_msg_assistant
     mov w1, #4
@@ -1320,8 +1312,8 @@ Lrlc_ds:
     blr x9
     b Lrlc_as
 Lrlc_mk:
-    mov w0, #AS_MOCK
-    bl l_sptr
+    mov w0, #AG_MOCK
+    bl _pm_sp
     add x8, sp, #264
     mov w1, #0
     bl _pm_msg_assistant
@@ -1662,16 +1654,3 @@ Lac_gq:
     mov w0, w20
 Lac_r:
     b _pm_ep_22
-
-.section __TEXT,__const
-l_astr:
-    .asciz ""
-    .asciz "."
-    .asciz "{}"
-    .asciz "mock response"
-    .asciz "Operation aborted"
-    .asciz "Invalid tool arguments JSON"
-    .asciz "Tool blocked"
-    .asciz "Tool \"%s\" skipped: output token limit"
-    .asciz "Tool %s not found"
-    .asciz "Missing required argument: %s"

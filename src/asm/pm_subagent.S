@@ -1,4 +1,5 @@
 .include "pm_asm_abi.inc"
+.include "pm_common_defs.inc"
 
 .equ OFF_JOB_SPEC, 0
 .equ OFF_JOB_RES, 8
@@ -30,13 +31,6 @@
 .subsections_via_symbols
 
 .p2align 2
-l_sptr:
-    adrp x9, l_s@PAGE
-    add x9, x9, l_s@PAGEOFF
-    add x0, x9, w0, uxtw
-    ret
-
-.p2align 2
 l_aborted:
     cbz x0, Lab_r
     ldarb w0, [x0]
@@ -66,11 +60,8 @@ l_jdup_ne:
     bl _pm_pro_22m
     sub sp, sp, #16
     stp xzr, xzr, [sp]
-    adrp x9, l_s@PAGE
-    add x9, x9, l_s@PAGEOFF
-    add x1, x9, w1, uxtw
     mov x2, sp
-    bl _pm_json_get_str
+    bl _pm_jgs
     cbz w0, Ljdn_z
     ldp x0, x1, [sp]
     cbz x0, Ljdn_z
@@ -101,17 +92,17 @@ Lpsi_obj:
     cmp w0, #5
     b.ne Lpsi_no
     mov x0, x19
-    mov w1, #(Ls_task - l_s)
+    mov w1, #CLI_TASK
     bl l_jdup_ne
     cbnz x0, Lpsi_got
     mov x0, x19
-    mov w1, #(Ls_prompt - l_s)
+    mov w1, #SUB_PROMPT
     bl l_jdup_ne
     cbz x0, Lpsi_no
 Lpsi_got:
     str x0, [x20, #OFF_SSPEC_PROMPT]
     mov x0, x19
-    mov w1, #(Ls_name - l_s)
+    mov w1, #RS_K_NAME
     bl l_jdup_ne
     str x0, [x20, #OFF_SSPEC_NAME]
     mov w0, #1
@@ -151,8 +142,8 @@ Lesj_run:
     bl _pm_zero
     ldr x1, [x21, #OFF_SSPEC_CWD]
     cbnz x1, Lesj_cwd
-    mov w0, #(Ls_dot - l_s)
-    bl l_sptr
+    mov w0, #TS_DOT
+    bl _pm_sp
     mov x1, x0
 Lesj_cwd:
     add x0, sp, #128
@@ -187,8 +178,8 @@ Lesj_et_d:
 Lesj_pr:
     ldr x1, [x21, #OFF_SSPEC_PROMPT]
     cbnz x1, Lesj_hp
-    mov w0, #0
-    bl l_sptr
+    mov w0, #CS_EMPTY
+    bl _pm_sp
     mov x1, x0
 Lesj_hp:
     mov x0, x22
@@ -231,8 +222,8 @@ Lesj_cf:
     cbz x25, Lesj_ok
     ldp x0, x26, [x25, #OFF_MSG_TEXT]
     cbnz x0, Lesj_at
-    mov w0, #0
-    bl l_sptr
+    mov w0, #CS_EMPTY
+    bl _pm_sp
 Lesj_at:
     mov x1, x26
     bl _strndup
@@ -243,8 +234,8 @@ Lesj_ok:
 Lesj_fl:
     mov x0, x26
     cbnz x0, Lesj_em
-    mov w0, #(Ls_fail - l_s)
-    bl l_sptr
+    mov w0, #SUB_FAIL
+    bl _pm_sp
 Lesj_em:
     bl _strdup
     str x0, [x20, #OFF_SRES_ERR]
@@ -382,6 +373,7 @@ _pm_subagent_pool_create:
     mov x9, x30
     bl _pm_pro_22m
     sub sp, sp, #16
+    bl _pm_str_ensure
     cbnz x19, Lspc_hn
     mov w0, #SYS_SC_NPROCESSORS_ONLN
     bl _sysconf
@@ -707,6 +699,7 @@ _pm_agent_bind_subagent_tool:
     cbz x0, Labst_e
     mov x9, x30
     bl _pm_pro_22m
+    bl _pm_str_ensure
     add x2, x19, #0x2000
     ldr x21, [x2, #(OFF_AG_TOOLS + OFF_TREG_COUNT - 0x2000)]
     add x22, x19, #(OFF_AG_TOOLS + OFF_TREG_TOOLS)
@@ -714,10 +707,8 @@ Labst_l:
     cbz x21, Labst_d
     ldr x0, [x22, #OFF_TDEF_NAME]
     cbz x0, Labst_n
-    mov x1, x0
-    mov w0, #(Ls_sub - l_s)
-    bl l_sptr
-    bl _strcmp
+    mov w1, #SUB_SUB
+    bl _pm_scmp
     cbnz w0, Labst_n
     str x20, [x22, #OFF_TDEF_UDATA]
     b Labst_d
@@ -741,15 +732,14 @@ _pm_exec_subagent_tool:
     mov x25, #0
     mov x26, #0
     sub sp, sp, #96
+    bl _pm_str_ensure
     mov x0, sp
     mov x1, #96
     bl _pm_zero
     cbz x20, Lest_ms
-    mov w0, #(Ls_tasks - l_s)
-    bl l_sptr
-    mov x1, x0
     mov x0, x20
-    bl _pm_json_obj_get
+    mov w1, #SUB_TASKS
+    bl _pm_jog
     cbz x0, Lest_sg
     ldr w1, [x0, #OFF_JVAL_TYPE]
     cmp w1, #4
@@ -789,19 +779,17 @@ Lest_sg_ok:
     mov x24, #1
 Lest_ht:
     mov x0, x20
-    mov w1, #(Ls_model - l_s)
+    mov w1, #SUB_MODEL
     bl l_jdup_ne
     str x0, [sp, #40]
     mov x0, x20
-    mov w1, #(Ls_system - l_s)
+    mov w1, #SUB_SYSTEM
     bl l_jdup_ne
     str x0, [sp, #48]
-    mov w0, #(Ls_mc - l_s)
-    bl l_sptr
-    mov x1, x0
     mov x0, x20
+    mov w1, #SUB_MC
     mov x2, sp
-    bl _pm_json_get_num
+    bl _pm_jgn
     mov x20, x24
     cbz w0, Lest_cm
     ldr d0, [sp]
@@ -862,8 +850,8 @@ Lest_rs:
     bl _calloc
     mov x26, x0
     cbnz x21, Lest_fi
-    mov w0, #(Ls_dot - l_s)
-    bl l_sptr
+    mov w0, #TS_DOT
+    bl _pm_sp
     mov x21, x0
 Lest_fi:
     ldp x2, x3, [sp, #72]
@@ -906,42 +894,32 @@ Lest_fo:
     cmp w28, #5
     mov w1, #3
     csel w28, w28, w1, lo
-    mov w0, #(Ls_st_offs - l_s)
-    bl l_sptr
+    mov w0, #SUB_ST_OFFS
+    bl _pm_sp
     ldrb w2, [x0, x28]
     add x2, x0, x2
     ldr w1, [x21, #OFF_SRES_ID]
     stp x1, x2, [sp]
-    mov w0, #(Ls_j1 - l_s)
-    bl l_sptr
+    mov w0, #SUB_J1
+    bl _pm_sp
     mov x1, x0
     add x0, sp, #16
     bl _pm_buf_append_fmt
-    ldp x1, x2, [x21, #OFF_SRES_OUT]
-    cbnz x1, Lest_ou
-    mov x2, #0
-Lest_ou:
     add x0, sp, #16
-    bl _pm_buf_append_json_str
+    ldp x1, x2, [x21, #OFF_SRES_OUT]
+    bl _pm_buf_jstrn
     ldr x28, [x21, #OFF_SRES_ERR]
     cbz x28, Lest_ft
-    mov w0, #(Ls_je - l_s)
-    bl l_sptr
-    mov x1, x0
     add x0, sp, #16
-    bl _pm_buf_append_cstr
-    mov x0, x28
-    bl _strlen
-    mov x2, x0
-    add x0, sp, #16
-    mov x1, x28
-    bl _pm_buf_append_json_str
+    mov w1, #SUB_JE
+    mov x2, x28
+    bl _pm_bkv
 Lest_ft:
     ldr w1, [x21, #OFF_SRES_TURNS]
     ldr w2, [x21, #OFF_SRES_TCALLS]
     stp x1, x2, [sp]
-    mov w0, #(Ls_j2 - l_s)
-    bl l_sptr
+    mov w0, #SUB_J2
+    bl _pm_sp
     mov x1, x0
     add x0, sp, #16
     bl _pm_buf_append_fmt
@@ -956,7 +934,7 @@ Lest_ft:
     bl l_aborted
     cbz w0, Lest_ok
     cbnz x20, Lest_ok
-    mov w0, #(Ls_aborted - l_s)
+    mov w0, #TS_OP_ABORTED
     b Lest_er
 Lest_ok:
     mov x8, x19
@@ -964,12 +942,12 @@ Lest_ok:
     bl _pm_tool_result_ok
     b Lest_cl
 Lest_ms:
-    mov w0, #(Ls_missing - l_s)
+    mov w0, #SUB_MISSING
     b Lest_er
 Lest_pe:
-    mov w0, #(Ls_pool_err - l_s)
+    mov w0, #SUB_POOL_ERR
 Lest_er:
-    bl l_sptr
+    bl _pm_sp
     mov x8, x19
     bl _pm_tool_result_err
 Lest_cl:
@@ -1009,46 +987,3 @@ Lest_cf:
     ldr x0, [sp, #40]
     bl _free
     b _pm_ep_28
-
-.section __TEXT,__const
-l_s:
-    .asciz ""
-Ls_missing:
-    .asciz "Missing task or tasks"
-Ls_tasks:
-    .asciz "tasks"
-Ls_task:
-    .asciz "task"
-Ls_prompt:
-    .asciz "prompt"
-Ls_name:
-    .asciz "name"
-Ls_model:
-    .asciz "model"
-Ls_system:
-    .asciz "system"
-Ls_aborted:
-    .asciz "Operation aborted"
-Ls_pool_err:
-    .asciz "Failed to create subagent pool"
-Ls_dot:
-    .asciz "."
-Ls_fail:
-    .asciz "subagent failed"
-Ls_sub:
-    .asciz "subagent"
-Ls_mc:
-    .asciz "max_concurrency"
-Ls_j1:
-    .asciz "{\"id\":%u,\"status\":\"%s\",\"output\":"
-Ls_je:
-    .asciz ",\"error\":"
-Ls_j2:
-    .asciz ",\"turns\":%u,\"toolCalls\":%u}"
-Ls_st_offs:
-    .byte 5, 13, 21, 31, 38
-    .asciz "pending"
-    .asciz "running"
-    .asciz "completed"
-    .asciz "failed"
-    .asciz "aborted"

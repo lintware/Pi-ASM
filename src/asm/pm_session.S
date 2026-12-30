@@ -1,64 +1,21 @@
 .include "pm_asm_abi.inc"
-
-.equ S_EMPTY, 0
-.equ S_CMQ, 1
-.equ S_QC, 4
-.equ S_OB, 7
-.equ S_END2, 9
-.equ S_END1, 10
-.equ S_NULL, 13
-.equ S_TRUE, 18
-.equ S_SESS_HDR, 23
-.equ S_TYPES, 53
-.equ S_SESSION, 53
-.equ S_MESSAGE, 61
-.equ S_COMP, 69
-.equ S_CEDIT, 80
-.equ S_ROFFS, 93
-.equ S_ROLES, 98
-.equ S_TYPE, 138
-.equ S_ID, 143
-.equ S_PID, 146
-.equ S_TS, 155
-.equ S_CWD, 165
-.equ S_ROLE, 169
-.equ S_CONTENT, 174
-.equ S_TCID, 182
-.equ S_TNAME, 193
-.equ S_ISERR, 202
-.equ S_SUM, 210
-.equ S_FKEPT, 218
-.equ S_TOKB, 235
-.equ S_TID, 248
-.equ S_REP, 257
-.equ S_LABEL, 269
+.include "pm_common_defs.inc"
 
 .section __TEXT,__text,regular,pure_instructions
 .subsections_via_symbols
 
 .p2align 2
-l_sp1:
-    adrp x9, l_s@PAGE
-    add x9, x9, l_s@PAGEOFF
-    add x1, x9, w1, uxtw
-    ret
-
-.p2align 2
 l_buf_s:
     mov x9, x30
     bl _pm_pro_22m
-    bl l_sp1
-    bl _pm_buf_append_cstr
+    bl _pm_bcs
     mov x0, x19
     b _pm_ep_22
 
 .p2align 2
 l_jget:
     mov x0, x21
-    adrp x9, l_s@PAGE
-    add x9, x9, l_s@PAGEOFF
-    add x1, x9, w1, uxtw
-    b _pm_json_obj_get
+    b _pm_jog
 
 .p2align 2
 l_cpy39:
@@ -84,10 +41,11 @@ l_gen_id:
     add x5, x5, #1
     stp x3, x4, [sp]
     str x5, [sp, #16]
+    mov w0, #SS_FMT_UUID
+    bl _pm_sp
+    mov x2, x0
     mov x0, x19
     mov x1, #40
-    adrp x2, l_fmt_uuid@PAGE
-    add x2, x2, l_fmt_uuid@PAGEOFF
     bl _snprintf
     b _pm_ep_22
 
@@ -103,35 +61,14 @@ l_iso_now:
     mov x0, sp
     add x1, sp, #8
     bl _gmtime_r
-    mov x3, x0
+    mov x20, x0
+    mov w0, #SS_FMT_ISO
+    bl _pm_sp
+    mov x2, x0
+    mov x3, x20
     mov x0, x19
     mov x1, #32
-    adrp x2, l_fmt_iso@PAGE
-    add x2, x2, l_fmt_iso@PAGEOFF
     bl _strftime
-    b _pm_ep_22
-
-.p2align 2
-l_match_list:
-    mov x9, x30
-    bl _pm_pro_22m
-    adrp x9, l_s@PAGE
-    add x9, x9, l_s@PAGEOFF
-    add x20, x9, w20, uxtw
-    mov w21, #0
-Lml_l:
-    mov x0, x19
-    mov x1, x20
-    bl _strcmp
-    cbz w0, Lml_d
-Lml_n:
-    ldrb w0, [x20], #1
-    cbnz w0, Lml_n
-    add w21, w21, #1
-    cmp w21, #4
-    b.lo Lml_l
-Lml_d:
-    mov w0, w21
     b _pm_ep_22
 
 .p2align 2
@@ -166,9 +103,10 @@ Lsne_h:
     add x0, x21, #OFF_SE_PID
     add x1, x19, #OFF_SESS_LEAF
     bl l_cpy39
+    mov w0, w20
+    bl _pm_sp
+    mov x1, x0
     add x0, x21, #OFF_SE_TYPE
-    mov w1, w20
-    bl l_sp1
     bl _strcpy
     add x0, x21, #OFF_SE_TS
     bl l_iso_now
@@ -197,13 +135,13 @@ l_kv_str:
     sub x2, x2, #1
     ldrb w3, [x3, x2]
     cmp w3, #0x7b
-    mov w1, #S_CMQ
-    mov w4, #(S_CMQ + 1)
+    mov w1, #SS_CMQ
+    add w4, w1, #1
     csel w1, w4, w1, eq
     bl l_buf_s
     mov w1, w20
     bl l_buf_s
-    mov w1, #S_QC
+    mov w1, #SS_QC
     bl l_buf_s
     mov x1, x21
     cmn x22, #2
@@ -259,62 +197,63 @@ Lpr_go:
     mov x1, #384
     bl _pm_buf_init
     mov x0, sp
-    mov w1, #S_OB
+    mov w1, #SS_OB
     bl l_buf_s
-    mov w1, #S_TYPE
+    mov w1, #RS_K_TYPE
     add x2, x20, #OFF_SE_TYPE
     bl l_kv_cstr
-    mov w1, #S_ID
+    mov w1, #RS_K_ID
     mov x2, x20
     bl l_kv_cstr
-    mov w1, #S_PID
+    mov w1, #SS_PID
     ldrb w4, [x20, #OFF_SE_PID]
     cbz w4, Lpr_pn
     add x2, x20, #OFF_SE_PID
     bl l_kv_cstr
     b Lpr_ts
 Lpr_pn:
-    mov w2, #S_NULL
+    mov w2, #SS_NULL
     bl l_kv_raw
 Lpr_ts:
-    mov w1, #S_TS
+    mov w1, #SS_TS
     add x2, x20, #OFF_SE_TS
     bl l_kv_cstr
     cbnz w21, Lpr_c
     add x22, x20, #OFF_SE_MSG
-    mov w1, #S_MESSAGE
-    mov w2, #S_OB
+    mov w1, #SS_MESSAGE
+    mov w2, #SS_OB
     bl l_kv_raw
+    mov w0, #SS_ROFFS
+    bl _pm_sp
     ldr w2, [x22, #OFF_MSG_ROLE]
     cmp w2, #4
     mov w3, #4
     csel w2, w2, w3, lo
-    mov w1, #S_ROFFS
-    bl l_sp1
-    ldrb w2, [x1, x2]
-    add x2, x1, x2
-    mov w1, #S_ROLE
+    ldrb w2, [x0, x2]
+    add x2, x0, x2
+    mov x0, sp
+    mov w1, #SS_ROLE
     bl l_kv_cstr
-    mov w1, #S_CONTENT
+    mov w1, #RS_K_CONTENT
     ldp x2, x3, [x22, #OFF_MSG_TEXT]
     bl l_kv_str
     ldr x2, [x22, #OFF_MSG_TCID]
     cbz x2, Lpr_tn
-    mov w1, #S_TCID
+    mov w1, #SS_TCID
     bl l_kv_cstr
 Lpr_tn:
     ldr x2, [x22, #OFF_MSG_TNAME]
     cbz x2, Lpr_ie
-    mov w1, #S_TNAME
+    mov w1, #RS_PM_K_TNAME
     bl l_kv_cstr
 Lpr_ie:
     ldrb w1, [x22, #OFF_MSG_IS_ERR]
     cbz w1, Lpr_mt
-    mov w1, #S_ISERR
-    mov w2, #S_TRUE
+    mov w1, #SS_ISERR
+    mov w2, #RS_TRUE
     bl l_kv_raw
 Lpr_mt:
-    mov w1, #S_TS
+    mov w1, #SS_TS
     ldr x2, [x22, #OFF_MSG_TS]
     mov x3, #-2
     bl l_kv_str
@@ -322,37 +261,37 @@ Lpr_mt:
 Lpr_c:
     cmp w21, #1
     b.ne Lpr_e
-    mov w1, #S_SUM
+    mov w1, #SS_SUM
     ldr x2, [x20, #OFF_SE_SUMMARY]
     bl l_kv_cstr
-    mov w1, #S_FKEPT
+    mov w1, #SS_FKEPT
     add x2, x20, #OFF_SE_FKEPT
     bl l_kv_cstr
-    mov w1, #S_TOKB
+    mov w1, #SS_TOKB
     ldr x2, [x20, #OFF_SE_TOK_BEF]
     mov x3, #-2
     bl l_kv_str
     b Lpr_f1
 Lpr_e:
-    mov w1, #S_TID
+    mov w1, #SS_TID
     add x2, x20, #OFF_SE_TARGET
     bl l_kv_cstr
-    mov w1, #S_REP
+    mov w1, #SS_REP
     ldrb w4, [x20, #OFF_SE_OMIT]
     cbz w4, Lpr_er
-    mov w2, #S_NULL
+    mov w2, #SS_NULL
     bl l_kv_raw
 Lpr_f1:
-    mov w2, #S_END1
+    mov w2, #(SS_END2 + 1)
     b Lpr_fn
 Lpr_er:
-    mov w2, #S_OB
+    mov w2, #SS_OB
     bl l_kv_raw
-    mov w1, #S_CONTENT
+    mov w1, #RS_K_CONTENT
     ldr x2, [x20, #OFF_SE_REPL]
     bl l_kv_cstr
 Lpr_f2:
-    mov w2, #S_END2
+    mov w2, #SS_END2
 Lpr_fn:
     mov x1, x19
     bl l_session_finish_json
@@ -365,7 +304,9 @@ _pm_session_init:
     mov x9, x30
     bl _pm_pro_22m
     sub sp, sp, #80
+    bl _pm_str_ensure
     and w22, w22, #1
+    mov x0, x19
     mov x1, #SZ_PM_SESSION
     bl _pm_zero
     mov w1, #-1
@@ -398,19 +339,19 @@ Lsi_np:
     mov x1, #256
     bl _pm_buf_init
     add x0, sp, #48
-    mov w1, #S_SESS_HDR
+    mov w1, #SS_SESS_HDR
     bl l_buf_s
-    mov w1, #S_ID
+    mov w1, #RS_K_ID
     mov x2, x19
     bl l_kv_cstr
-    mov w1, #S_TS
+    mov w1, #SS_TS
     add x2, sp, #16
     bl l_kv_cstr
-    mov w1, #S_CWD
+    mov w1, #SS_CWD
     add x2, x19, #OFF_SESS_CWD
     bl l_kv_cstr
     mov x1, x19
-    mov w2, #S_END1
+    mov w2, #(SS_END2 + 1)
     bl l_session_finish_json
 Lsi_d:
     b _pm_ep_22
@@ -459,7 +400,7 @@ Lsd_d:
 _pm_session_append_message:
     mov x9, x30
     bl _pm_pro_22m
-    mov w1, #S_MESSAGE
+    mov w1, #SS_MESSAGE
     bl l_session_new_entry
     cbz x0, Lsam_r
     mov x21, x0
@@ -479,15 +420,15 @@ Lsam_r:
 _pm_session_append_compaction:
     mov x9, x30
     bl _pm_pro_22m
-    mov w1, #S_COMP
+    mov w1, #SS_COMP
     bl l_session_new_entry
     cbz x0, Lsac_r
     str x22, [x0, #OFF_SE_TOK_BEF]
     mov x22, x0
     mov x0, x20
     cbnz x0, Lsac_d
-    adrp x0, l_s@PAGE
-    add x0, x0, l_s@PAGEOFF
+    mov w0, #CS_EMPTY
+    bl _pm_sp
 Lsac_d:
     bl _strdup
     str x0, [x22, #OFF_SE_SUMMARY]
@@ -503,13 +444,13 @@ Lsac_r:
 .globl _pm_session_append_context_edit
 .p2align 2
 _pm_session_append_context_edit:
-    mov w3, #S_CEDIT
+    mov w3, #SS_CEDIT
     b l_append_tgt
 
 .globl _pm_session_append_label
 .p2align 2
 _pm_session_append_label:
-    mov w3, #S_LABEL
+    mov w3, #SS_LABEL
     b l_append_tgt
 
 .p2align 2
@@ -528,7 +469,8 @@ l_append_tgt:
     mov x0, x21
     bl _strdup
 Lat_ns:
-    cmp w22, #S_LABEL
+    mov w9, #SS_LABEL
+    cmp w22, w9
     b.ne Lat_ce
     str x0, [x20, #OFF_SE_LABEL]
     mov x0, x20
@@ -600,8 +542,9 @@ l_jf:
     ldp x0, x1, [x0, #OFF_JVAL_STR]
     cbnz w20, Ljf_cp
     cbnz x0, Ljf_dn
-    adrp x0, l_s@PAGE
-    add x0, x0, l_s@PAGEOFF
+    mov w0, #CS_EMPTY
+    bl _pm_sp
+    mov x1, #0
 Ljf_dn:
     mov x20, x1
     bl _strndup
@@ -646,14 +589,14 @@ l_on_session_line:
     ldr w0, [x21, #OFF_JVAL_TYPE]
     cmp w0, #5
     b.ne Losl_d
-    mov w1, #S_TYPE
+    mov w1, #RS_K_TYPE
     add x2, sp, #8
     mov w3, #32
     bl l_jf
     cbz w0, Losl_d
     add x0, sp, #8
-    mov w1, #S_TYPES
-    bl l_match_list
+    mov w1, #SS_TYPES
+    bl _pm_cstr_table_match
     mov w20, w0
     ldr x0, [x19]
     cbz w20, Losl_se
@@ -662,11 +605,11 @@ l_on_session_line:
     cbz x0, Losl_d
 Losl_se:
     mov x22, x0
-    mov w1, #S_ID
+    mov w1, #RS_K_ID
     mov x2, x22
     bl l_jf40
     cbnz w20, Losl_en
-    mov w1, #S_CWD
+    mov w1, #SS_CWD
     add x2, x22, #OFF_SESS_CWD
     mov w3, #512
     bl l_jf
@@ -681,16 +624,16 @@ Losl_pid:
     add x0, x22, #OFF_SE_TYPE
     add x1, sp, #8
     bl _strcpy
-    mov w1, #S_PID
+    mov w1, #SS_PID
     add x2, x22, #OFF_SE_PID
     bl l_jf40
-    mov w1, #S_TS
+    mov w1, #SS_TS
     add x2, x22, #OFF_SE_TS
     mov w3, #32
     bl l_jf
     cmp w20, #1
     b.ne Losl_co
-    mov w1, #S_MESSAGE
+    mov w1, #SS_MESSAGE
     bl l_jget
     mov x21, x0
     cbz x21, Losl_d
@@ -698,48 +641,50 @@ Losl_pid:
     cmp w0, #5
     b.ne Losl_d
     strb wzr, [sp, #40]
-    mov w1, #S_ROLE
+    mov w1, #SS_ROLE
     add x2, sp, #40
     mov w3, #16
     bl l_jf
     add x0, sp, #40
-    mov w1, #S_ROLES
-    bl l_match_list
+    mov w1, #(SS_ROFFS + 5)
+    bl _pm_cstr_table_match
+    cmp w0, #0
+    mov w1, #4
+    csel w0, w1, w0, lt
     str w0, [x22, #(OFF_SE_MSG + OFF_MSG_ROLE)]
-    mov w1, #S_CONTENT
+    mov w1, #RS_K_CONTENT
     add x2, x22, #(OFF_SE_MSG + OFF_MSG_TEXT)
     bl l_jfd
     cbnz x0, Losl_mc
-    adrp x0, l_s@PAGE
-    add x0, x0, l_s@PAGEOFF
+    mov w0, #CS_EMPTY
+    bl _pm_sp
     bl _strdup
     mov x1, #0
 Losl_mc:
     stp x0, x1, [x22, #(OFF_SE_MSG + OFF_MSG_TEXT)]
-    mov w1, #S_TCID
+    mov w1, #SS_TCID
     add x2, x22, #(OFF_SE_MSG + OFF_MSG_TCID)
     bl l_jfd
-    mov w1, #S_TNAME
+    mov w1, #RS_PM_K_TNAME
     add x2, x22, #(OFF_SE_MSG + OFF_MSG_TNAME)
     bl l_jfd
     mov x0, x21
-    mov w1, #S_ISERR
-    bl l_sp1
+    mov w1, #SS_ISERR
     add x2, x22, #(OFF_SE_MSG + OFF_MSG_IS_ERR)
-    bl _pm_json_get_bool
+    bl _pm_jgb
     mov w0, #1
     strb w0, [x22, #OFF_SE_HAS_MSG]
     b Losl_d
 Losl_co:
     cmp w20, #2
     b.ne Losl_ce
-    mov w1, #S_SUM
+    mov w1, #SS_SUM
     add x2, x22, #OFF_SE_SUMMARY
     bl l_jfd
-    mov w1, #S_FKEPT
+    mov w1, #SS_FKEPT
     add x2, x22, #OFF_SE_FKEPT
     bl l_jf40
-    mov w1, #S_TOKB
+    mov w1, #SS_TOKB
     bl l_jget
     cbz x0, Losl_d
     ldr w1, [x0, #OFF_JVAL_TYPE]
@@ -752,10 +697,10 @@ Losl_co:
 Losl_ce:
     cmp w20, #3
     b.ne Losl_d
-    mov w1, #S_TID
+    mov w1, #SS_TID
     add x2, x22, #OFF_SE_TARGET
     bl l_jf40
-    mov w1, #S_REP
+    mov w1, #SS_REP
     bl l_jget
     mov x21, x0
     cbz x21, Losl_om
@@ -766,7 +711,7 @@ Losl_om:
     strb w0, [x22, #OFF_SE_OMIT]
     b Losl_d
 Losl_rp:
-    mov w1, #S_CONTENT
+    mov w1, #RS_K_CONTENT
     add x2, x22, #OFF_SE_REPL
     bl l_jfd
 Losl_d:
@@ -883,9 +828,8 @@ Lsp_lc:
     b.hs Lsp_lc_d
     ldr x0, [x27], #8
     add x0, x0, #OFF_SE_TYPE
-    mov w1, #S_COMP
-    bl l_sp1
-    bl _strcmp
+    mov w1, #SS_COMP
+    bl _pm_scmp
     cbnz w0, Lsp_lc
     mov x26, x27
     b Lsp_lc
@@ -921,9 +865,8 @@ Lsp_ed:
     b.hs Lsp_ed_d
     ldr x27, [x26], #8
     add x0, x27, #OFF_SE_TYPE
-    mov w1, #S_CEDIT
-    bl l_sp1
-    bl _strcmp
+    mov w1, #SS_CEDIT
+    bl _pm_scmp
     cbnz w0, Lsp_ed
     add x0, x27, #OFF_SE_TARGET
     mov x1, x19
@@ -1033,44 +976,3 @@ Lect_d:
     b _pm_ep_22
 
 .zerofill __DATA,__bss,l_g_id_seq,8,3
-
-.section __TEXT,__const
-l_s:
-    .asciz ""
-    .asciz ",\""
-    .asciz "\":"
-    .asciz "{"
-    .asciz "}}\n"
-    .asciz "null"
-    .asciz "true"
-    .asciz "{\"type\":\"session\",\"version\":3"
-    .asciz "session"
-    .asciz "message"
-    .asciz "compaction"
-    .asciz "context_edit"
-    .byte 5, 12, 17, 27, 38
-    .asciz "system"
-    .asciz "user"
-    .asciz "assistant"
-    .asciz "toolResult"
-    .asciz "custom"
-    .asciz "type"
-    .asciz "id"
-    .asciz "parentId"
-    .asciz "timestamp"
-    .asciz "cwd"
-    .asciz "role"
-    .asciz "content"
-    .asciz "toolCallId"
-    .asciz "toolName"
-    .asciz "isError"
-    .asciz "summary"
-    .asciz "firstKeptEntryId"
-    .asciz "tokensBefore"
-    .asciz "targetId"
-    .asciz "replacement"
-    .asciz "label"
-l_fmt_uuid:
-    .asciz "%08llx-%04llx-7000-8000-%012llx"
-l_fmt_iso:
-    .asciz "%Y-%m-%dT%H:%M:%SZ"

@@ -758,6 +758,59 @@ add_cstr_list(
     ],
 )
 
+add_cstr("AG_MOCK", "mock response")
+add_cstr("AG_INV_JSON", "Invalid tool arguments JSON")
+add_cstr("AG_BLOCKED", "Tool blocked")
+add_cstr("AG_FMT_SKIP", 'Tool "%s" skipped: output token limit')
+add_cstr("AG_FMT_NF", "Tool %s not found")
+add_cstr("AG_FMT_MARG", "Missing required argument: %s")
+
+add_cstr("SUB_MISSING", "Missing task or tasks")
+add_cstr("SUB_TASKS", "tasks")
+add_cstr("SUB_PROMPT", "prompt")
+add_cstr("SUB_MODEL", "model")
+add_cstr("SUB_SYSTEM", "system")
+add_cstr("SUB_POOL_ERR", "Failed to create subagent pool")
+add_cstr("SUB_FAIL", "subagent failed")
+add_cstr("SUB_SUB", "subagent")
+add_cstr("SUB_MC", "max_concurrency")
+add_cstr("SUB_J1", '{"id":%u,"status":"%s","output":')
+add_cstr("SUB_JE", ',"error":')
+add_cstr("SUB_J2", ',"turns":%u,"toolCalls":%u}')
+add_bytes(
+    "SUB_ST_OFFS",
+    b"\x05\x0d\x15\x1f\x26pending\x00running\x00completed\x00failed\x00aborted\x00",
+)
+
+add_cstr("SS_CMQ", ',"')
+add_cstr("SS_QC", '":')
+add_cstr("SS_OB", "{")
+add_cstr("SS_END2", "}}\n")
+add_cstr("SS_NULL", "null")
+add_cstr("SS_SESS_HDR", '{"type":"session","version":3')
+add_cstr_list("SS_TYPES", ["session", "message", "compaction", "context_edit"])
+add_cstr("SS_MESSAGE", "message")
+add_cstr("SS_COMP", "compaction")
+add_cstr("SS_CEDIT", "context_edit")
+add_bytes(
+    "SS_ROFFS",
+    b"\x05\x0c\x11\x1b\x26system\x00user\x00assistant\x00toolResult\x00custom\x00\x00",
+)
+add_cstr("SS_PID", "parentId")
+add_cstr("SS_TS", "timestamp")
+add_cstr("SS_CWD", "cwd")
+add_cstr("SS_ROLE", "role")
+add_cstr("SS_TCID", "toolCallId")
+add_cstr("SS_ISERR", "isError")
+add_cstr("SS_SUM", "summary")
+add_cstr("SS_FKEPT", "firstKeptEntryId")
+add_cstr("SS_TOKB", "tokensBefore")
+add_cstr("SS_TID", "targetId")
+add_cstr("SS_REP", "replacement")
+add_cstr("SS_LABEL", "label")
+add_cstr("SS_FMT_UUID", "%08llx-%04llx-7000-8000-%012llx")
+add_cstr("SS_FMT_ISO", "%Y-%m-%dT%H:%M:%SZ")
+
 z = compress_best(bytes(RAW))
 bss_len = ((len(RAW) + 8 + 7) & ~7)
 
