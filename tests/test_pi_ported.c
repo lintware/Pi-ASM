@@ -2975,6 +2975,150 @@ static int test_protocols_google_vertex_and_bedrock_sigv4(void) {
     return 0;
 }
 
+typedef struct {
+    int listen_fd;
+    int port;
+    int mode;
+    char req_line[256];
+    char req_headers[2048];
+    char req_body[1024];
+} http_stream_srv_t;
+
+static void *http_stream_srv_thread(void *arg) {
+    http_stream_srv_t *s = (http_stream_srv_t *)arg;
+    int cfd = accept(s->listen_fd, NULL, NULL);
+    if (cfd < 0) return NULL;
+    char buf[4096];
+    ssize_t n = read(cfd, buf, sizeof(buf) - 1);
+    if (n > 0) {
+        buf[n] = '\0';
+        char *eol = strstr(buf, "\r\n");
+        if (eol) {
+            size_t rl = (size_t)(eol - buf);
+            if (rl >= sizeof(s->req_line)) rl = sizeof(s->req_line) - 1;
+            memcpy(s->req_line, buf, rl);
+            s->req_line[rl] = '\0';
+        }
+        char *hdr_end = strstr(buf, "\r\n\r\n");
+        if (hdr_end) {
+            size_t hl = (size_t)(hdr_end - buf);
+            if (hl >= sizeof(s->req_headers)) hl = sizeof(s->req_headers) - 1;
+            memcpy(s->req_headers, buf, hl);
+            s->req_headers[hl] = '\0';
+            snprintf(s->req_body, sizeof(s->req_body), "%s", hdr_end + 4);
+        }
+    }
+    const char *resp = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\nstream-ok";
+    if (s->mode == 1) {
+        resp = "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/nope\r\nContent-Length: 4\r\nConnection: close\r\n\r\nredi";
+    }
+    ssize_t wr = write(cfd, resp, strlen(resp));
+    (void)wr;
+    close(cfd);
+    return NULL;
+}
+
+static int http_stream_collect_cb(const char *p, size_t n, void *ctx) {
+    pm_buf_t *b = (pm_buf_t *)ctx;
+    pm_buf_append(b, p, n);
+    return 0;
+}
+
+static int test_http_stream_and_large_tokens(void) {
+    char dir[256];
+    snprintf(dir, sizeof(dir), "/tmp/pm_hs_test_%d", (int)getpid());
+    rm_rf_dir(dir);
+    mkdir(dir, 0700);
+    const char *old_home = getenv("HOME");
+    char saved_home[256] = {0};
+    if (old_home) snprintf(saved_home, sizeof(saved_home), "%s", old_home);
+    setenv("HOME", dir, 1);
+    unsetenv("PI_CODING_AGENT_DIR");
+
+    pm_auth_cred_t *big = (pm_auth_cred_t *)calloc(1, sizeof(*big));
+    pm_auth_cred_t *rd = (pm_auth_cred_t *)calloc(1, sizeof(*rd));
+    PM_ASSERT(big && rd, "alloc big creds");
+    big->type = PM_AUTH_CRED_OAUTH;
+    big->expires = 1900000000000LL;
+    memset(big->key, 'A', 2600);
+    big->key[2600] = '\0';
+    memset(big->refresh, 'R', 1600);
+    big->refresh[1600] = '\0';
+    snprintf(big->extra_id, sizeof(big->extra_id), "acct_big_jwt_1");
+    PM_ASSERT(pm_auth_write("openai-codex", big) == 0, "write 2600B jwt oauth cred");
+    PM_ASSERT(pm_auth_read("openai-codex", rd) == 1, "read back 2600B jwt oauth cred");
+    PM_ASSERT(strlen(rd->key) == 2600 && memcmp(rd->key, big->key, 2600) == 0, "2600B access token intact");
+    PM_ASSERT(strlen(rd->refresh) == 1600 && memcmp(rd->refresh, big->refresh, 1600) == 0, "1600B refresh token intact");
+    PM_ASSERT(strcmp(rd->extra_id, "acct_big_jwt_1") == 0, "accountId round-tripped");
+
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.provider_name = "openai-codex";
+    char *kbuf = (char *)calloc(1, PM_AUTH_KEY_MAX);
+    PM_ASSERT(kbuf != NULL, "alloc kbuf");
+    PM_ASSERT(pm_catalog_resolve_key(&pcfg, kbuf, PM_AUTH_KEY_MAX) == 2600, "resolve 2600B jwt token");
+    char small[256];
+    PM_ASSERT(pm_catalog_resolve_key(&pcfg, small, sizeof(small)) < 0, "reject truncation when key buffer too small");
+    free(kbuf);
+    pm_auth_zero_cred(big);
+    pm_auth_zero_cred(rd);
+    free(big);
+    free(rd);
+
+    int lfd = socket(AF_INET, SOCK_STREAM, 0);
+    int opt = 1;
+    setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    struct sockaddr_in sin;
+    memset(&sin, 0, sizeof(sin));
+    sin.sin_family = AF_INET;
+    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sin.sin_port = 0;
+    PM_ASSERT(bind(lfd, (struct sockaddr *)&sin, sizeof(sin)) == 0 && listen(lfd, 4) == 0, "bind hs srv");
+    socklen_t slen = sizeof(sin);
+    getsockname(lfd, (struct sockaddr *)&sin, &slen);
+    int port = ntohs(sin.sin_port);
+
+    http_stream_srv_t srv;
+    memset(&srv, 0, sizeof(srv));
+    srv.listen_fd = lfd;
+    srv.port = port;
+    srv.mode = 0;
+    pthread_t th;
+    pthread_create(&th, NULL, http_stream_srv_thread, &srv);
+
+    char url[128], errbuf[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1/test", port);
+    const char *hdrs[] = { "Content-Type: application/json", "X-Test: yes", NULL };
+    pm_buf_t out;
+    pm_buf_init(&out, 64);
+    long status = 0;
+    int rc = pm_http_stream(url, hdrs, "{\"ok\":1}", 8, NULL, http_stream_collect_cb, &out, &status, errbuf, sizeof(errbuf));
+    pthread_join(th, NULL);
+    PM_ASSERT(rc == 0 && status == 200, "pm_http_stream POST 200");
+    PM_ASSERT(out.len == 9 && memcmp(out.data, "stream-ok", 9) == 0, "pm_http_stream body collected");
+    PM_ASSERT(strcasestr(srv.req_headers, "User-Agent: pi-asm/") != NULL, "pm_http_stream honest pi-asm User-Agent");
+    PM_ASSERT(strstr(srv.req_body, "{\"ok\":1}") != NULL, "pm_http_stream POST payload delivered");
+
+    memset(&srv, 0, sizeof(srv));
+    srv.listen_fd = lfd;
+    srv.port = port;
+    srv.mode = 1;
+    pthread_create(&th, NULL, http_stream_srv_thread, &srv);
+    pm_buf_clear(&out);
+    status = 0;
+    rc = pm_http_stream(url, NULL, NULL, 0, NULL, http_stream_collect_cb, &out, &status, errbuf, sizeof(errbuf));
+    pthread_join(th, NULL);
+    PM_ASSERT(rc == 0 && status == 302, "pm_http_stream GET does not follow redirects");
+    PM_ASSERT(strncmp(srv.req_line, "GET ", 4) == 0, "pm_http_stream NULL body sends GET");
+
+    pm_buf_free(&out);
+    close(lfd);
+    if (saved_home[0]) setenv("HOME", saved_home, 1);
+    else unsetenv("HOME");
+    rm_rf_dir(dir);
+    return 0;
+}
+
 int pm_run_all_tests(void) {
     g_tests_run = 0;
     g_tests_failed = 0;
@@ -3006,6 +3150,7 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_tui_login_logout_masked_and_loopback);
     RUN_TEST(test_protocols_responses_azure_mistral_radius);
     RUN_TEST(test_protocols_google_vertex_and_bedrock_sigv4);
+    RUN_TEST(test_http_stream_and_large_tokens);
     printf("pi-metal tests: %d passed, %d failed\n", g_tests_run - g_tests_failed, g_tests_failed);
     return g_tests_failed == 0 ? 0 : 1;
 }

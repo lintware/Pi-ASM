@@ -2030,6 +2030,233 @@ Lehu_nouri:
     strh w9, [x21]
     b _pm_ep_24
 
+.p2align 2
+l_hs_write_cb:
+    mov x9, x30
+    bl _pm_pro_22m
+    mul x20, x20, x21
+    ldr x0, [x22, #0]
+    cbz x0, Lhsw_call
+    ldarb w0, [x0]
+    cbnz w0, Lhsw_0
+Lhsw_call:
+    ldr x9, [x22, #8]
+    cbz x9, Lhsw_ok
+    mov x0, x19
+    mov x1, x20
+    ldr x2, [x22, #16]
+    blr x9
+    cbnz w0, Lhsw_0
+Lhsw_ok:
+    mov x0, x20
+    b _pm_ep_22
+Lhsw_0:
+    mov x0, #0
+    b _pm_ep_22
+
+.p2align 2
+l_hs_prog_cb:
+    ldr x0, [x0, #0]
+    cbz x0, Lhsp_0
+    ldarb w0, [x0]
+    cmp w0, #0
+    cset w0, ne
+    ret
+Lhsp_0:
+    mov w0, #0
+    ret
+
+.globl _pm_http_stream
+.p2align 2
+_pm_http_stream:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #48
+    stp x4, x5, [sp, #0]
+    str x6, [sp, #16]
+    mov x23, x7
+    ldp x24, x25, [x29, #16]
+    cbz x23, Lhs_no_st0
+    str xzr, [x23]
+Lhs_no_st0:
+    cbz x24, Lhs_no_er0
+    cbz x25, Lhs_no_er0
+    strb wzr, [x24]
+Lhs_no_er0:
+    cbz x19, Lhs_m1
+    bl l_pstr_ensure
+    bl l_curl_load
+    cbnz w0, Lhs_init
+    mov w0, #PS_ERR_CURL
+    b Lhs_err_ps
+Lhs_init:
+    adrp x26, Lcurl_fns@PAGE
+    add x26, x26, Lcurl_fns@PAGEOFF
+    ldr x9, [x26, #OFF_CF_INIT]
+    blr x9
+    mov x27, x0
+    cbnz x27, Lhs_hdrs
+    mov w0, #PS_ERR_CINIT
+    b Lhs_err_ps
+Lhs_hdrs:
+    mov x28, #0
+    cbz x20, Lhs_opts
+Lhs_hl:
+    ldr x1, [x20], #8
+    cbz x1, Lhs_opts
+    mov x0, x28
+    ldr x9, [x26, #OFF_CF_SLIST_APP]
+    blr x9
+    mov x28, x0
+    b Lhs_hl
+Lhs_opts:
+    str x28, [sp, #32]
+    ldr x28, [x26, #OFF_CF_SETOPT]
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_URL
+    mov x3, x19
+    bl l_curl_vcall
+    mov w0, #PS_UA
+    bl l_sp
+    mov x3, x0
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_USERAGENT
+    bl l_curl_vcall
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_FOLLOWLOCATION
+    mov x3, #0
+    bl l_curl_vcall
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_SSL_VERIFYPEER
+    mov x3, #1
+    bl l_curl_vcall
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_SSL_VERIFYHOST
+    mov x3, #2
+    bl l_curl_vcall
+    ldr x3, [sp, #32]
+    cbz x3, Lhs_body
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_HTTPHEADER
+    bl l_curl_vcall
+Lhs_body:
+    cbz x21, Lhs_cbs
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_POST
+    mov x3, #1
+    bl l_curl_vcall
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_POSTFIELDS
+    mov x3, x21
+    bl l_curl_vcall
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_POSTFIELDSIZE
+    mov x3, x22
+    bl l_curl_vcall
+Lhs_cbs:
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_WRITEFUNCTION
+    adrp x3, l_hs_write_cb@PAGE
+    add x3, x3, l_hs_write_cb@PAGEOFF
+    bl l_curl_vcall
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_WRITEDATA
+    add x3, sp, #0
+    bl l_curl_vcall
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_NOPROGRESS
+    mov x3, #0
+    bl l_curl_vcall
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_XFERINFOFUNCTION
+    adrp x3, l_hs_prog_cb@PAGE
+    add x3, x3, l_hs_prog_cb@PAGEOFF
+    bl l_curl_vcall
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_XFERINFODATA
+    add x3, sp, #0
+    bl l_curl_vcall
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_CONNECTTIMEOUT
+    mov x3, #15
+    bl l_curl_vcall
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_TIMEOUT
+    mov x3, #300
+    bl l_curl_vcall
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_NOSIGNAL
+    mov x3, #1
+    bl l_curl_vcall
+    mov x0, x27
+    ldr x9, [x26, #OFF_CF_PERFORM]
+    blr x9
+    mov w28, w0
+    str xzr, [sp, #24]
+    ldr x0, [x26, #OFF_CF_GETINFO]
+    mov x1, x27
+    movz w2, #0x0002
+    movk w2, #0x0020, lsl #16
+    add x3, sp, #24
+    bl l_curl_vcall
+    cbz x23, Lhs_cln
+    ldr x9, [sp, #24]
+    str x9, [x23]
+Lhs_cln:
+    mov x0, x27
+    ldr x9, [x26, #OFF_CF_CLEANUP]
+    blr x9
+    ldr x0, [sp, #32]
+    cbz x0, Lhs_chkrc
+    ldr x9, [x26, #OFF_CF_SLIST_FREE]
+    blr x9
+Lhs_chkrc:
+    cbz w28, Lhs_ret
+    cbz x24, Lhs_ret
+    cbz x25, Lhs_ret
+    mov w0, #PS_CURL_ERR_FMT
+    bl l_sp
+    mov x2, x0
+    sub sp, sp, #16
+    str x28, [sp, #0]
+    mov x0, x24
+    mov x1, x25
+    bl _snprintf
+    add sp, sp, #16
+Lhs_ret:
+    mov w0, w28
+    b _pm_ep_28
+Lhs_err_ps:
+    cbz x24, Lhs_m1
+    cbz x25, Lhs_m1
+    bl l_sp
+    mov x1, x0
+    mov x0, x24
+    sub x2, x25, #1
+    bl _strncpy
+    sub x9, x25, #1
+    strb wzr, [x24, x9]
+Lhs_m1:
+    mov w0, #-1
+    b _pm_ep_28
+
 .globl _pm_provider_stream
 .p2align 2
 _pm_provider_stream:
@@ -2044,6 +2271,7 @@ _pm_provider_stream:
     stp x3, x4, [sp, #0]
     str wzr, [sp, #128]
     str wzr, [sp, #132]
+    str xzr, [sp, #152]
     bl l_pstr_ensure
     cbz x22, Lpst_noab0
     ldarb w9, [x22]
@@ -2076,15 +2304,26 @@ Lpst_noab0:
     mov x26, x0
 Lpst_mod_ok:
     str x26, [sp, #136]
+    mov x0, #1
+    mov w1, #PM_AUTH_KEY_MAX_V
+    bl _calloc
+    str x0, [sp, #152]
     mov x25, #0
     cbz x23, Lpst_key_std
+    ldr x1, [sp, #152]
+    cbz x1, Lpst_key_empty
     mov x0, x23
-    add x1, sp, #576
-    mov w2, #256
+    mov w2, #PM_AUTH_KEY_MAX_V
     bl _pm_catalog_resolve_key
+    cmp w0, #0
+    b.lt Lpst_key_ovf
     cbz w0, Lpst_key_fb
-    add x25, sp, #576
+    ldr x25, [sp, #152]
     b Lpst_key_done
+Lpst_key_ovf:
+    mov w0, #PS_ERR_KEYLEN
+    bl l_prov_err_ps
+    b Lpst_exit
 Lpst_key_fb:
     ldr x9, [x23, #OFF_PCFG_KEYENV]
     cbnz x9, Lpst_key_empty
@@ -2404,11 +2643,12 @@ Lpst_vx_loc:
     mov w3, #64
     bl _pm_auth_get_env
     cbz w0, Lpst_vx_err
-    add x0, sp, #576
-    mov w1, #256
+    ldr x0, [sp, #152]
+    cbz x0, Lpst_vx_err
+    mov w1, #PM_AUTH_KEY_MAX_V
     bl _pm_vertex_adc_token
     cbz w0, Lpst_vx_err
-    add x9, sp, #576
+    ldr x9, [sp, #152]
     str x9, [sp, #144]
     mov w9, #1
     str w9, [sp, #132]
@@ -2839,9 +3079,6 @@ Lpst_hdr_ksel:
 Lpst_hk_fr:
     add x0, sp, #80
     bl _pm_buf_free
-    add x0, sp, #576
-    mov w1, #256
-    bl _pm_zero
 Lpst_opts:
     sub sp, sp, #112
     ldr x9, [sp, #(112 + 32 + OFF_BUF_DATA)]
@@ -3045,6 +3282,13 @@ Lpst_clean:
     mov x0, x28
     bl l_prov_state_destroy
 Lpst_exit:
+    ldr x0, [sp, #152]
+    cbz x0, Lpst_exit_ret
+    mov w1, #PM_AUTH_KEY_MAX_V
+    bl _pm_zero
+    ldr x0, [sp, #152]
+    bl _free
+Lpst_exit_ret:
     b _pm_ep_28
 
 .section __TEXT,__const
@@ -3066,5 +3310,5 @@ Lcs_scheme:
     .asciz "://"
 
 .zerofill __DATA,__bss,Lcurl_fns,64,3
-.zerofill __DATA,__bss,Lprov_bss,3584,3
+.zerofill __DATA,__bss,Lprov_bss,PM_PROV_BLOB_BSS_LEN,3
 .zerofill __DATA,__bss,Lprov_oc_sid,72,3

@@ -2513,6 +2513,10 @@ Lrk_aj_havep:
     mov w0, w25
     b _pm_ep_26
 Lrk_aj_oauth:
+    add x0, x24, #OFF_AC_KEY
+    bl _strlen
+    cmp x0, x21
+    b.hs Lrk_aj_ovf
     mov x0, x20
     add x1, x24, #OFF_AC_KEY
     mov x2, x21
@@ -2523,6 +2527,16 @@ Lrk_aj_oauth:
     bl _free
     mov x0, x20
     bl _strlen
+    b _pm_ep_26
+Lrk_aj_ovf:
+    mov x0, x24
+    bl _pm_auth_zero_cred
+    mov x0, x24
+    bl _free
+    mov x0, x20
+    mov x1, x21
+    bl _pm_zero
+    mov w0, #-1
     b _pm_ep_26
 Lrk_aj_empty:
     mov x0, x24
@@ -2746,12 +2760,22 @@ Lrk_pi_cl:
     bl _strlen
     b _pm_ep_26
 Lrk_copy_ret:
-    mov x1, x0
+    mov x24, x0
+    bl _strlen
+    cmp x0, x21
+    b.hs Lrk_ovf
+    mov x1, x24
     mov x0, x20
     mov x2, x21
     bl l_scpy
     mov x0, x20
     bl _strlen
+    b _pm_ep_26
+Lrk_ovf:
+    mov x0, x20
+    mov x1, x21
+    bl _pm_zero
+    mov w0, #-1
     b _pm_ep_26
 Lrk_0:
     mov w0, #0

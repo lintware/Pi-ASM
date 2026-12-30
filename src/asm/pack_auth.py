@@ -104,6 +104,8 @@ add_cstr("AS_J_FACC", ',\n    "access": ')
 add_cstr("AS_J_FREF", ',\n    "refresh": ')
 add_cstr("AS_J_FEXP", ',\n    "expires": ')
 add_cstr("AS_J_FCID", ',\n    "clientId": ')
+add_cstr("AS_J_FAID", ',\n    "accountId": ')
+add_cstr("AS_CODEX_ID", "openai-codex")
 add_cstr("AS_J_FSCP", ',\n    "scope": ')
 add_cstr("AS_J_FENV", ',\n    "env": {\n')
 add_cstr("AS_J_IND6", "      ")
@@ -122,6 +124,7 @@ z = zlib.compress(bytes(RAW), 9)
 
 with open(sys.argv[1], "w") as out:
     out.write(f".equ PM_AUTH_BLOB_RAW_LEN, {len(RAW)}\n")
+    out.write(f".equ PM_AUTH_BLOB_BSS_LEN, {(len(RAW) + 63) & ~7}\n")
     out.write(f".equ PM_AUTH_BLOB_Z_LEN, {len(z)}\n")
     out.write(f".equ PM_AUTH_PROV_COUNT, {len(PROVIDERS)}\n")
     for k, v in OFFS.items():

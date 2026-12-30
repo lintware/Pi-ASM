@@ -53,9 +53,10 @@
 .equ TL_LO_CNT, 336
 .equ TL_PROMPT, 344
 .equ TL_LO_TYPES, 472
-.equ TL_CRED, 544
-.equ TL_LO_IDS, 3376
-.equ SZ_TUI_LOGIN, 6448
+.equ TL_OA_PTR, 536
+.equ TL_LO_IDS, 544
+.equ TL_CRED, 3616
+.equ SZ_TUI_LOGIN, 17712
 
 .equ VL_TEXT, 0
 .equ VL_LEN, 8
@@ -899,12 +900,12 @@ Llpm_br1:
 l_login_on_input:
     mov x9, x30
     bl _pm_pro_26m
-    sub sp, sp, #560
+    sub sp, sp, #1072
     bl l_login_ensure
     mov x20, x0
     ldr x21, [x19, #TS_INLEN]
-    cmp x21, #511
-    mov x9, #511
+    cmp x21, #1023
+    mov x9, #1023
     csel x21, x9, x21, hi
     add x0, sp, #32
     add x1, x19, #TS_INBUF
@@ -927,11 +928,14 @@ l_login_on_input:
     b.ne Lloi_llama
     cbnz w23, Lloi_step_gt0
     cbz x21, Lloi_empty_err
-    add x0, x20, #(TL_CRED + OFF_AC_KEY)
+    add x0, x20, #TL_CRED
+    add x0, x0, #OFF_AC_KEY
     add x1, sp, #32
-    mov w2, #511
+    mov w2, #1023
     bl _strncpy
-    strb wzr, [x20, #(TL_CRED + OFF_AC_KEY + 511)]
+    add x0, x20, #TL_CRED
+    add x0, x0, #OFF_AC_KEY
+    strb wzr, [x0, #1023]
     tst w22, #(PM_PFLAG_CF_ACCT_V | PM_PFLAG_CF_GW_V)
     b.eq Lloi_save
     mov w9, #1
@@ -949,7 +953,9 @@ Lloi_step_gt0:
     cmp w23, #1
     b.ne Lloi_step2
     cbz x21, Lloi_empty_err
-    add x24, x20, #(TL_CRED + OFF_AC_ENV)
+    add x24, x20, #TL_CRED
+    mov w9, #OFF_AC_ENV
+    add x24, x24, x9
     add x0, x24, #OFF_AE_NAME
     adrp x1, Ls_env_cfac@PAGE
     add x1, x1, Ls_env_cfac@PAGEOFF
@@ -976,7 +982,9 @@ Lloi_step_gt0:
     b Lloi_zret
 Lloi_step2:
     cbz x21, Lloi_empty_err
-    add x24, x20, #(TL_CRED + OFF_AC_ENV + SZ_PM_AUTH_ENV)
+    add x24, x20, #TL_CRED
+    mov w9, #(OFF_AC_ENV + SZ_PM_AUTH_ENV)
+    add x24, x24, x9
     add x0, x24, #OFF_AE_NAME
     adrp x1, Ls_env_cfgw@PAGE
     add x1, x1, Ls_env_cfgw@PAGEOFF
@@ -991,7 +999,9 @@ Lloi_step2:
     b Lloi_save
 Lloi_llama:
     cbnz w23, Lloi_ll_s1
-    add x24, x20, #(TL_CRED + OFF_AC_ENV)
+    add x24, x20, #TL_CRED
+    mov w9, #OFF_AC_ENV
+    add x24, x24, x9
     add x0, x24, #OFF_AE_NAME
     adrp x1, Ls_env_llurl@PAGE
     add x1, x1, Ls_env_llurl@PAGEOFF
@@ -1024,16 +1034,18 @@ Lloi_ll_s1:
     add x9, sp, #32
     cmp x21, #0
     csel x1, x9, x1, ne
-    add x0, x20, #(TL_CRED + OFF_AC_KEY)
-    mov w2, #511
+    add x0, x20, #TL_CRED
+    add x0, x0, #OFF_AC_KEY
+    mov w2, #1023
     bl _strncpy
     b Lloi_save
 Lloi_azure:
     cbnz w23, Lloi_az_s1
     cbz x21, Lloi_empty_err
-    add x0, x20, #(TL_CRED + OFF_AC_KEY)
+    add x0, x20, #TL_CRED
+    add x0, x0, #OFF_AC_KEY
     add x1, sp, #32
-    mov w2, #511
+    mov w2, #1023
     bl _strncpy
     mov w9, #1
     str w9, [x20, #TL_STEP]
@@ -1057,7 +1069,9 @@ Lloi_az_s1:
     add x9, x9, Ls_env_azres@PAGEOFF
     cmp w0, #0
     csel x1, x1, x9, eq
-    add x24, x20, #(TL_CRED + OFF_AC_ENV)
+    add x24, x20, #TL_CRED
+    mov w9, #OFF_AC_ENV
+    add x24, x24, x9
     add x0, x24, #OFF_AE_NAME
     mov w2, #47
     bl _strncpy
@@ -1077,13 +1091,17 @@ Lloi_cloud:
     cmp w23, #1
     b.eq Lloi_vx_s1
     cbz x21, Lloi_empty_err
-    add x9, x20, #(TL_CRED + OFF_AC_ENV + 2 * SZ_PM_AUTH_ENV)
+    add x9, x20, #TL_CRED
+    mov w10, #(OFF_AC_ENV + 2 * SZ_PM_AUTH_ENV)
+    add x9, x9, x10
     add x0, x9, #OFF_AE_NAME
     adrp x1, Ls_env_gac@PAGE
     add x1, x1, Ls_env_gac@PAGEOFF
     mov w2, #47
     bl _strncpy
-    add x9, x20, #(TL_CRED + OFF_AC_ENV + 2 * SZ_PM_AUTH_ENV)
+    add x9, x20, #TL_CRED
+    mov w10, #(OFF_AC_ENV + 2 * SZ_PM_AUTH_ENV)
+    add x9, x9, x10
     add x0, x9, #OFF_AE_VAL
     add x1, sp, #32
     mov w2, #207
@@ -1093,20 +1111,25 @@ Lloi_cloud:
     b Lloi_save
 Lloi_vx_ak:
     cbz x21, Lloi_empty_err
-    add x0, x20, #(TL_CRED + OFF_AC_KEY)
+    add x0, x20, #TL_CRED
+    add x0, x0, #OFF_AC_KEY
     add x1, sp, #32
-    mov w2, #511
+    mov w2, #1023
     bl _strncpy
     b Lloi_save
 Lloi_vx_s0:
     cbz x21, Lloi_empty_err
-    add x9, x20, #(TL_CRED + OFF_AC_ENV)
+    add x9, x20, #TL_CRED
+    mov w10, #OFF_AC_ENV
+    add x9, x9, x10
     add x0, x9, #OFF_AE_NAME
     adrp x1, Ls_env_vproj@PAGE
     add x1, x1, Ls_env_vproj@PAGEOFF
     mov w2, #47
     bl _strncpy
-    add x9, x20, #(TL_CRED + OFF_AC_ENV)
+    add x9, x20, #TL_CRED
+    mov w10, #OFF_AC_ENV
+    add x9, x9, x10
     add x0, x9, #OFF_AE_VAL
     add x1, sp, #32
     mov w2, #207
@@ -1123,13 +1146,17 @@ Lloi_vx_s0:
     b Lloi_zret
 Lloi_vx_s1:
     cbz x21, Lloi_empty_err
-    add x9, x20, #(TL_CRED + OFF_AC_ENV + SZ_PM_AUTH_ENV)
+    add x9, x20, #TL_CRED
+    mov w10, #(OFF_AC_ENV + SZ_PM_AUTH_ENV)
+    add x9, x9, x10
     add x0, x9, #OFF_AE_NAME
     adrp x1, Ls_env_vloc@PAGE
     add x1, x1, Ls_env_vloc@PAGEOFF
     mov w2, #47
     bl _strncpy
-    add x9, x20, #(TL_CRED + OFF_AC_ENV + SZ_PM_AUTH_ENV)
+    add x9, x20, #TL_CRED
+    mov w10, #(OFF_AC_ENV + SZ_PM_AUTH_ENV)
+    add x9, x9, x10
     add x0, x9, #OFF_AE_VAL
     add x1, sp, #32
     mov w2, #207
@@ -1153,8 +1180,10 @@ Lloi_br:
     cbz w23, Lloi_br_s0
     cbz x21, Lloi_save
     ldr w9, [x20, #(TL_CRED + OFF_AC_ENV_CNT)]
+    add x11, x20, #TL_CRED
+    mov w10, #OFF_AC_ENV
+    add x11, x11, x10
     mov w10, #SZ_PM_AUTH_ENV
-    add x11, x20, #(TL_CRED + OFF_AC_ENV)
     madd x11, x9, x10, x11
     str x11, [sp, #16]
     add x0, x11, #OFF_AE_NAME
@@ -1174,19 +1203,24 @@ Lloi_br:
 Lloi_br_s0:
     cbz x21, Lloi_empty_err
     cbnz w24, Lloi_br_pf
-    add x0, x20, #(TL_CRED + OFF_AC_KEY)
+    add x0, x20, #TL_CRED
+    add x0, x0, #OFF_AC_KEY
     add x1, sp, #32
-    mov w2, #511
+    mov w2, #1023
     bl _strncpy
     b Lloi_br_askreg
 Lloi_br_pf:
-    add x9, x20, #(TL_CRED + OFF_AC_ENV)
+    add x9, x20, #TL_CRED
+    mov w10, #OFF_AC_ENV
+    add x9, x9, x10
     add x0, x9, #OFF_AE_NAME
     adrp x1, Ls_env_awspf@PAGE
     add x1, x1, Ls_env_awspf@PAGEOFF
     mov w2, #47
     bl _strncpy
-    add x9, x20, #(TL_CRED + OFF_AC_ENV)
+    add x9, x20, #TL_CRED
+    mov w10, #OFF_AC_ENV
+    add x9, x9, x10
     add x0, x9, #OFF_AE_VAL
     add x1, sp, #32
     mov w2, #207
@@ -1205,7 +1239,7 @@ Lloi_br_askreg:
     b Lloi_zret
 Lloi_save:
     add x0, sp, #32
-    mov w1, #512
+    mov w1, #1024
     bl _pm_zero
     add x0, x20, #(TL_PROV + OFF_PM_ID)
     add x1, x20, #TL_CRED
@@ -1256,7 +1290,7 @@ Lloi_empty_err:
     bl l_set_notice
 Lloi_zret:
     add x0, sp, #32
-    mov w1, #512
+    mov w1, #1024
     bl _pm_zero
     b _pm_ep_26
 

@@ -47,6 +47,9 @@ add_cstr("PS_ERR_AKEY", "Missing ANTHROPIC_API_KEY (or pass --base-url / --mock)
 add_cstr("PS_ERR_OKEY", "Missing OPENAI_API_KEY (or pass --base-url / --mock)")
 add_cstr("PS_ERR_CURL", "Failed to load /usr/lib/libcurl.4.dylib")
 add_cstr("PS_ERR_CINIT", "curl_easy_init failed")
+add_cstr("PS_ERR_KEYLEN", "API key or token exceeds maximum length")
+add_cstr("PS_UA", "pi-asm/1.4.0")
+add_cstr("PS_CURL_ERR_FMT", "curl error %d")
 add_cstr("PS_HDR_CT", "Content-Type: application/json")
 add_cstr("PS_HDR_AVER", "anthropic-version: 2023-06-01")
 add_cstr("PS_HDR_AKEY", "x-api-key: ")
@@ -176,6 +179,7 @@ z = zlib.compress(bytes(RAW), 9)
 
 with open(sys.argv[1], "w") as out:
     out.write(f".equ PM_PROV_BLOB_RAW_LEN, {len(RAW)}\n")
+    out.write(f".equ PM_PROV_BLOB_BSS_LEN, {(len(RAW) + 63) & ~7}\n")
     out.write(f".equ PM_PROV_BLOB_Z_LEN, {len(z)}\n")
     for k, v in OFFS.items():
         out.write(f".equ {k}, {v}\n")

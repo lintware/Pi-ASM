@@ -1,12 +1,12 @@
 .include "pm_asm_abi.inc"
 .include "pm_auth_blob_z.inc"
 
-.equ CMD_CACHE_MAX, 8
+.equ CMD_CACHE_MAX, 4
 .equ OFF_CC_USED, 0
 .equ OFF_CC_OK, 4
 .equ OFF_CC_CMD, 8
 .equ OFF_CC_VAL, 264
-.equ SZ_CC_SLOT, 776
+.equ SZ_CC_SLOT, 8464
 
 .section __TEXT,__text,regular,pure_instructions
 .subsections_via_symbols
@@ -590,7 +590,7 @@ l_parse_cred_obj:
     bl _pm_pro_26m
     sub sp, sp, #32
     mov x0, x20
-    mov x1, #SZ_PM_AUTH_CRED
+    mov w1, #SZ_PM_AUTH_CRED
     bl _pm_zero
     mov w0, #AS_K_TYPE
     bl l_as
@@ -618,9 +618,11 @@ l_parse_cred_obj:
     add x2, sp, #0
     bl _pm_json_get_str
     cbz w0, Lpco_ak_env
-    add x0, x20, #OFF_AC_KEY
     ldp x1, x2, [sp, #0]
-    mov w3, #512
+    mov w3, #PM_AUTH_KEY_MAX_V
+    cmp x2, x3
+    b.hs Lpco_ovf
+    add x0, x20, #OFF_AC_KEY
     bl l_acpy_n
 Lpco_ak_env:
     mov w0, #AS_K_ENV
@@ -648,8 +650,9 @@ Lpco_el:
     ldr w9, [x26, #OFF_JVAL_TYPE]
     cmp w9, #3
     b.ne Lpco_enx
+    mov w9, #OFF_AC_ENV
+    add x10, x20, x9
     mov w9, #SZ_PM_AUTH_ENV
-    add x10, x20, #OFF_AC_ENV
     madd x10, x24, x9, x10
     str x10, [sp, #16]
     add x0, x10, #OFF_AE_NAME
@@ -688,9 +691,11 @@ Lpco_chk_oa:
     add x2, sp, #0
     bl _pm_json_get_str
     cbz w0, Lpco_oa_ref
-    add x0, x20, #OFF_AC_KEY
     ldp x1, x2, [sp, #0]
-    mov w3, #512
+    mov w3, #PM_AUTH_KEY_MAX_V
+    cmp x2, x3
+    b.hs Lpco_ovf
+    add x0, x20, #OFF_AC_KEY
     bl l_acpy_n
 Lpco_oa_ref:
     mov w0, #AS_K_REFRESH
@@ -700,9 +705,12 @@ Lpco_oa_ref:
     add x2, sp, #0
     bl _pm_json_get_str
     cbz w0, Lpco_oa_exp
-    add x0, x20, #OFF_AC_REFRESH
     ldp x1, x2, [sp, #0]
-    mov w3, #512
+    mov w3, #PM_AUTH_REF_MAX_V
+    cmp x2, x3
+    b.hs Lpco_ovf
+    mov w9, #OFF_AC_REFRESH
+    add x0, x20, x9
     bl l_acpy_n
 Lpco_oa_exp:
     mov w0, #AS_K_EXPIRES
@@ -731,9 +739,12 @@ Lpco_oa_cid:
     bl _pm_json_get_str
     cbz w0, Lpco_oa_sc
 Lpco_oa_cid_cp:
-    add x0, x20, #OFF_AC_EXTRA_ID
     ldp x1, x2, [sp, #0]
     mov w3, #128
+    cmp x2, x3
+    b.hs Lpco_ovf
+    mov w9, #OFF_AC_EXTRA_ID
+    add x0, x20, x9
     bl l_acpy_n
 Lpco_oa_sc:
     mov w0, #AS_K_SCOPE
@@ -743,12 +754,20 @@ Lpco_oa_sc:
     add x2, sp, #0
     bl _pm_json_get_str
     cbz w0, Lpco_ok
-    add x0, x20, #OFF_AC_EXTRA_SC
     ldp x1, x2, [sp, #0]
     mov w3, #128
+    cmp x2, x3
+    b.hs Lpco_ovf
+    mov w9, #OFF_AC_EXTRA_SC
+    add x0, x20, x9
     bl l_acpy_n
 Lpco_ok:
     mov w0, #1
+    b _pm_ep_26
+Lpco_ovf:
+    mov x0, x20
+    bl _pm_auth_zero_cred
+    mov w0, #-1
     b _pm_ep_26
 Lpco_0:
     mov w0, #0
@@ -795,7 +814,7 @@ _pm_auth_read:
     bl l_is_all_ws
     cbnz w0, Lar_free0
     add x0, sp, #16
-    movz x1, #0x1, lsl #16
+    movz x1, #0x4, lsl #16
     bl _pm_arena_init
     add x0, sp, #16
     mov x1, x21
@@ -874,6 +893,7 @@ l_emit_jstr_cstr:
 l_emit_cred_json:
     mov x9, x30
     bl _pm_pro_24m
+    mov x24, x21
     ldr w9, [x20, #OFF_AC_TYPE]
     cmp w9, #2
     b.eq Lecj_oa
@@ -903,8 +923,9 @@ Lecj_el:
     mov w1, #AS_J_SEP
     bl l_emit_as
 Lecj_en0:
+    mov w9, #OFF_AC_ENV
+    add x23, x20, x9
     mov w9, #SZ_PM_AUTH_ENV
-    add x23, x20, #OFF_AC_ENV
     madd x23, x22, x9, x23
     mov x0, x19
     mov w1, #AS_J_IND6
@@ -938,8 +959,9 @@ Lecj_oa:
     mov x0, x19
     mov w1, #AS_J_FREF
     bl l_emit_as
+    mov w9, #OFF_AC_REFRESH
+    add x1, x20, x9
     mov x0, x19
-    add x1, x20, #OFF_AC_REFRESH
     bl l_emit_jstr_cstr
     mov x0, x19
     mov w1, #AS_J_FEXP
@@ -947,22 +969,37 @@ Lecj_oa:
     mov x0, x19
     ldr x1, [x20, #OFF_AC_EXPIRES]
     bl _pm_buf_append_i64
-    ldrb w9, [x20, #OFF_AC_EXTRA_ID]
+    mov w9, #OFF_AC_EXTRA_ID
+    ldrb w9, [x20, x9]
     cbz w9, Lecj_oa_sc
+    mov w22, #AS_J_FCID
+    cbz x24, Lecj_oa_cidk
+    mov w0, #AS_CODEX_ID
+    bl l_as
+    mov x1, x0
+    mov x0, x24
+    bl _strcmp
+    mov w9, #AS_J_FAID
+    cmp w0, #0
+    csel w22, w9, w22, eq
+Lecj_oa_cidk:
     mov x0, x19
-    mov w1, #AS_J_FCID
+    mov w1, w22
     bl l_emit_as
+    mov w9, #OFF_AC_EXTRA_ID
+    add x1, x20, x9
     mov x0, x19
-    add x1, x20, #OFF_AC_EXTRA_ID
     bl l_emit_jstr_cstr
 Lecj_oa_sc:
-    ldrb w9, [x20, #OFF_AC_EXTRA_SC]
+    mov w9, #OFF_AC_EXTRA_SC
+    ldrb w9, [x20, x9]
     cbz w9, Lecj_end
     mov x0, x19
     mov w1, #AS_J_FSCP
     bl l_emit_as
+    mov w9, #OFF_AC_EXTRA_SC
+    add x1, x20, x9
     mov x0, x19
-    add x1, x20, #OFF_AC_EXTRA_SC
     bl l_emit_jstr_cstr
 Lecj_end:
     mov x0, x19
@@ -996,7 +1033,7 @@ l_auth_modify:
     mov x21, x0
     ldr x22, [sp, #0]
     add x0, sp, #16
-    movz x1, #0x1, lsl #16
+    movz x1, #0x4, lsl #16
     bl _pm_arena_init
     mov x23, #0
     cbz x21, Lam_build
@@ -1091,6 +1128,7 @@ Lam_nn0:
     bl l_emit_as
     add x0, sp, #48
     mov x1, x20
+    mov x2, x19
     bl l_emit_cred_json
     add w24, w24, #1
     b Lam_close_j
@@ -1234,7 +1272,7 @@ _pm_auth_list:
     ldr x23, [sp, #0]
     cbz x22, Lal_0
     add x0, sp, #16
-    movz x1, #0x1, lsl #16
+    movz x1, #0x4, lsl #16
     bl _pm_arena_init
     add x0, sp, #16
     mov x1, x22
@@ -1349,6 +1387,10 @@ Lrbc_cl:
     cbnz w0, Lrbc_cnx
     ldr w9, [x24, #OFF_CC_OK]
     cbz w9, Lrbc_fail0
+    add x0, x24, #OFF_CC_VAL
+    bl _strlen
+    cmp x0, x21
+    b.hs Lrbc_ovf
     mov x0, x20
     add x1, x24, #OFF_CC_VAL
     mov x2, x21
@@ -1421,7 +1463,7 @@ Lrbc_exec:
     mov w28, #0
 Lrbc_rd:
     cmp x26, x27
-    b.hs Lrbc_wait
+    b.hs Lrbc_rd_ovfchk
     bl _pm_now_ms
     subs x9, x25, x0
     b.le Lrbc_to
@@ -1444,6 +1486,24 @@ Lrbc_rd:
     b.le Lrbc_wait
     add x26, x26, x0
     b Lrbc_rd
+Lrbc_rd_ovfchk:
+    ldr w0, [sp, #0]
+    add x1, sp, #96
+    mov w2, #1
+    bl _read
+    cmp x0, #0
+    b.le Lrbc_wait
+    ldrb w9, [sp, #96]
+    cmp w9, #0x0a
+    b.eq Lrbc_rd_ovfchk
+    cmp w9, #0x0d
+    b.eq Lrbc_rd_ovfchk
+    cmp w9, #0x20
+    b.eq Lrbc_rd_ovfchk
+    cmp w9, #0x09
+    b.eq Lrbc_rd_ovfchk
+    mov w28, #2
+    b Lrbc_wait
 Lrbc_to:
     mov w28, #1
     ldr w0, [sp, #64]
@@ -1456,6 +1516,8 @@ Lrbc_wait:
     add x1, sp, #68
     mov w2, #0
     bl _waitpid
+    cmp w28, #2
+    b.eq Lrbc_ovf
     cbnz w28, Lrbc_st_fail
     ldr w9, [sp, #68]
     and w10, w9, #0x7f
@@ -1510,7 +1572,7 @@ Lrbc_cp:
     cbz w28, Lrbc_ret
     add x0, x24, #OFF_CC_VAL
     mov x1, x20
-    mov w2, #512
+    mov w2, #PM_AUTH_KEY_MAX_V
     bl l_acpy
     b Lrbc_ret
 Lrbc_cpnx:
@@ -1518,6 +1580,12 @@ Lrbc_cpnx:
     b Lrbc_cp
 Lrbc_ret:
     mov w0, w26
+    b _pm_ep_28
+Lrbc_ovf:
+    mov x0, x20
+    mov x1, x21
+    bl _pm_zero
+    mov w0, #-1
     b _pm_ep_28
 Lrbc_fail0:
     strb wzr, [x20]
@@ -1534,8 +1602,9 @@ l_lookup_env_cred:
 Llec_l:
     cmp w22, w21
     b.hs Llec_env
+    mov w9, #OFF_AC_ENV
+    add x23, x19, x9
     mov w9, #SZ_PM_AUTH_ENV
-    add x23, x19, #OFF_AC_ENV
     madd x23, x22, x9, x23
     add x0, x23, #OFF_AE_NAME
     mov x1, x20
@@ -1670,13 +1739,13 @@ Larv_subc:
     ldrb w10, [x9], #1
     cbz w10, Larv_l
     cmp x24, x25
-    b.hs Larv_subc
+    b.hs Larv_ovf
     strb w10, [x21, x24]
     add x24, x24, #1
     b Larv_subc
 Larv_esc:
     cmp x24, x25
-    b.hs Larv_esc2
+    b.hs Larv_ovf
     strb w27, [x21, x24]
     add x24, x24, #1
 Larv_esc2:
@@ -1684,7 +1753,7 @@ Larv_esc2:
     b Larv_l
 Larv_emit1:
     cmp x24, x25
-    b.hs Larv_e1n
+    b.hs Larv_ovf
     strb w26, [x21, x24]
     add x24, x24, #1
 Larv_e1n:
@@ -1693,6 +1762,12 @@ Larv_e1n:
 Larv_done:
     strb wzr, [x21, x24]
     mov w0, w24
+    b _pm_ep_28
+Larv_ovf:
+    mov x0, x21
+    mov x1, x22
+    bl _pm_zero
+    mov w0, #-1
     b _pm_ep_28
 Larv_fail:
     mov x0, x21
@@ -1759,5 +1834,5 @@ Lage_0:
     mov w0, #0
     b _pm_ep_24
 
-.zerofill __DATA,__bss,Lauth_bss,6144,3
-.zerofill __DATA,__bss,Lcmd_cache,6208,3
+.zerofill __DATA,__bss,Lauth_bss,PM_AUTH_BLOB_BSS_LEN,3
+.zerofill __DATA,__bss,Lcmd_cache,(SZ_CC_SLOT * CMD_CACHE_MAX),3

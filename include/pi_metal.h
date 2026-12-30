@@ -851,16 +851,30 @@ typedef struct {
     char value[208];
 } pm_auth_env_kv_t;
 
+#define PM_AUTH_KEY_MAX     8192
+#define PM_AUTH_REFRESH_MAX 4096
+
 typedef struct {
     uint32_t type;
     uint32_t env_count;
     int64_t expires;
-    char key[512];
-    char refresh[512];
+    char key[PM_AUTH_KEY_MAX];
+    char refresh[PM_AUTH_REFRESH_MAX];
     char extra_id[128];
     char extra_scope[128];
     pm_auth_env_kv_t env[PM_AUTH_MAX_ENV];
 } pm_auth_cred_t;
+
+typedef struct {
+    void (*show)(const char *url, const char *user_code, void *ctx);
+    void (*status)(const char *text, void *ctx);
+    int (*pasted)(char *out, size_t cap, void *ctx);
+    void *ctx;
+} pm_oauth_ui_t;
+
+int pm_oauth_login(const char *provider_id, const pm_oauth_ui_t *ui,
+                   pm_abort_signal_t *sig, pm_auth_cred_t *out);
+int pm_oauth_refresh(const char *provider_id, pm_auth_cred_t *cred);
 
 size_t pm_auth_provider_count(void);
 int pm_auth_provider_get(size_t index, pm_provider_meta_t *out);
@@ -923,6 +937,9 @@ typedef struct {
 } pm_subagent_tool_ctx_t;
 
 pm_provider_kind_t pm_provider_detect(const pm_provider_config_t *cfg);
+int pm_http_stream(const char *url, const char *const *headers, const char *body, size_t body_len,
+                   pm_abort_signal_t *sig, int (*on_bytes)(const char *, size_t, void *), void *ctx,
+                   long *status, char *err, size_t err_cap);
 pm_message_t pm_provider_stream(
     const pm_message_t *messages,
     size_t msg_count,
