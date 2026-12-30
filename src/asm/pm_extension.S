@@ -1,3 +1,5 @@
+.include "pm_common_defs.inc"
+
 .equ EXT_LIMIT, 32
 .equ EXT_SLOT, 16
 .equ EXT_RTLD_NOW_LOCAL_FIRST, 0x106
@@ -5,33 +7,35 @@
 .zerofill __DATA,__bss,_ext_count,8,3
 .zerofill __DATA,__bss,_ext_commands,EXT_LIMIT*EXT_SLOT,3
 
-.text
-.p2align 2
+.section __TEXT,__text,regular,pure_instructions
+.subsections_via_symbols
+
 .globl _pm_extension_load
+.p2align 2
 _pm_extension_load:
-    stp x29, x30, [sp, #-48]!
-    mov x29, sp
-    stp x19, x20, [sp, #16]
-    stp x21, x22, [sp, #32]
-    cbz x0, Lload_fail
-    ldrb w9, [x0]
+    mov x9, x30
+    bl _pm_pro_22m
+    cbz x19, Lload_fail
+    ldrb w9, [x19]
     cmp w9, #'/'
     b.ne Lload_fail
-    mov x19, x0
+    bl _pm_str_ensure
+    mov x0, x19
     mov w1, #'.'
     bl _strrchr
     cbz x0, Lload_fail
-    adrp x1, Lsuffix@PAGE
-    add x1, x1, Lsuffix@PAGEOFF
-    bl _strcmp
+    mov w1, #EXT_SUFFIX
+    bl _pm_scmp
     cbnz w0, Lload_fail
     mov x0, x19
     mov w1, #EXT_RTLD_NOW_LOCAL_FIRST
     bl _dlopen
     cbz x0, Lload_fail
     mov x19, x0
-    adrp x1, Lentry@PAGE
-    add x1, x1, Lentry@PAGEOFF
+    mov w0, #EXT_ENTRY
+    bl _pm_sp
+    mov x1, x0
+    mov x0, x19
     bl _dlsym
     cbz x0, Lclose
     mov x9, x0
@@ -53,67 +57,48 @@ Lclose:
 Lload_fail:
     mov w0, #-1
 Lload_done:
-    ldp x21, x22, [sp, #32]
-    ldp x19, x20, [sp, #16]
-    ldp x29, x30, [sp], #48
-    ret
+    b _pm_ep_22
 
 .p2align 2
 _ext_register:
-    cbz x0, Lreject
-    cbz x1, Lreject
-    mov x8, x0
-    adrp x9, Lallowed@PAGE
-    add x9, x9, Lallowed@PAGEOFF
+    mov x9, x30
+    bl _pm_pro_20m
+    cbz x19, Lreject
+    cbz x20, Lreject
+    mov x8, x19
 Lvalidate:
-    ldrb w10, [x8], #1
-    cbz w10, Lvalidated
-    mov x11, x9
-Lallowed_loop:
-    ldrb w12, [x11], #1
-    cbz w12, Lreject
-    cmp w12, w10
-    b.ne Lallowed_loop
-    b Lvalidate
+    ldrb w0, [x8], #1
+    cbz w0, Lvalidated
+    cmp w0, #'_'
+    b.eq Lvalidate
+    cmp w0, #'-'
+    b.eq Lvalidate
+    bl _pm_is_alnum
+    cbnz w0, Lvalidate
+    b Lreject
 Lvalidated:
-    sub x8, x8, x0
+    sub x8, x8, x19
     cmp x8, #2
     b.lo Lreject
     cmp x8, #64
     b.hi Lreject
-    adrp x9, Lreserved@PAGE
-    add x9, x9, Lreserved@PAGEOFF
-Lreserved_next:
-    mov x10, x0
-Lreserved_cmp:
-    ldrb w11, [x9], #1
-    ldrb w12, [x10], #1
-    cmp w11, w12
-    b.ne Lreserved_skip
-    cbnz w11, Lreserved_cmp
-    b Lreject
-Lreserved_skip:
-    cbz w11, Lreserved_end
-    ldrb w11, [x9], #1
-    b Lreserved_skip
-Lreserved_end:
-    ldrb w11, [x9]
-    cbnz w11, Lreserved_next
-    mov x2, x1
-    mov x3, x30
+    mov x0, x19
+    mov w1, #EXT_RESERVED
+    bl _pm_cstr_table_match
+    tbz w0, #31, Lreject
+    mov x0, x19
     bl Llookup
-    mov x30, x3
     cbnz x0, Lreject
     cmp x5, #EXT_LIMIT
     b.hs Lreject
-    stp x4, x2, [x6]
+    stp x4, x20, [x6]
     add x5, x5, #1
     str x5, [x7]
     mov w0, #0
-    ret
+    b _pm_ep_20
 Lreject:
     mov w0, #-1
-    ret
+    b _pm_ep_20
 
 .globl _pm_extension_dispatch
 .p2align 2
@@ -168,10 +153,3 @@ Lfound:
 Lmiss:
     mov x0, #0
     ret
-
-.section __TEXT,__cstring,cstring_literals
-Lsuffix: .asciz ".dylib"
-Lentry: .asciz "pm_extension_init_v1"
-Lallowed: .asciz "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
-.section __TEXT,__const
-Lreserved: .asciz "quit\0exit\0clear\0help\0settings\0compact\0model\0provider\0subagents\0login\0logout\0trust-extension\0"

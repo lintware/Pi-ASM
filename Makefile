@@ -73,6 +73,12 @@ $(BUILD)/asm_pm_oauth.o: src/asm/pm_oauth.S $(BUILD)/pm_oauth_blob_z.inc include
 $(BUILD)/asm_pm_tools.o: src/asm/pm_tools.S $(BUILD)/pm_common_defs.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
+$(BUILD)/asm_pm_cli.o: src/asm/pm_cli.S $(BUILD)/pm_common_defs.inc include/pm_asm_abi.inc | $(BUILD)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+$(BUILD)/asm_pm_extension.o: src/asm/pm_extension.S $(BUILD)/pm_common_defs.inc include/pm_asm_abi.inc | $(BUILD)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
 $(BUILD)/asm_pm_google.o: src/asm/pm_google.S $(BUILD)/pm_clouds_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 

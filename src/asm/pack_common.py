@@ -674,6 +674,90 @@ add_bytes("TS_FUZZY_TBL", bytes([
 add_bytes("TS_BUILTIN_SPECS", b"read\x00path\x00\x00write\x00path\x00content\x00edit\x00path\x00edits\x00ls\x00\x00\x00find\x00pattern\x00\x00grep\x00pattern\x00\x00bash\x00command\x00\x00subagent\x00\x00\x00")
 add_bytes("TS_BUILTIN_MODES", bytes([2, 1, 1, 2, 2, 2, 1, 2]))
 
+add_cstr(
+    "CLI_HELP",
+    "Pi-ASM 1.4.0\n"
+    "pi-metal [-v|-h|-p|--mode text|json|rpc|--tui|--list-models|--subagents N|--session F|--no-session|--provider P|--model M|--base-url URL|--api-key-env VAR|--max-tokens N|--system PROMPT|--mock] [prompt]\n"
+    "TUI commands: /login [provider], /logout, /model, /provider, /help, /quit\n",
+)
+add_cstr("CLI_VER", "1.4.0\n")
+add_cstr_list(
+    "CLI_FLAGS",
+    [
+        "-v",
+        "-h",
+        "-p",
+        "--mode",
+        "--tui",
+        "--subagents",
+        "--session",
+        "--no-session",
+        "--provider",
+        "--model",
+        "--base-url",
+        "--api-key-env",
+        "--max-tokens",
+        "--system",
+        "--mock",
+        "--version",
+        "--help",
+        "--print",
+        "--list-models",
+    ],
+)
+add_cstr_list("CLI_MODE", ["text", "json", "rpc"])
+add_cstr_list("CLI_RPC", ["prompt", "get_state", "abort"])
+add_bytes(
+    "CLI_EVNAMES",
+    b"agent_start\0agent_end\0turn_start\0turn_end\0message_start\0message_update\0message_end\0tool_execution_start\0tool_execution_update\0tool_execution_end\0",
+)
+add_bytes("CLI_EVKEYS", b'{"type":\0,"toolCallId":\0,"toolName":\0,"text":\0}\n\0')
+add_cstr("CLI_RPCOK", '{"type":"response","command":"%s","success":true}\n')
+add_cstr("CLI_GSFULL", '{"type":"response","command":"get_state","success":true,"data":{"messageCount":%zu,"isStreaming":%s}}\n')
+add_cstr("CLI_ERRINV", '{"type":"response","success":false,"error":"invalid request"}\n')
+add_cstr("CLI_ERRUNK", '{"type":"response","success":false,"error":"unknown command"}\n')
+add_cstr("CLI_TYPE", "type")
+add_cstr("CLI_MESSAGE", "message")
+add_cstr("CLI_TRUE", "true")
+add_cstr("CLI_FALSE", "false")
+add_cstr("CLI_SUBFMT", "subagents=%d completed=%zu elapsed_ms=%.3f\n")
+add_cstr("CLI_TASK", "task")
+add_cstr("CLI_SNL", "%s\n")
+add_cstr_list(
+    "CLI_ENVS",
+    [
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENCODE_API_KEY",
+        "ANTHROPIC_BASE_URL",
+        "OPENAI_BASE_URL",
+    ],
+)
+add_bytes("CLI_FOPS", b"\x00\x01=\xb4<zV>NDBFjH?\x00\x01=\x02")
+add_cstr("CLI_SKILL_FLAG", "--skill")
+add_cstr("CLI_SKILL_ERR", "Expected --skill PATH with a readable skill and a one-shot prompt\n")
+add_cstr("CLI_MOCK_FMT", "ok: %.*s")
+
+add_cstr("EXT_SUFFIX", ".dylib")
+add_cstr("EXT_ENTRY", "pm_extension_init_v1")
+add_cstr_list(
+    "EXT_RESERVED",
+    [
+        "quit",
+        "exit",
+        "clear",
+        "help",
+        "settings",
+        "compact",
+        "model",
+        "provider",
+        "subagents",
+        "login",
+        "logout",
+        "trust-extension",
+    ],
+)
+
 z = compress_best(bytes(RAW))
 bss_len = ((len(RAW) + 8 + 7) & ~7)
 
