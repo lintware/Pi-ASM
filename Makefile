@@ -4,6 +4,7 @@ TARGET := $(BUILD)/pi-metal
 TEST_BIN := $(BUILD)/pi-metal-test
 RESP_TEST_BIN := $(BUILD)/test-responses
 CLOUDS_TEST_BIN := $(BUILD)/pi-metal-test-clouds
+TEST_OAUTH_BIN := $(BUILD)/pi-metal-test-oauth
 BENCH_BIN := $(BUILD)/pi-metal-bench
 
 COMMON_FLAGS := -std=c11 -mcpu=native -D_FORTIFY_SOURCE=0 -fomit-frame-pointer -fno-math-errno -fvisibility=hidden -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables -Wall -Wextra -Wpedantic -Werror -Iinclude -I$(BUILD)
@@ -20,9 +21,9 @@ ASM_LIB_OBJS := $(filter-out $(BUILD)/asm_pm_main.o,$(ASM_OBJS))
 TEST_OBJS := $(BUILD)/test_pi_ported.o $(BUILD)/test_main.o
 BENCH_OBJS := $(BUILD)/bench_pm_bench.o $(BUILD)/bench_main.o
 
-.PHONY: all clean test test-responses test-clouds bench check-pure-asm
+.PHONY: all clean test test-responses test-clouds test-oauth bench check-pure-asm
 
-all: $(TARGET) $(TEST_BIN) $(RESP_TEST_BIN) $(CLOUDS_TEST_BIN) $(BENCH_BIN)
+all: $(TARGET) $(TEST_BIN) $(RESP_TEST_BIN) $(CLOUDS_TEST_BIN) $(TEST_OAUTH_BIN) $(BENCH_BIN)
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -36,8 +37,8 @@ $(BUILD)/pm_prov_blob_z.inc: src/asm/pack_prov.py | $(BUILD)
 $(BUILD)/pm_auth_blob_z.inc: src/asm/pack_auth.py | $(BUILD)
 	python3 src/asm/pack_auth.py $@
 
-$(BUILD)/pm_proto_blob_z.inc: src/asm/pack_proto.py | $(BUILD)
-	python3 src/asm/pack_proto.py $@
+$(BUILD)/pm_oauth_blob_z.inc: src/asm/pack_oauth.py | $(BUILD)
+	python3 src/asm/pack_oauth.py $@
 
 $(BUILD)/pm_tools_blob_z.inc: src/asm/pack_tools.py | $(BUILD)
 	python3 src/asm/pack_tools.py $@
@@ -57,7 +58,7 @@ $(BUILD)/asm_pm_provider.o: src/asm/pm_provider.S $(BUILD)/pm_prov_blob_z.inc in
 $(BUILD)/asm_pm_auth.o: src/asm/pm_auth.S $(BUILD)/pm_auth_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-$(BUILD)/asm_pm_proto.o: src/asm/pm_proto.S $(BUILD)/pm_proto_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
+$(BUILD)/asm_pm_oauth.o: src/asm/pm_oauth.S $(BUILD)/pm_oauth_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
 $(BUILD)/asm_pm_tools.o: src/asm/pm_tools.S $(BUILD)/pm_tools_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
@@ -90,6 +91,9 @@ $(BUILD)/test_responses.o: tests/test_responses.c include/pi_metal.h | $(BUILD)
 $(BUILD)/test_clouds.o: tests/test_clouds.c include/pi_metal.h | $(BUILD)
 	$(CC) $(SIZE_FLAGS) -c $< -o $@
 
+$(BUILD)/test_oauth.o: tests/test_oauth.c include/pi_metal.h | $(BUILD)
+	$(CC) $(SIZE_FLAGS) -DPM_OAUTH_STANDALONE_MAIN -c $< -o $@
+
 $(BUILD)/bench_pm_bench.o: bench/pm_bench.c include/pi_metal.h | $(BUILD)
 	$(CC) $(FAST_FLAGS) -c $< -o $@
 
@@ -111,22 +115,29 @@ $(RESP_TEST_BIN): $(ASM_LIB_OBJS) $(BUILD)/test_responses.o
 $(CLOUDS_TEST_BIN): $(ASM_LIB_OBJS) $(BUILD)/test_clouds.o
 	$(CC) $^ $(LDFLAGS_DEV) -o $@
 
+$(TEST_OAUTH_BIN): $(ASM_LIB_OBJS) $(BUILD)/test_oauth.o
+	$(CC) $^ $(LDFLAGS_DEV) -o $@
+
 $(BENCH_BIN): $(ASM_LIB_OBJS) $(BENCH_OBJS)
 	$(CC) $^ $(LDFLAGS_DEV) -o $@
 
 check-pure-asm:
 	@test -z "$$(find src -name '*.c' -o -name '*.m')" && echo "pure-asm verified: 0 C/ObjC files in src/"
 
-test: $(TEST_BIN) $(RESP_TEST_BIN) $(CLOUDS_TEST_BIN)
+test: $(TEST_BIN) $(RESP_TEST_BIN) $(CLOUDS_TEST_BIN) $(TEST_OAUTH_BIN)
 	./$(TEST_BIN)
 	./$(RESP_TEST_BIN)
 	./$(CLOUDS_TEST_BIN)
+	./$(TEST_OAUTH_BIN)
 
 test-responses: $(RESP_TEST_BIN)
 	./$(RESP_TEST_BIN)
 
 test-clouds: $(CLOUDS_TEST_BIN)
 	./$(CLOUDS_TEST_BIN)
+
+test-oauth: $(TEST_OAUTH_BIN)
+	./$(TEST_OAUTH_BIN)
 
 bench: $(BENCH_BIN)
 	./$(BENCH_BIN) all

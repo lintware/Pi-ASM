@@ -846,13 +846,15 @@ typedef struct {
     uint32_t pad;
 } pm_provider_meta_t;
 
-typedef struct {
-    char name[48];
-    char value[208];
-} pm_auth_env_kv_t;
-
 #define PM_AUTH_KEY_MAX     8192
 #define PM_AUTH_REFRESH_MAX 4096
+#define PM_AUTH_SCOPE_MAX   1024
+#define PM_AUTH_ENV_VAL_MAX 2048
+
+typedef struct {
+    char name[48];
+    char value[PM_AUTH_ENV_VAL_MAX];
+} pm_auth_env_kv_t;
 
 typedef struct {
     uint32_t type;
@@ -861,7 +863,7 @@ typedef struct {
     char key[PM_AUTH_KEY_MAX];
     char refresh[PM_AUTH_REFRESH_MAX];
     char extra_id[128];
-    char extra_scope[128];
+    char extra_scope[PM_AUTH_SCOPE_MAX];
     pm_auth_env_kv_t env[PM_AUTH_MAX_ENV];
 } pm_auth_cred_t;
 
@@ -885,6 +887,7 @@ int pm_auth_lock(const char *auth_path, char *lock_path_out, size_t lock_cap, in
 void pm_auth_unlock(const char *lock_path);
 int pm_auth_read(const char *provider_id, pm_auth_cred_t *out);
 int pm_auth_write(const char *provider_id, const pm_auth_cred_t *cred);
+int pm_auth_write_unlocked(const char *provider_id, const pm_auth_cred_t *cred);
 int pm_auth_delete(const char *provider_id);
 size_t pm_auth_list(char (*out_ids)[48], uint8_t *out_types, size_t max_items);
 int pm_auth_resolve_value(const char *raw, const pm_auth_cred_t *cred_opt, char *out, size_t out_cap);
