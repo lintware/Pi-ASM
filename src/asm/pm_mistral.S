@@ -1,5 +1,5 @@
 .include "pm_asm_abi.inc"
-.include "pm_clouds_blob_z.inc"
+.include "pm_common_defs.inc"
 
 .equ M_KEY_CAP, 8192
 
@@ -48,7 +48,7 @@ Lmn_scan_done:
     b _pm_ep_24
 Lmn_hash_def:
     mov w0, #CS_ALNUM36
-    bl _pm_cl_str
+    bl _pm_sp
     mov x19, x0
     mov x21, #1
 Lmn_hash:
@@ -57,7 +57,7 @@ Lmn_hash:
     bl _pm_fnv1a64
     mov x22, x0
     mov w0, #CS_ALNUM36
-    bl _pm_cl_str
+    bl _pm_sp
     mov x23, x0
     mov x21, #0
     mov x10, #36
@@ -83,62 +83,20 @@ l_m_build_body:
     mov x0, x19
     mov w1, #CS_M_J_MOD
     mov x2, x23
-    bl _pm_cl_bkv
+    bl _pm_bkv
     mov x0, x19
     mov w1, #CS_M_J_MAXTOK
-    bl _pm_cl_bcs
+    bl _pm_bcs
     mov x0, x19
     mov w1, w24
     bl _pm_buf_append_u64
     mov x0, x19
     mov w1, #CS_M_J_STREAM
-    bl _pm_cl_bcs
-    cbz x20, Lmbb_msgs
-    ldr x25, [x20, #OFF_PCFG_TOOLS]
-    cbz x25, Lmbb_msgs
-    mov w9, #OFF_TREG_COUNT
-    ldr x26, [x25, x9]
-    cbz x26, Lmbb_msgs
+    bl _pm_bcs
     mov x0, x19
-    mov w1, #CS_M_J_TOOLS
-    bl _pm_cl_bcs
-    mov x27, #0
-Lmbb_tloop:
-    cmp x27, x26
-    b.hs Lmbb_tend
-    cbz x27, Lmbb_t0
-    mov x0, x19
-    mov w1, #0x2c
-    bl _pm_buf_append_char
-Lmbb_t0:
-    add x28, x25, #OFF_TREG_TOOLS
-    add x28, x28, x27, lsl #7
-    mov x0, x19
-    mov w1, #CS_M_J_T0
-    ldr x2, [x28, #OFF_TDEF_NAME]
-    bl _pm_cl_bkv
-    ldr x2, [x28, #OFF_TDEF_DESC]
-    ldr x3, [x28, #OFF_TDEF_NAME]
-    cmp x2, #0
-    csel x2, x2, x3, ne
-    mov x0, x19
-    mov w1, #CS_M_J_DESC
-    bl _pm_cl_bkv
-    mov x0, x19
-    mov w1, #CS_M_J_PARAMS
-    bl _pm_cl_bcs
-    mov x0, x19
-    mov x1, x28
-    bl _pm_cl_emit_schema
-    mov x0, x19
-    mov w1, #CS_M_J_STRICT
-    bl _pm_cl_bcs
-    add x27, x27, #1
-    b Lmbb_tloop
-Lmbb_tend:
-    mov x0, x19
-    mov w1, #0x5d
-    bl _pm_buf_append_char
+    mov x1, x20
+    mov w2, #TOOL_FMT_MISTRAL
+    bl _pm_emit_tools_json
 Lmbb_msgs:
     mov x0, x21
     mov x1, x22
@@ -147,7 +105,7 @@ Lmbb_msgs:
     str x0, [sp, #72]
     mov x0, x19
     mov w1, #CS_M_J_MSGS
-    bl _pm_cl_bcs
+    bl _pm_bcs
     str xzr, [sp, #32]
     mov x25, #0
     mov x26, #0
@@ -174,11 +132,11 @@ Lmbb_semit:
     cbz w9, Lmbb_ml0
     mov x0, x19
     add x1, sp, #32
-    bl _pm_cl_comma
+    bl _pm_comma
     mov x0, x19
     mov w1, #CS_M_J_RSYS
     mov x2, x27
-    bl _pm_cl_bkv
+    bl _pm_bkv
     mov x0, x19
     mov w1, #0x7d
     bl _pm_buf_append_char
@@ -203,11 +161,11 @@ Lmbb_sys:
     cbz x11, Lmbb_mnext
     mov x0, x19
     add x1, sp, #32
-    bl _pm_cl_comma
+    bl _pm_comma
     mov x0, x19
     mov w1, #CS_M_J_RSYS
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl _pm_cl_bkvn
+    bl _pm_bkvn
     mov x0, x19
     mov w1, #0x7d
     bl _pm_buf_append_char
@@ -215,14 +173,14 @@ Lmbb_sys:
 Lmbb_user:
     mov x0, x19
     add x1, sp, #32
-    bl _pm_cl_comma
+    bl _pm_comma
     ldr x9, [sp, #64]
     cmp x26, x9
     b.eq Lmbb_u_img
     mov x0, x19
     mov w1, #CS_M_J_RUSER
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl _pm_cl_bkvn
+    bl _pm_bkvn
     mov x0, x19
     mov w1, #0x7d
     bl _pm_buf_append_char
@@ -234,7 +192,7 @@ Lmbb_u_img:
     ldr x0, [sp, #72]
     mov x1, sp
     add x2, sp, #80
-    bl _pm_cl_load_image
+    bl _pm_load_image_b64
     cbz w0, Lmbb_u_imgok
     mov x0, sp
     bl _pm_buf_free
@@ -244,26 +202,26 @@ Lmbb_u_imgok:
     mov x0, x19
     mov w1, #CS_M_J_RUARR
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl _pm_cl_bkvn
+    bl _pm_bkvn
     mov x0, x19
     mov w1, #CS_M_J_UIMG0
-    bl _pm_cl_bcs
+    bl _pm_bcs
     ldr w9, [sp, #80]
     mov w1, #CS_PNG
     mov w2, #CS_JPEG
     cmp w9, #0
     csel w1, w1, w2, eq
     mov x0, x19
-    bl _pm_cl_bcs
+    bl _pm_bcs
     mov x0, x19
     mov w1, #CS_M_J_UIMG1
-    bl _pm_cl_bcs
+    bl _pm_bcs
     mov x0, x19
     ldp x1, x2, [sp]
     bl _pm_buf_append
     mov x0, x19
     mov w1, #CS_M_J_UIMG2
-    bl _pm_cl_bcs
+    bl _pm_bcs
     mov x0, sp
     bl _pm_buf_free
     b Lmbb_mnext
@@ -275,24 +233,24 @@ Lmbb_asst:
 Lmbb_a_go:
     mov x0, x19
     add x1, sp, #32
-    bl _pm_cl_comma
+    bl _pm_comma
     mov x0, x19
     mov w1, #CS_M_J_RASST
-    bl _pm_cl_bcs
+    bl _pm_bcs
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
     cbz x2, Lmbb_a_tcs
     cbz x3, Lmbb_a_tcs
     mov x0, x19
     mov w1, #CS_M_J_ACONT
-    bl _pm_cl_bkvn
+    bl _pm_bkvn
     mov x0, x19
     mov w1, #CS_M_J_ACEND
-    bl _pm_cl_bcs
+    bl _pm_bcs
 Lmbb_a_tcs:
     cbz x27, Lmbb_a_end
     mov x0, x19
     mov w1, #CS_M_J_ATCS
-    bl _pm_cl_bcs
+    bl _pm_bcs
     mov x28, #0
 Lmbb_a_tcl:
     cmp x28, x27
@@ -311,28 +269,28 @@ Lmbb_a_tc0:
     mov x0, x19
     mov w1, #CS_M_J_TC0
     add x2, sp, #88
-    bl _pm_cl_bkv
+    bl _pm_bkv
     ldr x10, [sp, #48]
     mov x0, x19
     mov w1, #CS_M_J_TCFN
     ldr x2, [x10, #OFF_TC_NAME]
-    bl _pm_cl_bkv
+    bl _pm_bkv
     mov x0, sp
     mov x1, #128
     bl _pm_buf_init
     ldr x10, [sp, #48]
     mov x0, sp
     ldp x1, x2, [x10, #OFF_TC_ARGS]
-    bl _pm_cl_raw_json
+    bl _pm_append_raw_json
     mov x0, x19
     mov w1, #CS_M_J_TCARG
     ldp x2, x3, [sp]
-    bl _pm_cl_bkvn
+    bl _pm_bkvn
     mov x0, sp
     bl _pm_buf_free
     mov x0, x19
     mov w1, #CS_M_J_TCEND
-    bl _pm_cl_bcs
+    bl _pm_bcs
     add x28, x28, #1
     b Lmbb_a_tcl
 Lmbb_a_tce:
@@ -347,21 +305,21 @@ Lmbb_a_end:
 Lmbb_tool:
     mov x0, x19
     add x1, sp, #32
-    bl _pm_cl_comma
+    bl _pm_comma
     ldr x0, [x26, #OFF_MSG_TCID]
     add x1, sp, #88
     bl l_m_norm_id
     mov x0, x19
     mov w1, #CS_M_J_RTOOL
     add x2, sp, #88
-    bl _pm_cl_bkv
+    bl _pm_bkv
     ldr x2, [x26, #OFF_MSG_TNAME]
     cbz x2, Lmbb_t_noname
     ldrb w9, [x2]
     cbz w9, Lmbb_t_noname
     mov x0, x19
     mov w1, #CS_M_J_TNAME
-    bl _pm_cl_bkv
+    bl _pm_bkv
 Lmbb_t_noname:
     mov x0, sp
     mov x1, #128
@@ -370,7 +328,7 @@ Lmbb_t_noname:
     cbz w9, Lmbb_t_noepfx
     mov x0, sp
     mov w1, #CS_M_ERR_PFX
-    bl _pm_cl_bcs
+    bl _pm_bcs
 Lmbb_t_noepfx:
     ldp x1, x2, [x26, #OFF_MSG_TEXT]
     cbz x1, Lmbb_t_empty
@@ -381,24 +339,24 @@ Lmbb_t_noepfx:
 Lmbb_t_empty:
     mov x0, sp
     mov w1, #CS_M_NO_OUT
-    bl _pm_cl_bcs
+    bl _pm_bcs
 Lmbb_t_emit:
     mov x0, x19
     mov w1, #CS_M_J_TCONT
     ldp x2, x3, [sp]
-    bl _pm_cl_bkvn
+    bl _pm_bkvn
     mov x0, sp
     bl _pm_buf_free
     mov x0, x19
     mov w1, #CS_M_J_TEND
-    bl _pm_cl_bcs
+    bl _pm_bcs
 Lmbb_mnext:
     add x25, x25, #1
     b Lmbb_mloop
 Lmbb_end:
     mov x0, x19
     mov w1, #CS_G_J_ARR_END
-    bl _pm_cl_bcs
+    bl _pm_bcs
     mov w0, #0
     b _pm_ep_28
 
@@ -413,21 +371,21 @@ l_m_parse_chunk:
     b.ne Lmpc_done
     mov x0, x20
     mov w1, #CS_K_ERROR
-    bl _pm_cl_jog
+    bl _pm_jog
     mov x1, x0
     mov x0, x19
     bl _pm_cl_set_err_obj
     cbnz w0, Lmpc_done
     mov x0, x20
     mov w1, #CS_K_DETAIL
-    bl _pm_cl_jog
+    bl _pm_jog
     mov x1, x0
     mov x0, x19
     bl _pm_cl_set_err_obj
     cbnz w0, Lmpc_done
     mov x0, x20
     mov w1, #CS_K_USAGE
-    bl _pm_cl_jog
+    bl _pm_jog
     cbz x0, Lmpc_choices
     mov x22, x0
     mov x23, #0
@@ -437,7 +395,7 @@ l_m_parse_chunk:
     mov x0, x22
     mov w1, #CS_K_PROMPT_T
     mov x2, sp
-    bl _pm_cl_jgn
+    bl _pm_jgn
     cbz w0, Lmpc_u1
     ldr d0, [sp]
     fcvtzu x23, d0
@@ -445,7 +403,7 @@ Lmpc_u1:
     mov x0, x22
     mov w1, #CS_K_COMP_T
     mov x2, sp
-    bl _pm_cl_jgn
+    bl _pm_jgn
     cbz w0, Lmpc_u2
     ldr d0, [sp]
     fcvtzu x24, d0
@@ -453,23 +411,23 @@ Lmpc_u2:
     mov x0, x22
     mov w1, #CS_K_TOTAL_T
     mov x2, sp
-    bl _pm_cl_jgn
+    bl _pm_jgn
     cbz w0, Lmpc_u3
     ldr d0, [sp]
     fcvtzu x25, d0
 Lmpc_u3:
     mov x0, x22
     mov w1, #CS_K_PTD1
-    bl _pm_cl_jog
+    bl _pm_jog
     cbnz x0, Lmpc_u_ptd
     mov x0, x22
     mov w1, #CS_K_PTD2
-    bl _pm_cl_jog
+    bl _pm_jog
     cbz x0, Lmpc_u_nc
 Lmpc_u_ptd:
     mov w1, #CS_K_CACHED_T
     mov x2, sp
-    bl _pm_cl_jgn
+    bl _pm_jgn
     cbz w0, Lmpc_u_nc
     ldr d0, [sp]
     fcvtzu x26, d0
@@ -478,7 +436,7 @@ Lmpc_u_nc:
     mov x0, x22
     mov w1, #CS_K_NCACHED_T
     mov x2, sp
-    bl _pm_cl_jgn
+    bl _pm_jgn
     cbz w0, Lmpc_u_store
     ldr d0, [sp]
     fcvtzu x26, d0
@@ -498,7 +456,7 @@ Lmpc_utot:
 Lmpc_choices:
     mov x0, x20
     mov w1, #CS_K_CHOICES
-    bl _pm_cl_jog
+    bl _pm_jog
     cbz x0, Lmpc_done
     ldr w9, [x0, #OFF_JVAL_TYPE]
     cmp w9, #4
@@ -510,7 +468,7 @@ Lmpc_choices:
     mov x0, x22
     mov w1, #CS_K_FIN_RSN
     add x2, sp, #16
-    bl _pm_cl_jgs
+    bl _pm_jgs
     cbz w0, Lmpc_delta
     mov w9, #1
     str w9, [x19, #OFF_CS_GOTFIN]
@@ -518,7 +476,7 @@ Lmpc_choices:
     mov x0, x23
     mov x1, x24
     mov w2, #CS_M_STOP_STOP
-    bl _pm_cl_streq
+    bl _pm_seq
     cbz w0, Lmpc_fin_tc
     str wzr, [x19, #OFF_CS_STOP]
     b Lmpc_delta
@@ -526,7 +484,7 @@ Lmpc_fin_tc:
     mov x0, x23
     mov x1, x24
     mov w2, #CS_M_STOP_TC
-    bl _pm_cl_streq
+    bl _pm_seq
     cbz w0, Lmpc_fin_len
     mov w9, #1
     str w9, [x19, #OFF_CS_STOP]
@@ -535,12 +493,12 @@ Lmpc_fin_len:
     mov x0, x23
     mov x1, x24
     mov w2, #CS_M_STOP_LEN
-    bl _pm_cl_streq
+    bl _pm_seq
     cbnz w0, Lmpc_fin_len_set
     mov x0, x23
     mov x1, x24
     mov w2, #CS_M_STOP_MLEN
-    bl _pm_cl_streq
+    bl _pm_seq
     cbz w0, Lmpc_fin_err
 Lmpc_fin_len_set:
     mov w9, #2
@@ -556,16 +514,16 @@ Lmpc_fin_err:
     mov x0, x23
     mov x1, x24
     mov w2, #CS_M_STOP_ERR
-    bl _pm_cl_streq
+    bl _pm_seq
     cbz w0, Lmpc_fin_oth
     add x0, x19, #OFF_CS_ERR
     mov w1, #CS_M_ERR_SRV
-    bl _pm_cl_bcs
+    bl _pm_bcs
     b Lmpc_delta
 Lmpc_fin_oth:
     add x0, x19, #OFF_CS_ERR
     mov w1, #CS_G_ERR_STOP
-    bl _pm_cl_bcs
+    bl _pm_bcs
     add x0, x19, #OFF_CS_ERR
     mov x1, x23
     mov x2, x24
@@ -576,12 +534,12 @@ Lmpc_delta:
     cmp w21, #0
     csel w1, w1, w2, ne
     mov x0, x22
-    bl _pm_cl_jog
+    bl _pm_jog
     mov x23, x0
     cbz x23, Lmpc_done
     mov x0, x23
     mov w1, #CS_K_CONTENT
-    bl _pm_cl_jog
+    bl _pm_jog
     cbz x0, Lmpc_tcs
     ldr w9, [x0, #OFF_JVAL_TYPE]
     cmp w9, #3
@@ -615,16 +573,16 @@ Lmpc_cobj:
     mov x0, x27
     mov w1, #CS_V_K_TYPE
     add x2, sp, #16
-    bl _pm_cl_jgs
+    bl _pm_jgs
     cbz w0, Lmpc_cnext
     ldp x0, x1, [sp, #16]
     mov w2, #CS_K_TEXT
-    bl _pm_cl_streq
+    bl _pm_seq
     cbz w0, Lmpc_cnext
     mov x0, x27
     mov w1, #CS_K_TEXT
     add x2, sp, #16
-    bl _pm_cl_jgs
+    bl _pm_jgs
     cbz w0, Lmpc_cnext
     mov x0, x19
     ldp x1, x2, [sp, #16]
@@ -635,7 +593,7 @@ Lmpc_cnext:
 Lmpc_tcs:
     mov x0, x23
     mov w1, #CS_K_TCALLS
-    bl _pm_cl_jog
+    bl _pm_jog
     cbz x0, Lmpc_done
     ldr w9, [x0, #OFF_JVAL_TYPE]
     cmp w9, #4
@@ -652,12 +610,12 @@ Lmpc_tcloop:
     mov x0, x27
     mov w1, #CS_K_ID
     add x2, sp, #16
-    bl _pm_cl_jgs
+    bl _pm_jgs
     cbz w0, Lmpc_tc_idx
     ldp x0, x1, [sp, #16]
     cbz x1, Lmpc_tc_idx
     mov w2, #CS_M_NULL
-    bl _pm_cl_streq
+    bl _pm_seq
     cbnz w0, Lmpc_tc_idx
     mov w9, #1
     str w9, [sp, #40]
@@ -666,7 +624,7 @@ Lmpc_tc_idx:
     mov x0, x27
     mov w1, #CS_K_INDEX
     mov x2, sp
-    bl _pm_cl_jgn
+    bl _pm_jgn
     cbz w0, Lmpc_tc_noidx
     ldr d0, [sp]
     fcvtzs x9, d0
@@ -715,7 +673,7 @@ Lmpc_tc_genid:
     sub sp, sp, #16
     str x9, [sp, #0]
     mov w0, #CS_M_TC_SEED
-    bl _pm_cl_str
+    bl _pm_sp
     mov x2, x0
     add x0, sp, #(16 + 48)
     mov x1, #32
@@ -731,13 +689,13 @@ Lmpc_tc_genid:
 Lmpc_tc_fn2:
     mov x0, x27
     mov w1, #CS_K_FUNC
-    bl _pm_cl_jog
+    bl _pm_jog
     mov x27, x0
     cbz x27, Lmpc_tcnext
     mov x0, x27
     mov w1, #CS_K_NAME
     add x2, sp, #16
-    bl _pm_cl_jgs
+    bl _pm_jgs
     cbz w0, Lmpc_tc_arg
     ldr x9, [x28, #(OFF_CTC_NAME + OFF_BUF_LEN)]
     cbnz x9, Lmpc_tc_arg
@@ -747,7 +705,7 @@ Lmpc_tc_fn2:
 Lmpc_tc_arg:
     mov x0, x27
     mov w1, #CS_K_ARGUMENTS
-    bl _pm_cl_jog
+    bl _pm_jog
     cbz x0, Lmpc_tcnext
     ldr w9, [x0, #OFF_JVAL_TYPE]
     cmp w9, #3
@@ -778,7 +736,7 @@ l_m_handle_sse:
     mov x0, x21
     mov x1, x22
     mov w2, #CS_DONE
-    bl _pm_cl_streq
+    bl _pm_seq
     cbnz w0, Lmhs_d
     mov x0, x19
     mov x1, x21
@@ -791,7 +749,7 @@ l_m_handle_sse:
     bl _pm_buf_clear
     add x0, x19, #OFF_CS_ERR
     mov w1, #CS_ERR_BADJSON
-    bl _pm_cl_bcs
+    bl _pm_bcs
     b Lmhs_d
 Lmhs_ok:
     mov x1, x0
@@ -871,13 +829,13 @@ _pm_mistral_stream:
     mov x22, x2
     mov x23, x5
     stp x3, x4, [sp, #0]
-    bl _pm_cl_ensure
+    bl _pm_str_ensure
     cbz x22, Lms_noab0
     ldarb w9, [x22]
     cbz w9, Lms_noab0
     mov x8, x19
     mov w0, #CS_EMPTY
-    bl _pm_cl_str
+    bl _pm_sp
     mov w1, #4
     bl _pm_msg_assistant
     b Lms_exit
@@ -890,7 +848,7 @@ Lms_noab0:
     cbnz w9, Lms_maxtok
 Lms_mod_env:
     mov w0, #CS_ENV_MOD
-    bl _pm_cl_str
+    bl _pm_sp
     bl _getenv
     mov x25, x0
     cbz x25, Lms_mod_def
@@ -898,7 +856,7 @@ Lms_mod_env:
     cbnz w9, Lms_maxtok
 Lms_mod_def:
     mov w0, #CS_M_DEF_MOD
-    bl _pm_cl_str
+    bl _pm_sp
     mov x25, x0
 Lms_maxtok:
     mov w26, #4096
@@ -927,7 +885,7 @@ Lms_keyalloc:
     mov w9, #CS_ERR_CRLF
     cmp w28, #-2
     csel w0, w9, w0, eq
-    bl _pm_cl_str
+    bl _pm_sp
     mov x1, x0
     mov x0, x19
     bl _pm_cl_make_err
@@ -941,23 +899,23 @@ Lms_key_ok:
     cbnz w10, Lms_url_set
 Lms_url_def:
     mov w0, #CS_M_DEF_URL
-    bl _pm_cl_str
+    bl _pm_sp
     mov x9, x0
 Lms_url_set:
     add x0, sp, #32
     mov x1, x9
     bl _pm_buf_append_cstr
     add x0, sp, #32
-    bl _pm_cl_strip_slash
+    bl _pm_buf_strip_slash
     mov w0, #CS_M_DEF_URL
-    bl _pm_cl_str
+    bl _pm_sp
     mov x1, x0
     ldr x0, [sp, #(32 + OFF_BUF_DATA)]
     bl _strcmp
     cbnz w0, Lms_url_path
     cbnz w28, Lms_url_path
     mov w0, #CS_M_ERR_KEY
-    bl _pm_cl_str
+    bl _pm_sp
     mov x1, x0
     mov x0, x19
     bl _pm_cl_make_err
@@ -965,17 +923,17 @@ Lms_url_set:
 Lms_url_path:
     ldp x0, x1, [sp, #32]
     mov w2, #CS_M_P_CHAT
-    bl _pm_cl_ends_with
+    bl _pm_sends
     cbnz w0, Lms_build
     ldp x0, x1, [sp, #32]
     mov w2, #CS_V_P_V1
-    bl _pm_cl_ends_with
+    bl _pm_sends
     mov w1, #CS_M_P_CHAT
     mov w2, #CS_M_P_V1CHAT
     cmp w0, #0
     csel w1, w1, w2, ne
     add x0, sp, #32
-    bl _pm_cl_bcs
+    bl _pm_bcs
 Lms_build:
     add x0, sp, #56
     mov x1, #1024
@@ -991,7 +949,7 @@ Lms_build:
     add x0, sp, #56
     bl _pm_buf_free
     mov w0, #CS_IMAGE_ERR
-    bl _pm_cl_str
+    bl _pm_sp
     mov x1, x0
     mov x0, x19
     bl _pm_cl_make_err
@@ -1007,12 +965,12 @@ Lms_do_http:
     bl _pm_buf_init
     mov w25, #0
     mov w0, #CS_HDR_CT
-    bl _pm_cl_str
+    bl _pm_sp
     add x9, sp, #128
     str x0, [x9, w25, uxtw #3]
     add w25, w25, #1
     mov w0, #CS_HDR_ACCEPT_SSE
-    bl _pm_cl_str
+    bl _pm_sp
     add x9, sp, #128
     str x0, [x9, w25, uxtw #3]
     add w25, w25, #1
@@ -1020,7 +978,7 @@ Lms_do_http:
     cbz w10, Lms_hdr_null
     add x0, sp, #80
     mov w1, #CS_HDR_AUTH
-    bl _pm_cl_bcs
+    bl _pm_bcs
     add x0, sp, #80
     mov x1, x27
     bl _pm_buf_append_cstr

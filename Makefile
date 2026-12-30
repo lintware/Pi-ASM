@@ -55,9 +55,6 @@ $(BUILD)/asm_pm_responses.o: src/asm/pm_responses.S $(BUILD)/pm_common_defs.inc 
 $(BUILD)/asm_pm_tui_app.o: src/asm/pm_tui_app.S $(BUILD)/pm_common_defs.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-$(BUILD)/pm_clouds_blob_z.inc: src/asm/pack_clouds.py | $(BUILD)
-	python3 src/asm/pack_clouds.py $@
-
 $(BUILD)/asm_pm_metal.o: src/asm/pm_metal.S $(BUILD)/pm_metal_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
@@ -88,13 +85,13 @@ $(BUILD)/asm_pm_subagent.o: src/asm/pm_subagent.S $(BUILD)/pm_common_defs.inc in
 $(BUILD)/asm_pm_session.o: src/asm/pm_session.S $(BUILD)/pm_common_defs.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-$(BUILD)/asm_pm_google.o: src/asm/pm_google.S $(BUILD)/pm_clouds_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
+$(BUILD)/asm_pm_google.o: src/asm/pm_google.S $(BUILD)/pm_common_defs.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-$(BUILD)/asm_pm_mistral.o: src/asm/pm_mistral.S $(BUILD)/pm_clouds_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
+$(BUILD)/asm_pm_mistral.o: src/asm/pm_mistral.S $(BUILD)/pm_common_defs.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-$(BUILD)/asm_pm_bedrock.o: src/asm/pm_bedrock.S $(BUILD)/pm_clouds_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
+$(BUILD)/asm_pm_bedrock.o: src/asm/pm_bedrock.S $(BUILD)/pm_common_defs.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
 $(BUILD)/asm_%.o: src/asm/%.S include/pm_asm_abi.inc | $(BUILD)

@@ -667,4 +667,431 @@ Lpje_c9:
 Lpje_d:
     b _pm_ep_22
 
+.globl _pm_buf_strip_slash
+.p2align 2
+_pm_buf_strip_slash:
+    mov w1, #0x2f
+    b _pm_buf_strip_char
+
+.globl _pm_buf_zero_free
+.p2align 2
+_pm_buf_zero_free:
+    mov x9, x30
+    bl _pm_pro_20m
+    ldp x0, x1, [x19]
+    cbz x0, Lpbzf_f
+    bl _pm_zero
+Lpbzf_f:
+    mov x0, x19
+    bl _pm_buf_free
+    b _pm_ep_20
+
+.globl _pm_load_image_b64
+.p2align 2
+_pm_load_image_b64:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #160
+    mov x24, #0
+    mov x0, x19
+    mov w1, #0x104
+    bl _open
+    tbnz w0, #31, Lplib_fail
+    mov w22, w0
+    mov x1, sp
+    bl _fstat
+    cbnz w0, Lplib_close
+    ldrh w9, [sp, #OFF_STAT_MODE]
+    and w9, w9, #0xf000
+    cmp w9, #8, lsl #12
+    b.ne Lplib_close
+    ldr x23, [sp, #OFF_STAT_SIZE]
+    cmp x23, #8
+    b.lo Lplib_close
+    mov x9, #0x300000
+    cmp x23, x9
+    b.hi Lplib_close
+    add x0, x23, x23, lsl #1
+    add x0, x0, #16
+    bl _malloc
+    mov x24, x0
+    cbz x24, Lplib_close
+    mov w0, w22
+    mov x1, x24
+    add x2, x23, #1
+    bl _read
+    cmp x0, x23
+    b.ne Lplib_close
+    mov w0, w22
+    bl _close
+    ldr x9, [x24]
+    mov x10, #0x5089
+    movk x10, #0x474e, lsl #16
+    movk x10, #0x0a0d, lsl #32
+    movk x10, #0x0a1a, lsl #48
+    mov w25, #0
+    cmp x9, x10
+    b.eq Lplib_valid
+    and w9, w9, #0xffffff
+    mov w10, #0xd8ff
+    movk w10, #0xff, lsl #16
+    cmp w9, w10
+    b.ne Lplib_free
+    mov w25, #1
+Lplib_valid:
+    str w25, [x21]
+    mov w0, #RS_BASE64
+    bl _pm_sp
+    mov x9, x24
+    add x10, x24, x23
+    str wzr, [x10]
+    add x1, x10, #4
+    mov x11, x1
+Lplib_enc:
+    ldr w12, [x9], #3
+    rev w12, w12
+    mov w14, #26
+Lplib_4c:
+    lsr w13, w12, w14
+    and w13, w13, #63
+    ldrb w13, [x0, x13]
+    strb w13, [x11], #1
+    subs w14, w14, #6
+    cmp w14, #8
+    b.ge Lplib_4c
+    cmp x9, x10
+    b.lo Lplib_enc
+    b.eq Lplib_app
+    mov w12, #61
+    strb w12, [x11, #-1]
+    sub x9, x9, #1
+    cmp x9, x10
+    b.eq Lplib_app
+    strb w12, [x11, #-2]
+Lplib_app:
+    sub x2, x11, x1
+    mov x0, x20
+    bl _pm_buf_append
+    mov x0, x24
+    bl _free
+    mov w0, #0
+    b _pm_ep_28
+Lplib_close:
+    mov w0, w22
+    bl _close
+Lplib_free:
+    mov x0, x24
+    bl _free
+Lplib_fail:
+    mov w0, #1
+    b _pm_ep_28
+
+.globl _pm_emit_tool_schema
+.p2align 2
+_pm_emit_tool_schema:
+    mov x9, x30
+    bl _pm_pro_26m
+    mov x0, x19
+    mov w1, #RS_SC_HEAD
+    bl _pm_bcs
+    cbz x20, Lpets_close
+    ldr x25, [x20, #OFF_TDEF_NAME]
+    cbz x25, Lpets_close
+    mov w0, #RS_SCHEMA_TBL
+    bl _pm_sp
+    mov x21, x0
+Lpets_find:
+    ldrb w9, [x21]
+    cbz w9, Lpets_custom
+    mov x0, x25
+    mov x1, x21
+    bl _strcmp
+    mov w22, w0
+    mov x0, x21
+    bl _pm_cstr_next
+    mov x21, x0
+    cbz w22, Lpets_props
+Lpets_skip:
+    ldrb w9, [x21]
+    cbz w9, Lpets_skip1
+    mov x0, x21
+    bl _pm_cstr_next
+    mov x21, x0
+    b Lpets_skip
+Lpets_skip1:
+    add x21, x21, #1
+    b Lpets_find
+Lpets_props:
+    mov x22, x21
+    mov w23, #0
+Lpets_ploop:
+    ldrb w24, [x21]
+    cbz w24, Lpets_pend
+    cbz w23, Lpets_p0
+    mov x0, x19
+    mov w1, #0x2c
+    bl _pm_buf_append_char
+Lpets_p0:
+    mov w23, #1
+    mov x25, x21
+    mov w26, #RS_TY_STR
+    mov w0, #RS_RTY_TBL
+    bl _pm_sp
+    mov x9, x0
+    mov x10, #0
+Lpets_tchk:
+    ldrb w11, [x9, x10]
+    cmp w24, w11
+    b.eq Lpets_thit
+    add x10, x10, #1
+    cmp x10, #4
+    b.lo Lpets_tchk
+    b Lpets_p_emit
+Lpets_thit:
+    add x25, x21, #1
+    add x9, x9, #4
+    ldrh w26, [x9, x10, lsl #1]
+Lpets_p_emit:
+    mov x0, x19
+    mov x1, x25
+    bl _pm_buf_jstr_cstr
+    mov x0, x19
+    mov w1, w26
+    bl _pm_bcs
+    mov x0, x21
+    bl _pm_cstr_next
+    mov x21, x0
+    b Lpets_ploop
+Lpets_pend:
+    mov x0, x19
+    mov w1, #0x7d
+    bl _pm_buf_append_char
+    mov x21, x22
+    mov w23, #0
+Lpets_rloop:
+    ldrb w24, [x21]
+    cbz w24, Lpets_rend
+    cmp w24, #0x2a
+    b.ne Lpets_rnext
+    mov w1, #RS_SC_REQ
+    mov w2, #RS_COMMA
+    cmp w23, #0
+    csel w1, w1, w2, eq
+    mov w23, #1
+    mov x0, x19
+    add x2, x21, #1
+    bl _pm_bkv
+Lpets_rnext:
+    mov x0, x21
+    bl _pm_cstr_next
+    mov x21, x0
+    b Lpets_rloop
+Lpets_rend:
+    cbz w23, Lpets_fin
+    mov x0, x19
+    mov w1, #0x5d
+    bl _pm_buf_append_char
+    b Lpets_fin
+Lpets_custom:
+    ldr x22, [x20, #OFF_TDEF_REQ_CNT]
+    cbz x22, Lpets_close
+    cmp x22, #8
+    mov x9, #8
+    csel x22, x22, x9, ls
+    mov w24, #0
+Lpets_cpass:
+    mov x23, #0
+Lpets_cloop:
+    cmp x23, x22
+    b.hs Lpets_cend
+    cbz x23, Lpets_c0
+    mov x0, x19
+    mov w1, #0x2c
+    bl _pm_buf_append_char
+Lpets_c0:
+    add x9, x20, #OFF_TDEF_REQ
+    ldr x1, [x9, x23, lsl #3]
+    mov x0, x19
+    bl _pm_buf_jstr_cstr
+    cbnz w24, Lpets_cnx
+    mov x0, x19
+    mov w1, #RS_TY_STR
+    bl _pm_bcs
+Lpets_cnx:
+    add x23, x23, #1
+    b Lpets_cloop
+Lpets_cend:
+    cbnz w24, Lpets_crend
+    mov x0, x19
+    mov w1, #0x7d
+    bl _pm_buf_append_char
+    mov x0, x19
+    mov w1, #RS_SC_REQ
+    bl _pm_bcs
+    mov w24, #1
+    b Lpets_cpass
+Lpets_crend:
+    mov x0, x19
+    mov w1, #0x5d
+    bl _pm_buf_append_char
+    b Lpets_fin
+Lpets_close:
+    mov x0, x19
+    mov w1, #0x7d
+    bl _pm_buf_append_char
+Lpets_fin:
+    mov x0, x19
+    mov w1, #0x7d
+    bl _pm_buf_append_char
+    b _pm_ep_26
+
+.globl _pm_emit_tools_json
+.p2align 2
+_pm_emit_tools_json:
+    cbz x1, Lpetj_ret
+    ldr x1, [x1, #OFF_PCFG_TOOLS]
+    cbz x1, Lpetj_ret
+    mov w9, #OFF_TREG_COUNT
+    ldr x9, [x1, x9]
+    cbz x9, Lpetj_ret
+    mov x9, x30
+    bl _pm_pro_26m
+    mov w0, w21
+    bl _pm_sp
+    mov x21, x0
+    mov w9, #OFF_TREG_COUNT
+    ldr x22, [x20, x9]
+    mov x0, x19
+    ldrh w1, [x21, #0]
+    bl _pm_bcs
+    mov x23, #0
+Lpetj_l:
+    cmp x23, x22
+    b.hs Lpetj_end
+    cbz x23, Lpetj_nc
+    mov x0, x19
+    mov w1, #0x2c
+    bl _pm_buf_append_char
+Lpetj_nc:
+    add x24, x20, #OFF_TREG_TOOLS
+    add x24, x24, x23, lsl #7
+    mov x0, x19
+    ldrh w1, [x21, #2]
+    ldr x2, [x24, #OFF_TDEF_NAME]
+    bl _pm_bkv
+    ldr x2, [x24, #OFF_TDEF_DESC]
+    ldr x3, [x24, #OFF_TDEF_NAME]
+    cmp x2, #0
+    csel x2, x2, x3, ne
+    mov x0, x19
+    ldrh w1, [x21, #4]
+    bl _pm_bkv
+    mov x0, x19
+    ldrh w1, [x21, #6]
+    bl _pm_bcs
+    mov x0, x19
+    mov x1, x24
+    bl _pm_emit_tool_schema
+    mov x0, x19
+    ldrh w1, [x21, #8]
+    bl _pm_bcs
+    add x23, x23, #1
+    b Lpetj_l
+Lpetj_end:
+    mov x0, x19
+    ldrh w1, [x21, #10]
+    bl _pm_bcs
+    b _pm_ep_26
+Lpetj_ret:
+    ret
+
+.globl _pm_collect_sys
+.p2align 2
+_pm_collect_sys:
+    mov x9, x30
+    bl _pm_pro_28m
+    cbz x20, Lpcs_msgs
+    ldr x24, [x20, #OFF_PCFG_SYS]
+    cbz x24, Lpcs_msgs
+    ldrb w9, [x24]
+    cbz w9, Lpcs_msgs
+    mov x0, x19
+    mov x1, x24
+    bl _pm_buf_append_cstr
+Lpcs_msgs:
+    mov x24, #0
+Lpcs_loop:
+    cmp x24, x22
+    b.hs Lpcs_done
+    mov x9, #SZ_PM_MSG
+    madd x25, x24, x9, x21
+    ldr w10, [x25, #OFF_MSG_ROLE]
+    cbnz w10, Lpcs_nx
+    ldp x26, x27, [x25, #OFF_MSG_TEXT]
+    cbz x26, Lpcs_nx
+    cbz x27, Lpcs_nx
+    ldr x12, [x19, #OFF_BUF_LEN]
+    cbz x12, Lpcs_app
+    cmp x12, x27
+    b.ne Lpcs_nl
+    ldr x0, [x19, #OFF_BUF_DATA]
+    mov x1, x26
+    mov x2, x27
+    bl _memcmp
+    cbz w0, Lpcs_nx
+Lpcs_nl:
+    mov x0, x19
+    mov w1, #RS_NL2
+    bl _pm_bcs
+Lpcs_app:
+    mov x0, x19
+    mov x1, x26
+    mov x2, x27
+    bl _pm_buf_append
+Lpcs_nx:
+    add x24, x24, #1
+    b Lpcs_loop
+Lpcs_done:
+    b _pm_ep_28
+
+.globl _pm_append_raw_json
+.p2align 2
+_pm_append_raw_json:
+    mov x9, x30
+    bl _pm_pro_24m
+    sub sp, sp, #48
+    cbz x20, Lparj_empty
+    cbz x21, Lparj_empty
+    lsl x22, x21, #3
+    add x22, x22, #4096
+    movz x9, #0x100, lsl #16
+    cmp x22, x9
+    csel x22, x9, x22, hi
+    mov x0, sp
+    mov x1, x22
+    bl _pm_arena_init
+    cbnz w0, Lparj_empty
+    mov x0, sp
+    mov x1, x20
+    mov x2, x21
+    mov x3, #0
+    bl _pm_json_parse
+    cbz x0, Lparj_dest_empty
+    ldr w9, [x0, #OFF_JVAL_TYPE]
+    cmp w9, #5
+    b.ne Lparj_dest_empty
+    mov x1, x19
+    bl _pm_json_stringify
+    mov x0, sp
+    bl _pm_arena_destroy
+    b _pm_ep_24
+Lparj_dest_empty:
+    mov x0, sp
+    bl _pm_arena_destroy
+Lparj_empty:
+    mov x0, x19
+    mov w1, #RS_EOBJ
+    bl _pm_bcs
+    b _pm_ep_24
+
 .zerofill __DATA,__bss,Lpm_common_bss,PM_COMMON_BSS_LEN,3

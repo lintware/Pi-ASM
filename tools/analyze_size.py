@@ -9,10 +9,6 @@ import sys
 LOCKED = {
     "pm_oauth.S",
     "pm_auth.S",
-    "pm_google.S",
-    "pm_mistral.S",
-    "pm_bedrock.S",
-    "pm_json.S",
     "pm_provider.S",
     "pm_catalog.S",
     "pm_stream.S",
