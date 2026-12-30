@@ -6,13 +6,7 @@ import re
 import subprocess
 import sys
 
-LOCKED = {
-    "pm_oauth.S",
-    "pm_auth.S",
-    "pm_provider.S",
-    "pm_catalog.S",
-    "pm_stream.S",
-}
+LOCKED = set()
 
 BRANCH_RE = re.compile(r"^(b(\.\w+)?|cbz|cbnz|tbz|tbnz|bl|blr|br|ret)\b")
 LABEL_RE = re.compile(r"^([A-Za-z0-9_.$]+):")

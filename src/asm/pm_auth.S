@@ -1,5 +1,5 @@
 .include "pm_asm_abi.inc"
-.include "pm_auth_blob_z.inc"
+.include "pm_common_defs.inc"
 
 .equ CMD_CACHE_MAX, 4
 .equ OFF_CC_USED, 0
@@ -37,28 +37,6 @@ Lcs_chatgpt_id:
 
 .section __TEXT,__text,regular,pure_instructions
 .subsections_via_symbols
-
-.p2align 2
-l_astr_ensure:
-    adrp x17, Lauth_bss@PAGE
-    add x17, x17, Lauth_bss@PAGEOFF
-    ldar x16, [x17]
-    cmp x16, #2
-    b.eq Lae_done
-    mov x16, #PM_AUTH_BLOB_RAW_LEN
-    adrp x15, Lpm_auth_blob_z@PAGE
-    add x15, x15, Lpm_auth_blob_z@PAGEOFF
-    mov x14, #PM_AUTH_BLOB_Z_LEN
-    b _pm_zlib_unpack_once
-Lae_done:
-    ret
-
-.p2align 2
-l_as:
-    adrp x9, Lauth_bss@PAGE
-    add x9, x9, Lauth_bss@PAGEOFF
-    add x0, x9, w0, uxtw
-    ret
 
 .p2align 2
 l_acpy:
@@ -241,9 +219,9 @@ _pm_auth_provider_get:
     cbz x20, Lapg_no
     cmp x19, #PM_AUTH_PROV_COUNT
     b.hs Lapg_no
-    bl l_astr_ensure
+    bl _pm_str_ensure
     mov w0, #AS_PROV_TBL
-    bl l_as
+    bl _pm_sp
     mov x21, x0
     mov x22, #0
 Lapg_sk:
@@ -339,9 +317,9 @@ _pm_auth_agent_dir:
     cmp x20, #4
     b.lo Laad_0
     strb wzr, [x19]
-    bl l_astr_ensure
+    bl _pm_str_ensure
     mov w0, #AS_AGENT_DIR_ENV
-    bl l_as
+    bl _pm_sp
     bl _getenv
     mov x21, x0
     cbz x21, Laad_home
@@ -355,7 +333,7 @@ _pm_auth_agent_dir:
     b.ne Laad_cp_env
 Laad_tilde:
     mov w0, #AS_HOME
-    bl l_as
+    bl _pm_sp
     bl _getenv
     cbz x0, Laad_0
     ldrb w9, [x0]
@@ -392,7 +370,7 @@ Laad_cp_env:
     b Laad_trim
 Laad_home:
     mov w0, #AS_HOME
-    bl l_as
+    bl _pm_sp
     bl _getenv
     cbz x0, Laad_0
     ldrb w9, [x0]
@@ -401,7 +379,7 @@ Laad_home:
     bl _strlen
     mov x22, x0
     mov w0, #AS_PI_AGENT_REL
-    bl l_as
+    bl _pm_sp
     mov x23, x0
     bl _strlen
     mov x24, x0
@@ -455,7 +433,7 @@ _pm_auth_path:
     cbz w0, Lap_0
     mov x21, x0
     mov w0, #AS_AUTH_FILE
-    bl l_as
+    bl _pm_sp
     mov x22, x0
     bl _strlen
     mov x23, x0
@@ -526,7 +504,7 @@ _pm_auth_lock:
     cbz x20, Lalk_fail
     cmp x21, #16
     b.lo Lalk_fail
-    bl l_astr_ensure
+    bl _pm_str_ensure
     mov x0, x19
     bl _strlen
     mov x23, x0
@@ -552,7 +530,7 @@ Lalk_mkname:
     mov x2, x23
     bl _memcpy
     mov w0, #AS_LOCK_SFX
-    bl l_as
+    bl _pm_sp
     mov x1, x0
     add x0, x20, x23
     mov x2, #6
@@ -851,14 +829,14 @@ l_parse_cred_obj:
     mov w1, #SZ_PM_AUTH_CRED
     bl _pm_zero
     mov w0, #AS_K_TYPE
-    bl l_as
+    bl _pm_sp
     mov x1, x0
     mov x0, x19
     add x2, sp, #0
     bl _pm_json_get_str
     cbz w0, Lpco_0
     mov w0, #AS_V_API_KEY
-    bl l_as
+    bl _pm_sp
     mov x2, x0
     ldp x0, x1, [sp, #0]
     cmp x1, #7
@@ -870,7 +848,7 @@ l_parse_cred_obj:
     mov w9, #1
     str w9, [x20, #OFF_AC_TYPE]
     mov w0, #AS_K_KEY
-    bl l_as
+    bl _pm_sp
     mov x1, x0
     mov x0, x19
     add x2, sp, #0
@@ -884,7 +862,7 @@ l_parse_cred_obj:
     bl l_acpy_n
 Lpco_ak_env:
     mov w0, #AS_K_ENV
-    bl l_as
+    bl _pm_sp
     mov x1, x0
     mov x0, x19
     bl _pm_json_obj_get
@@ -938,7 +916,7 @@ Lpco_edone:
     b Lpco_ok
 Lpco_chk_oa:
     mov w0, #AS_V_OAUTH
-    bl l_as
+    bl _pm_sp
     mov x2, x0
     ldp x0, x1, [sp, #0]
     cmp x1, #5
@@ -950,7 +928,7 @@ Lpco_chk_oa:
     mov w9, #2
     str w9, [x20, #OFF_AC_TYPE]
     mov w0, #AS_K_ACCESS
-    bl l_as
+    bl _pm_sp
     mov x1, x0
     mov x0, x19
     add x2, sp, #0
@@ -964,7 +942,7 @@ Lpco_chk_oa:
     bl l_acpy_n
 Lpco_oa_ref:
     mov w0, #AS_K_REFRESH
-    bl l_as
+    bl _pm_sp
     mov x1, x0
     mov x0, x19
     add x2, sp, #0
@@ -979,7 +957,7 @@ Lpco_oa_ref:
     bl l_acpy_n
 Lpco_oa_exp:
     mov w0, #AS_K_EXPIRES
-    bl l_as
+    bl _pm_sp
     mov x1, x0
     mov x0, x19
     add x2, sp, #0
@@ -990,14 +968,14 @@ Lpco_oa_exp:
     str x9, [x20, #OFF_AC_EXPIRES]
 Lpco_oa_cid:
     mov w0, #AS_K_CLIENT_ID
-    bl l_as
+    bl _pm_sp
     mov x1, x0
     mov x0, x19
     add x2, sp, #0
     bl _pm_json_get_str
     cbnz w0, Lpco_oa_cid_cp
     mov w0, #AS_K_ACCT_ID
-    bl l_as
+    bl _pm_sp
     mov x1, x0
     mov x0, x19
     add x2, sp, #0
@@ -1013,7 +991,7 @@ Lpco_oa_cid_cp:
     bl l_acpy_n
 Lpco_oa_sc:
     mov w0, #AS_K_SCOPE
-    bl l_as
+    bl _pm_sp
     mov x1, x0
     mov x0, x19
     add x2, sp, #0
@@ -1109,7 +1087,7 @@ _pm_auth_read:
     cbz x19, Lar_0
     ldrb w9, [x19]
     cbz w9, Lar_0
-    bl l_astr_ensure
+    bl _pm_str_ensure
     add x0, sp, #48
     mov w1, #1024
     bl _pm_auth_path
@@ -1190,7 +1168,7 @@ l_emit_as:
     mov x9, x30
     bl _pm_pro_20m
     mov w0, w20
-    bl l_as
+    bl _pm_sp
     mov x1, x0
     mov x0, x19
     bl _pm_buf_append_cstr
@@ -1340,7 +1318,7 @@ Lecj_oa:
     mov w22, #AS_J_FCID
     cbz x24, Lecj_oa_cidk
     mov w0, #AS_CODEX_ID
-    bl l_as
+    bl _pm_sp
     mov x1, x0
     mov x0, x24
     bl _strcmp
@@ -1483,7 +1461,7 @@ l_auth_modify:
     cbz x19, Lam_m1
     ldrb w9, [x19]
     cbz w9, Lam_m1
-    bl l_astr_ensure
+    bl _pm_str_ensure
     add x0, sp, #128
     mov w1, #1024
     bl _pm_auth_path
@@ -1655,7 +1633,7 @@ Lam_write:
     stp x9, x26, [sp, #96]
     str x27, [sp, #112]
     mov w0, #AS_TMP_FMT
-    bl l_as
+    bl _pm_sp
     mov x2, x0
     add x0, sp, #3232
     mov w1, #1088
@@ -1782,7 +1760,7 @@ _pm_auth_list:
     bl _pm_pro_28m
     sub sp, sp, #1104
     cbz x21, Lal_0
-    bl l_astr_ensure
+    bl _pm_str_ensure
     add x0, sp, #64
     mov w1, #1024
     bl _pm_auth_path
@@ -1835,7 +1813,7 @@ Lal_ty:
     cmp w9, #5
     b.ne Lal_inc
     mov w0, #AS_K_TYPE
-    bl l_as
+    bl _pm_sp
     mov x1, x0
     ldr x0, [x28, #OFF_JKV_VAL]
     add x2, sp, #48
@@ -1895,7 +1873,7 @@ l_run_bang_cmd:
     mov x9, x30
     bl _pm_pro_28m
     sub sp, sp, #144
-    bl l_astr_ensure
+    bl _pm_str_ensure
     adrp x22, Lcmd_cache@PAGE
     add x22, x22, Lcmd_cache@PAGEOFF
     mov w23, #0
@@ -1945,7 +1923,7 @@ Lrbc_exec:
     add x0, sp, #16
     bl _posix_spawn_file_actions_init
     mov w0, #AS_DEVNULL
-    bl l_as
+    bl _pm_sp
     mov x2, x0
     add x0, sp, #16
     mov w1, #0
@@ -1953,7 +1931,7 @@ Lrbc_exec:
     mov w4, #0
     bl _posix_spawn_file_actions_addopen
     mov w0, #AS_DEVNULL
-    bl l_as
+    bl _pm_sp
     mov x2, x0
     add x0, sp, #16
     mov w1, #2
@@ -1971,10 +1949,10 @@ Lrbc_exec:
     ldr w1, [sp, #4]
     bl _posix_spawn_file_actions_addclose
     mov w0, #AS_SH_PATH
-    bl l_as
+    bl _pm_sp
     mov x23, x0
     mov w0, #AS_SH_C
-    bl l_as
+    bl _pm_sp
     stp x23, x0, [sp, #32]
     stp x19, xzr, [sp, #48]
     adrp x9, _environ@GOTPAGE
@@ -2465,7 +2443,6 @@ Lage_0:
     mov w0, #0
     b _pm_ep_26
 
-.zerofill __DATA,__bss,Lauth_bss,PM_AUTH_BLOB_BSS_LEN,3
 .zerofill __DATA,__bss,Lcmd_cache,(SZ_CC_SLOT * CMD_CACHE_MAX),3
 .zerofill __DATA,__bss,Llock_slots,(SZ_LOCK_SLOT * LOCK_SLOT_MAX),3
 .zerofill __DATA,__bss,Llock_tbl_spin,8,3
