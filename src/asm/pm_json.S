@@ -105,10 +105,24 @@ l_jp_parse_string_escaped:
     ldr x23, [x19, #OFF_JP_SRC]
     ldp x25, x24, [x19, #OFF_JP_LEN]
     ldrb w26, [x19, #OFF_JP_STRM]
-    sub x1, x25, x24
-    add x1, x1, #4
     add x24, x23, x24
     add x25, x23, x25
+    mov x9, x24
+Lse_len_scan:
+    cmp x9, x25
+    b.hs Lse_len_end
+    ldrb w10, [x9], #1
+    cmp w10, #0x22
+    b.eq Lse_len_end
+    cmp w10, #0x5c
+    b.ne Lse_len_scan
+    cmp x9, x25
+    b.hs Lse_len_end
+    add x9, x9, #1
+    b Lse_len_scan
+Lse_len_end:
+    sub x1, x9, x24
+    add x1, x1, #4
     ldr x0, [x19, #OFF_JP_ARENA]
     mov x2, #1
     bl _pm_arena_alloc
