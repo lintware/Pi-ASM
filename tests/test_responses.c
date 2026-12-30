@@ -599,11 +599,225 @@ static int test_azure_responses_and_config(void) {
     return 0;
 }
 
+static int test_radius_pi_messages_multiturn_image_errors(void) {
+    char dir[] = "/tmp/pm-test-rad-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp rad");
+    char fpath[256];
+    snprintf(fpath, sizeof(fpath), "%s/rad.txt", dir);
+    write_file_raw(fpath, "RADIUS_PI_MESSAGES_OK\n", 22);
+
+    char turn1[2048];
+    snprintf(turn1, sizeof(turn1),
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"start\"}\n\n"
+        "data: {\"type\":\"thinking_start\",\"contentIndex\":0}\n\n"
+        "data: {\"type\":\"thinking_delta\",\"contentIndex\":0,\"delta\":\"plan\"}\n\n"
+        "data: {\"type\":\"thinking_end\",\"contentIndex\":0,\"content\":\"plan\"}\n\n"
+        "data: {\"type\":\"toolcall_start\",\"contentIndex\":1,\"id\":\"tc_rad_1\",\"toolName\":\"read\"}\n\n"
+        "data: {\"type\":\"toolcall_delta\",\"contentIndex\":1,\"delta\":\"{\\\"path\\\":\\\"%s\\\"}\"}\n\n"
+        "data: {\"type\":\"toolcall_end\",\"contentIndex\":1,\"toolCall\":{\"id\":\"tc_rad_1\",\"name\":\"read\",\"arguments\":{\"path\":\"%s\"}}}\n\n"
+        "data: {\"type\":\"done\",\"reason\":\"toolUse\",\"usage\":{\"input\":70,\"output\":18,\"cacheRead\":10,\"cacheWrite\":5,\"totalTokens\":103}}\n\n",
+        fpath, fpath);
+    const char *turn2 =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"start\"}\n\n"
+        "data: {\"type\":\"text_start\",\"contentIndex\":0}\n\n"
+        "data: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\"Radius \"}\n\n"
+        "data: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\"ok!\"}\n\n"
+        "data: {\"type\":\"text_end\",\"contentIndex\":0,\"content\":\"Radius ok!\"}\n\n"
+        "data: {\"type\":\"done\",\"reason\":\"stop\",\"usage\":{\"input\":140,\"output\":22,\"cacheRead\":40,\"cacheWrite\":0,\"totalTokens\":202}}\n\n";
+    const char *err_ev =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"error\",\"reason\":\"error\",\"errorMessage\":\"Radius quota exceeded\",\"usage\":{\"input\":5,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":5}}\n\n";
+    const char *ab_ev =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\"half\"}\n\n";
+
+    mock_srv_t srv;
+    PM_ASSERT(mock_srv_start(&srv, 4) == 0, "start rad mock");
+    srv.responses[0] = turn1;
+    srv.responses[1] = turn2;
+    srv.responses[2] = err_ev;
+    srv.responses[3] = ab_ev;
+    srv.hold_idx = 3;
+    atomic_store(&srv.hold_abort, true);
+    pthread_t th;
+    pthread_create(&th, NULL, mock_srv_thread, &srv);
+
+    setenv("PM_TEST_RAD_KEY", "test_radius_token_99", 1);
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1", srv.port);
+
+    pm_agent_t ag;
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_PI_MESSAGES;
+    pcfg.provider_name = "radius";
+    pcfg.base_url = url;
+    pcfg.model = "balanced";
+    pcfg.api_key_env = "PM_TEST_RAD_KEY";
+    pcfg.system_prompt = "Radius sys";
+    pcfg.max_tokens = 1024;
+
+    pm_agent_config_t acfg;
+    memset(&acfg, 0, sizeof(acfg));
+    acfg.cwd = dir;
+    acfg.stream_fn = pm_pi_messages_stream;
+    acfg.stream_ctx = &pcfg;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+
+    char image[] = "/tmp/pi-rad-img-XXXXXX";
+    int fd = mkstemp(image);
+    PM_ASSERT(fd >= 0 && write(fd, "\211PNG\r\n\032\n\0ab", 11) == 11, "rad png fixture");
+    close(fd);
+    setenv("PI_IMAGE_PATH", image, 1);
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read rad.txt") == 0, "radius prompt ok");
+    unsetenv("PI_IMAGE_PATH");
+    unlink(image);
+
+    PM_ASSERT(ag.error_message == NULL, "no radius error");
+    const pm_message_t *fin = &ag.messages[ag.msg_count - 1];
+    PM_ASSERT(fin->text && strcmp(fin->text, "Radius ok!") == 0, "radius streamed text");
+    PM_ASSERT(fin->usage.input == 140 && fin->usage.output == 22 &&
+              fin->usage.cache_read == 40 && fin->usage.total_tokens == 202, "radius usage");
+    PM_ASSERT(strcmp(srv.req_paths[0], "/v1/messages") == 0, "radius path /v1/messages");
+    PM_ASSERT(strcasestr(srv.req_headers[0], "Authorization: Bearer test_radius_token_99") != NULL, "radius bearer");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"context\":{\"messages\":[") != NULL, "pi-messages context wrapper");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"toolsAdded\":[") != NULL, "pi-messages toolsAdded");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"type\":\"image\",\"data\":\"iVBORw0KGgoAYWI=\",\"mimeType\":\"image/png\"") != NULL, "pi-messages image block");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"options\":{\"maxTokens\":1024}") != NULL, "pi-messages options maxTokens");
+    PM_ASSERT(strstr(srv.req_bodies[1], "\"type\":\"toolCall\",\"id\":\"tc_rad_1\",\"name\":\"read\"") != NULL, "pi-messages toolCall replay");
+    PM_ASSERT(strstr(srv.req_bodies[1], "\"role\":\"toolResult\",\"toolCallId\":\"tc_rad_1\",\"toolName\":\"read\"") != NULL, "pi-messages toolResult replay");
+    PM_ASSERT(strstr(srv.req_bodies[1], "RADIUS_PI_MESSAGES_OK") != NULL, "pi-messages tool content");
+
+    pm_message_t u = pm_msg_user("err");
+    pm_message_t er = pm_pi_messages_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(er.stop_reason == PM_STOP_ERROR && er.error_message &&
+              strstr(er.error_message, "Radius quota exceeded") != NULL, "pi-messages error event");
+    pm_msg_free(&er);
+
+    pm_abort_signal_t sig;
+    pm_abort_init(&sig);
+    pm_message_t abr = pm_pi_messages_stream(&u, 1, &sig, on_abort_after_delta, &sig, &pcfg);
+    atomic_store(&srv.hold_abort, false);
+    PM_ASSERT(abr.stop_reason == PM_STOP_ABORTED, "pi-messages mid-stream abort");
+    pm_msg_free(&abr);
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+    pm_agent_destroy(&ag);
+    unsetenv("PM_TEST_RAD_KEY");
+    pm_msg_free(&u);
+    rm_rf_dir(dir);
+    return 0;
+}
+
+static int test_edge_cases_and_auth_json_env(void) {
+    char home[] = "/tmp/pm-test-home-XXXXXX";
+    PM_ASSERT(mkdtemp(home) != NULL, "mkdtemp home");
+    char agent_dir[512];
+    snprintf(agent_dir, sizeof(agent_dir), "%s/agent", home);
+    setenv("PI_CODING_AGENT_DIR", agent_dir, 1);
+
+    mock_srv_t srv;
+    PM_ASSERT(mock_srv_start(&srv, 5) == 0, "start edge mock");
+    srv.responses[0] =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"from auth env\"}\n\n"
+        "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":5,\"output_tokens\":3,\"total_tokens\":8}}}\n\n";
+    srv.responses[1] =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":{\"code\":\"server_error\",\"message\":\"Upstream exploded\"}}}\n\n";
+    srv.responses[2] =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_u\",\"call_id\":\"call_u\",\"name\":\"read\",\"arguments\":\"\"}}\n\n"
+        "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":5,\"output_tokens\":3,\"total_tokens\":8}}}\n\n";
+    srv.responses[3] =
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+        "{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"non-sse ok\"}]}],\"usage\":{\"input_tokens\":11,\"output_tokens\":7,\"total_tokens\":18}}";
+    srv.responses[4] =
+        "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+        "{\"error\":{\"message\":\"Radius forbidden\",\"code\":\"forbidden\"}}";
+    pthread_t th;
+    pthread_create(&th, NULL, mock_srv_thread, &srv);
+
+    pm_auth_cred_t cred;
+    memset(&cred, 0, sizeof(cred));
+    cred.type = PM_AUTH_CRED_API_KEY;
+    snprintf(cred.key, sizeof(cred.key), "az_stored_key_777");
+    cred.env_count = 2;
+    snprintf(cred.env[0].name, sizeof(cred.env[0].name), "AZURE_OPENAI_BASE_URL");
+    snprintf(cred.env[0].value, sizeof(cred.env[0].value), "http://127.0.0.1:%d/openai/v1?foo=1", srv.port);
+    snprintf(cred.env[1].name, sizeof(cred.env[1].name), "AZURE_OPENAI_DEPLOYMENT_NAME_MAP");
+    snprintf(cred.env[1].value, sizeof(cred.env[1].value), "gpt-5.4=stored-deploy");
+    PM_ASSERT(pm_auth_write("azure", &cred) == 0, "write azure auth.json");
+
+    unsetenv("AZURE_OPENAI_API_KEY");
+    unsetenv("AZURE_OPENAI_BASE_URL");
+    unsetenv("AZURE_OPENAI_RESOURCE_NAME");
+    unsetenv("AZURE_OPENAI_API_VERSION");
+    unsetenv("AZURE_OPENAI_DEPLOYMENT_NAME_MAP");
+    unsetenv("PM_ENV_ONLY");
+
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_AZURE_RESPONSES;
+    pcfg.provider_name = "azure";
+    pcfg.model = "gpt-5.4";
+    pm_message_t u = pm_msg_user("hello");
+    pm_message_t r0 = pm_responses_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r0.stop_reason == PM_STOP_STOP && r0.text && strcmp(r0.text, "from auth env") == 0, "azure auth.json env + key ok");
+    PM_ASSERT(strcmp(srv.req_paths[0], "/openai/v1/responses?foo=1&api-version=v1") == 0, "azure query merge + default api-version=v1");
+    PM_ASSERT(strcasestr(srv.req_headers[0], "api-key: az_stored_key_777") != NULL, "azure auth.json api-key");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"model\":\"stored-deploy\"") != NULL, "azure auth.json deploy map");
+    pm_msg_free(&r0);
+
+    pm_message_t r1 = pm_responses_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r1.stop_reason == PM_STOP_ERROR && r1.error_message &&
+              strstr(r1.error_message, "Upstream exploded") != NULL, "response.failed error");
+    pm_msg_free(&r1);
+
+    pm_message_t r2 = pm_responses_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r2.stop_reason == PM_STOP_ERROR && r2.error_message &&
+              strstr(r2.error_message, "unfinished tool call") != NULL, "unfinished tool call rejected");
+    pm_msg_free(&r2);
+
+    pm_message_t r3 = pm_responses_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r3.stop_reason == PM_STOP_STOP && r3.text && strcmp(r3.text, "non-sse ok") == 0 &&
+              r3.usage.input == 11 && r3.usage.output == 7, "non-sse json fallback");
+    pm_msg_free(&r3);
+
+    char rurl[128];
+    snprintf(rurl, sizeof(rurl), "http://127.0.0.1:%d/v1", srv.port);
+    pm_provider_config_t rad_cfg;
+    memset(&rad_cfg, 0, sizeof(rad_cfg));
+    rad_cfg.kind = PM_PROV_PI_MESSAGES;
+    rad_cfg.provider_name = "radius";
+    rad_cfg.base_url = rurl;
+    rad_cfg.model = "balanced";
+    pm_message_t r4 = pm_pi_messages_stream(&u, 1, NULL, NULL, NULL, &rad_cfg);
+    PM_ASSERT(r4.stop_reason == PM_STOP_ERROR && r4.error_message &&
+              strstr(r4.error_message, "403") != NULL && strstr(r4.error_message, "Radius forbidden") != NULL,
+              "pi-messages http 403 error");
+    pm_msg_free(&r4);
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+    unsetenv("PI_CODING_AGENT_DIR");
+    pm_msg_free(&u);
+    rm_rf_dir(home);
+    return 0;
+}
+
 int main(void) {
     RUN_TEST(test_codex_responses_multiturn_and_long_jwt);
     RUN_TEST(test_codex_bad_jwt_and_oversized_token);
     RUN_TEST(test_openai_responses_image_abort_and_errors);
     RUN_TEST(test_azure_responses_and_config);
+    RUN_TEST(test_radius_pi_messages_multiturn_image_errors);
+    RUN_TEST(test_edge_cases_and_auth_json_env);
     printf("responses tests: %d run, %d failed\n", g_tests_run, g_tests_failed);
     return g_tests_failed ? 1 : 0;
 }
