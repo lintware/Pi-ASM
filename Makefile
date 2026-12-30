@@ -55,6 +55,9 @@ $(BUILD)/asm_pm_common.o: src/asm/pm_common.S $(BUILD)/pm_common_defs.inc $(BUIL
 $(BUILD)/asm_pm_responses.o: src/asm/pm_responses.S $(BUILD)/pm_common_defs.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
+$(BUILD)/asm_pm_tui_app.o: src/asm/pm_tui_app.S $(BUILD)/pm_common_defs.inc include/pm_asm_abi.inc | $(BUILD)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
 $(BUILD)/pm_clouds_blob_z.inc: src/asm/pack_clouds.py | $(BUILD)
 	python3 src/asm/pack_clouds.py $@
 

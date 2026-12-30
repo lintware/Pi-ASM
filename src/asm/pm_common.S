@@ -296,6 +296,38 @@ _pm_cstr_table_match:
     mov x1, #-1
     b _pm_str_table_match
 
+.globl _pm_cstr_pfx_match
+.p2align 2
+_pm_cstr_pfx_match:
+    adrp x9, Lpm_common_bss@PAGE
+    add x9, x9, Lpm_common_bss@PAGEOFF
+    add x2, x9, w1, uxtw
+    mov w9, #0
+Lpcpm_next:
+    ldrb w10, [x2]
+    cbz w10, Lpcpm_no
+    mov x11, #0
+Lpcpm_cmp:
+    ldrb w12, [x2, x11]
+    cbz w12, Lpcpm_hit
+    ldrb w13, [x0, x11]
+    cmp w12, w13
+    b.ne Lpcpm_sk
+    add x11, x11, #1
+    b Lpcpm_cmp
+Lpcpm_sk:
+    ldrb w10, [x2], #1
+    cbnz w10, Lpcpm_sk
+    add w9, w9, #1
+    b Lpcpm_next
+Lpcpm_no:
+    mov w0, #-1
+    ret
+Lpcpm_hit:
+    add x1, x0, x11
+    mov w0, w9
+    ret
+
 .globl _pm_buf_jstr_cstr
 .p2align 2
 _pm_buf_jstr_cstr:
@@ -414,6 +446,23 @@ _pm_comma:
     mov w1, #0x2c
     b _pm_buf_append_char
 Lpcom_r:
+    ret
+
+.globl _pm_strcpy_n
+.p2align 2
+_pm_strcpy_n:
+    mov x9, #0
+Lpscn_l:
+    cmp x9, x2
+    b.hs Lpscn_z
+    ldrb w10, [x1, x9]
+    strb w10, [x0, x9]
+    cbz w10, Lpscn_r
+    add x9, x9, #1
+    b Lpscn_l
+Lpscn_z:
+    strb wzr, [x0, x9]
+Lpscn_r:
     ret
 
 .globl _pm_zero_free
