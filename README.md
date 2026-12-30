@@ -8,7 +8,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="bench/charts/hero-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="bench/charts/hero-light.svg">
-    <img alt="Pi-ASM disk footprint: Pi 1.4.0 npm install 156 MB vs Pi-ASM single binary 199.9 KB, about 780x smaller." src="bench/charts/hero-light.svg">
+    <img alt="Pi-ASM disk footprint: Pi 1.4.0 npm install 156 MB vs Pi-ASM single binary 151.5 KB, about 1,050x smaller." src="bench/charts/hero-light.svg">
   </picture>
 </p>
 
@@ -20,7 +20,7 @@
   <a href="BENCHMARKS.md">Full benchmarks</a>
 </p>
 
-Pi-ASM is a native macOS Apple Silicon port of the [Pi](https://github.com/earendil-works/pi) coding agent harness (v1.4.0). It streams across 9 chat protocols for Pi's providers, edits files, runs shell commands, runs parallel subagents, and includes an interactive terminal UI with `/login`, `/logout`, and `/model` pickers. The harness is written in 46,195 lines of ARM64 assembly plus Metal GPU kernels, with no C or Objective-C files in `src/`, compiling to a single 199.9 KB (204,664 bytes) binary, about 780x smaller than Pi 1.4.0's 156 MB npm install. The first public version without account sign-in was 101.9 KB.
+Pi-ASM is a native macOS Apple Silicon port of the [Pi](https://github.com/earendil-works/pi) coding agent harness (v1.4.0). It streams across 9 chat protocols for Pi's providers, edits files, runs shell commands, runs parallel subagents, and includes an interactive terminal UI with `/login`, `/logout`, and `/model` pickers. The harness is written in 37,237 lines of ARM64 assembly plus Metal GPU kernels, with no C or Objective-C files in `src/`, compiling to a single 151.5 KB (155,128 bytes) binary, about 1,050x smaller than Pi 1.4.0's 156 MB npm install. The first public version without account sign-in was 101.9 KB.
 
 ## Quickstart
 
@@ -35,7 +35,7 @@ make test
 
 ## Benchmarks
 
-Measured on Apple M3 Ultra against real Pi 1.4.0 on Node 25.7 ([method and hardware](BENCHMARKS.md#method-and-conditions)). All timing and memory numbers below come from the 101.9 KB (104,312 bytes) build before account sign-in and the extra protocols were added; the install size row reflects the current 199.9 KB (204,664 bytes) build. The Apple M5 was not measured again, so its figures still come from an older build.
+Measured on Apple M3 Ultra against real Pi 1.4.0 on Node 25.7 ([method and hardware](BENCHMARKS.md#method-and-conditions)). All timing and memory numbers below come from the 101.9 KB (104,312 bytes) baseline build before account sign-in and the extra protocols were added; the install size row reflects the current 151.5 KB (155,128 bytes) build. The Apple M5 was not measured again, so its figures still come from an older build.
 
 <p align="center">
   <picture>
@@ -73,7 +73,7 @@ Where the work is bound by the macOS kernel (`posix_spawn` for `bash`), APFS and
 
 | Workload | Pi 1.4.0 | Pi-ASM | Result |
 |---|---:|---:|---:|
-| Install size | 156 MB | 199.9 KB | about 780x smaller |
+| Install size | 156 MB | 151.5 KB | about 1,050x smaller |
 | Cold start (--help) | 189.48 ms | 4.51 ms | 42.0x faster |
 | Tool dispatch (100k ops) | 255.88 ms | 7.968 ms | 32.1x faster |
 | Local OpenAI SSE (20 turns) | 40.57 ms | 8.265 ms | 4.91x faster |
@@ -176,14 +176,14 @@ An extension exports `pm_extension_init_v1`, declared in `include/pi_metal.h`. D
 
 ## Architecture and Tests
 
-Twenty-eight `.S` modules (46,195 lines) using ARM64 assembly, NEON SIMD, and 5 Metal 3/4 compute kernels compile with zero `.c` or `.m` files in `src/` (enforced by `make check-pure-asm`). The `199.9 KB` (`204,664 B`) Mach-O production binary links only 4 system dylibs (`libSystem`, `libobjc`, `libz`, `Metal`), loads `/usr/lib/libcurl.4.dylib` lazily on network use, and persists transcripts in v3 JSONL sessions.
+Twenty-nine `.S` modules (37,237 lines) using ARM64 assembly, NEON SIMD, and 5 Metal 3/4 compute kernels compile with zero `.c` or `.m` files in `src/` (enforced by `make check-pure-asm`). The `151.5 KB` (`155,128 B`) Mach-O production binary links only 4 system dylibs (`libSystem`, `libobjc`, `libz`, `Metal`), loads `/usr/lib/libcurl.4.dylib` lazily on network use, and persists transcripts in v3 JSONL sessions.
 
 <details>
 <summary>Build outputs, module layout, and subagent tool architecture</summary>
 
 | Binary | Role |
 |---|---|
-| `build/pi-metal` | `199.9 KB` (`204,664 B`) 100% pure-ASM production CLI, interactive TUI, live HTTPS streaming client, OAuth/auth manager, and Metal 3/4 host (4 linked dylibs) |
+| `build/pi-metal` | `151.5 KB` (`155,128 B`) 100% pure-ASM production CLI, interactive TUI, live HTTPS streaming client, OAuth/auth manager, and Metal 3/4 host (4 linked dylibs) |
 | `build/pi-metal-test` | 33 ported Pi, auth/TUI, and pure-ASM test suites linking the exact same `build/asm_*.o` objects |
 | `build/test-responses` | 10 loopback test suites for OpenAI Responses, Codex Responses, Azure Responses, and Radius `pi-messages` |
 | `build/pi-metal-test-clouds` | 7 loopback test suites for Google Generative AI, Vertex AI (API key + ADC), Mistral Conversations, and Amazon Bedrock (SigV4 + EventStream) |
@@ -193,9 +193,10 @@ Twenty-eight `.S` modules (46,195 lines) using ARM64 assembly, NEON SIMD, and 5 
 | Layer | Modules (`src/asm/*.S`, `src/metal/*`) | Responsibility |
 |---|---|---|
 | Hot-Path Primitives | `pm_clock_arena.S`, `pm_hash_str.S`, `pm_ring.S`, `pm_json_sse.S`, `pm_dispatch.S`, `pm_tui_diff.S` | `cntvct_el0` timing, bump arena, LSE `casal` ABA slab, SPSC/MPMC/Chase-Lev queues, 64-byte NEON string/JSON/SSE scanners, minimal-hash tool lookup, 16-byte cell NEON TUI diff |
-| Auth, OAuth & Catalog | `pm_auth.S`, `pm_oauth.S`, `pm_catalog.S`, `pack_auth.py`, `pack_oauth.py` | Pi-compatible `~/.pi/agent/auth.json` (`0600`, atomic replace, lock, `$VAR` and `!command` resolution), PKCE + device-code OAuth sign-ins & refresh, 43-provider registry, Pi / Grok Build / OpenCode catalog discovery |
-| Providers & Protocols | `pm_provider.S`, `pm_responses.S`, `pm_google.S`, `pm_mistral.S`, `pm_bedrock.S`, `pack_prov.py`, `pack_responses.py`, `pack_clouds.py` | Lazy `libcurl` `pm_http_stream`, Anthropic Messages, OpenAI Chat Completions, OpenAI & Codex Responses, Azure OpenAI Responses, Google Generative AI & Vertex AI (ADC), Mistral Conversations, Amazon Bedrock Converse Stream (SigV4 + binary EventStream), Radius `pi-messages`, `PI_IMAGE_PATH` image attachment |
-| Agent, Tools & Extensions | `pm_agent.S`, `pm_tools.S`, `pm_subagent.S`, `pm_session.S`, `pm_skill.S`, `pm_extension.S`, `pm_json.S`, `pm_stream.S`, `pm_runtime.S`, `pack_tools.py` | Pi agent loop, parallel tool execution, hooks, steering/follow-up queues, 7 core tools + 8th `subagent` tool, v3 JSONL sessions + compaction, `--skill` loader, `/trust-extension` native command loader |
+| Shared Runtime & Packed Data | `pm_common.S`, `pm_runtime.S`, `pack_common.py` | Shared AAPCS64 prologues/epilogues, buffers, JSON/form bytecode emitter, JWT account extractor, image/tool-schema helpers, and one zlib-compressed string/table blob shared across all modules |
+| Auth, OAuth & Catalog | `pm_auth.S`, `pm_oauth.S`, `pm_catalog.S` | Pi-compatible `~/.pi/agent/auth.json` (`0600`, atomic replace, lock, `$VAR` and `!command` resolution), PKCE + device-code OAuth sign-ins & refresh, 43-provider registry, Pi / Grok Build / OpenCode catalog discovery |
+| Providers & Protocols | `pm_provider.S`, `pm_responses.S`, `pm_google.S`, `pm_mistral.S`, `pm_bedrock.S` | Lazy `libcurl` `pm_http_stream`, Anthropic Messages, OpenAI Chat Completions, OpenAI & Codex Responses, Azure OpenAI Responses, Google Generative AI & Vertex AI (ADC), Mistral Conversations, Amazon Bedrock Converse Stream (SigV4 + binary EventStream), Radius `pi-messages`, `PI_IMAGE_PATH` image attachment |
+| Agent, Tools & Extensions | `pm_agent.S`, `pm_tools.S`, `pm_subagent.S`, `pm_session.S`, `pm_skill.S`, `pm_extension.S`, `pm_json.S`, `pm_stream.S` | Pi agent loop, parallel tool execution, hooks, steering/follow-up queues, 7 core tools + 8th `subagent` tool, v3 JSONL sessions + compaction, `--skill` loader, `/trust-extension` native command loader |
 | Metal 3 & Metal 4 GPU | `pm_metal.S`, `pm_kernels.metal`, `pack_metal.py` | Direct `objc_msgSend` Metal host (zero ObjC metadata, zero CoreFoundation), 5 shared-UMA compute kernels across Metal 3 and native Metal 4 (`MTL4CommandQueue`, `MTLResidencySet`, `MTLSharedEvent`) |
 | Native TUI & CLI | `pm_tui.S`, `pm_tui_app.S`, `pm_cli.S`, `pm_main.S`, `include/pm_asm_abi.inc` | Double-buffered synchronized-output TUI (`Pi-ASM` emblem, borderless transcript, markdown/code bands, inline `/login`, `/logout`, and `/model` pickers, masked secret entry, worker-thread OAuth UI, rule editor, 2-line footer), CLI flags, LF-only JSONL RPC, 4-byte `_main` |
 

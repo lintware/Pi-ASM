@@ -19,7 +19,7 @@ Honest crossover exceptions are measured explicitly below: CPU ARM64 NEON beats 
 Every benchmark below ran **1 uncounted alternating warmup + 7 strictly interleaved alternating timed trials** (`A, B, A, B, ...`) on the same machine, comparing real `@earendil-works/pi-coding-agent` v1.4.0 on Node.js v25 against Pi-ASM (`build/pi-metal` and `build/pi-metal-bench`). Output checksums, streamed character counts, tool-call counts, match counts, branch projections, and XOR hashes were asserted for exact parity on every warmup and timed trial.
 
 **Important caveats:**
-- **Current binary size vs benchmarked build**: The current Apple M3 Ultra build with `/login`, OAuth account sign-in, and all 9 chat protocols is `204,664 B` (`199.9 KB`, about `780x` smaller than Pi 1.4.0's `156 MB` npm install). All Apple M3 Ultra timing and memory figures below come from the earlier `104,312 B` (`101.9 KB`) v3 build before account sign-in and the extra protocols were added (64 B more than the `104,248 B` build behind the `101.8 KB` headline). The Apple M5 was not measured again: its timings and memory figures come from an older `87,736 B` build, made before runtime catalog discovery (`pm_catalog.S`) and the interactive TUI (`pm_tui_app.S`) were added, while its v3 audit size (`104,200 B`) is from a later pre-login build.
+- **Current binary size vs benchmarked build**: The current Apple M3 Ultra build with `/login`, OAuth account sign-in, and all 9 chat protocols is `155,128 B` (`151.5 KB`, `87,119 B` gzip-9, 8 `__TEXT` pages, about `1,050x` smaller than Pi 1.4.0's `156 MB` npm install; reduced from `204,664 B` / `199.9 KB` while keeping all 63/63 tests and Guard Malloc passing). All Apple M3 Ultra timing and memory figures below come from the earlier `104,312 B` (`101.9 KB`) v3 baseline build before account sign-in and the extra protocols were added (64 B more than the `104,248 B` build behind the `101.8 KB` headline). The Apple M5 was not measured again: its timings and memory figures come from an older `87,736 B` build, made before runtime catalog discovery (`pm_catalog.S`) and the interactive TUI (`pm_tui_app.S`) were added, while its v3 audit size (`104,200 B`) is from a later pre-login build.
 - **Local test server streaming**: The OpenAI and Anthropic SSE streaming benchmarks run against a local Python loopback HTTP test server on the same machine, not a remote live model API.
 - **Scripted agent loop and subagents**: The agent loop and concurrent subagent tests run with scripted answers and no language model.
 - **GPU vs CPU comparison**: The Metal 3 and Metal 4 benchmarks compare GPU compute kernels against JavaScript running on the CPU (alongside Pi-ASM CPU NEON).
@@ -32,35 +32,35 @@ Every benchmark below ran **1 uncounted alternating warmup + 7 strictly interlea
 ```bash
 make -j8
 make check-pure-asm
-./build/pi-metal-test
+make test
 PM_WARMUP=1 PM_TRIALS=7 python3 bench/run_interleaved.py build/pi-metal build/pi-metal-bench /path/to/@earendil-works/pi-coding-agent bench/pi_real_workload.mjs
 ```
 
 <details>
-<summary>Binary size audit (v1 216,216 B -> v2 71,080 B -> v3 104,312 B) and per-object .o breakdown</summary>
+<summary>Binary size audit (v1 216,216 B -> v2 71,080 B -> v3 104,312 B -> current 9-protocol + OAuth 155,128 B) and per-object .o breakdown</summary>
 
 On Apple Silicon macOS, Mach-O segments are 16 KB (`16,384 B`) page-aligned, and macOS 26 `dyld` requires `LC_UUID`. An empty `puts("ok")` C program occupies `33,352 B` (2 pages + `__LINKEDIT`).
 
 Moving from v2 (`223000f`, C `-Oz -flto -moutline`, mock-only, 7 tools, no HTTP/TLS client) to v3 (100% pure ARM64 assembly, 0 `.c`/`.m` files in `src/`) added live HTTPS/TLS Anthropic + OpenAI streaming (`pm_provider.S`, `8,356 B`), pure ARM64 Grok Build / OpenCode / Pi model catalog + runtime auth discovery (`pm_catalog.S`, `10,242 B`), the 8th model-callable `subagent` tool (`~1.1 KB`), and the faithful Pi 1.4.0 borderless interactive TUI + `/model` picker (`pm_tui_app.S`, `12,015 B`). All of it fits inside 5 `__TEXT` pages (`81,920 B`, `73,928 B` live payload on M3 Ultra) with `0 B` on-disk `__DATA` and `10 B` of `__cstring`:
 
-| Segment / Metric | v1 C+ObjC+ASM (Mock, 7 tools) | v2 `223000f` C `-Oz`+ASM (Mock, 7 tools) | v3 Pure ASM M3 Ultra (Live HTTPS + Catalog + Pi TUI) | v3 Pure ASM M5 (Live HTTPS + Catalog + Pi TUI) |
+| Segment / Metric | v1 C+ObjC+ASM (Mock, 7 tools) | v2 `223000f` C `-Oz`+ASM (Mock, 7 tools) | v3 Pure ASM M3 Ultra (Live HTTPS + Catalog + Pi TUI) | Current Pure ASM M3 Ultra (9 Protocols + OAuth + `/login`) |
 |---|---:|---:|---:|---:|
 | C / ObjC files in `src/` | `12` | `11` | `0` | `0` |
-| Total Mach-O on disk | `216,216 B` (`211.1 KB`) | `71,080 B` (`69.4 KB`) | `104,312 B` (`101.9 KB`) | `104,200 B` (`101.8 KB`) |
-| gzip-9 compressed | n/a | `33,950 B` (`33.2 KB`) | `48,549 B` (`47.4 KB`) | `48,281 B` (`47.1 KB`) |
-| `__TEXT` segment (file) | `163,840 B` (10 pages) | `49,152 B` (3 pages) | `81,920 B` (5 pages) | `81,920 B` (5 pages) |
-| `  __TEXT.__text` | `104,148 B` | `40,788 B` | `65,832 B` | `65,448 B` |
-| `  __TEXT.__stubs` | `1,308 B` | `1,020 B` | `1,080 B` | `1,068 B` |
-| `  __TEXT.__const` | `12,188 B` | `3,088 B` | `7,006 B` | `6,918 B` |
+| Total Mach-O on disk | `216,216 B` (`211.1 KB`) | `71,080 B` (`69.4 KB`) | `104,312 B` (`101.9 KB`) | `155,128 B` (`151.5 KB`) |
+| gzip-9 compressed | n/a | `33,950 B` (`33.2 KB`) | `48,549 B` (`47.4 KB`) | `87,119 B` (`85.1 KB`) |
+| `__TEXT` segment (file) | `163,840 B` (10 pages) | `49,152 B` (3 pages) | `81,920 B` (5 pages) | `131,072 B` (8 pages) |
+| `  __TEXT.__text` | `104,148 B` | `40,788 B` | `65,832 B` | `117,112 B` |
+| `  __TEXT.__stubs` | `1,308 B` | `1,020 B` | `1,080 B` | `1,416 B` |
+| `  __TEXT.__const` | `12,188 B` | `3,088 B` | `7,006 B` | `10,902 B` |
 | `  __TEXT.__cstring` | `38,412 B` | `2,679 B` | `10 B` | `10 B` |
-| `  __TEXT` live payload total | `156,056 B` | `47,575 B` | `73,928 B` | `73,444 B` |
+| `  __TEXT` live payload total | `156,056 B` | `47,575 B` | `73,928 B` | `129,440 B` |
 | `__DATA_CONST` segment (file) | `16,384 B` (1 page) | `16,384 B` (1 page) | `16,384 B` (1 page) | `16,384 B` (1 page) |
-| `  __DATA_CONST.__got` | `824 B` | `696 B` | `728 B` | `720 B` |
+| `  __DATA_CONST.__got` | `824 B` | `696 B` | `728 B` | `952 B` |
 | `__DATA` segment (file) | `16,384 B` (1 page) | `0 B` (0 pages) | `0 B` (0 pages) | `0 B` (0 pages) |
-| `  __DATA.__bss` (zerofill) | `~800 B` | `800 B` | `7,132 B` | `7,060 B` |
-| `__LINKEDIT` segment (file) | `19,608 B` | `5,544 B` | `6,008 B` | `5,896 B` |
+| `  __DATA.__bss` (zerofill) | `~800 B` | `800 B` | `7,132 B` | `72,828 B` |
+| `__LINKEDIT` segment (file) | `19,608 B` | `5,544 B` | `6,008 B` | `7,672 B` |
 | Linked dylibs (`otool -L`) | `6` | `4` | `4` (lazy `dlopen` libcurl) | `4` (lazy `dlopen` libcurl) |
-| Reference: real Pi 1.4.0 npm | `156 MB` | `156 MB` | `156 MB` (about 1,500x larger) | `156 MB` (about 1,500x larger) |
+| Reference: real Pi 1.4.0 npm | `156 MB` | `156 MB` | `156 MB` (about 1,500x larger) | `156 MB` (about 1,050x larger) |
 
 Per-object pure ARM64 ASM breakdown (`size build/asm_*.o` on M3 Ultra, before `ld64 -dead_strip`):
 

@@ -4,11 +4,11 @@
     "machine_detail": "Apple M3 Ultra, median of 7 alternating runs, Pi 1.4.0 on Node 25.7",
     "measured_binary_bytes_m3u": 104312,
     "measured_binary_bytes_m5": 87736,
-    "current_binary_bytes_m3u": 204664,
+    "current_binary_bytes_m3u": 155128,
     "current_binary_bytes_m5": 104200,
-    "current_binary_kb": "199.9",
+    "current_binary_kb": "151.5",
     "pi_install_mb": "156",
-    "size_ratio_text": "about 780x smaller",
+    "size_ratio_text": "about 1,050x smaller",
     "node_m3u": "Node 25.7",
     "node_m5": "Node 25.8"
   },
@@ -16,10 +16,10 @@
     "pi_mb": 156,
     "pi_display": "156",
     "pi_unit": "MB",
-    "asm_kb": 199.9,
-    "asm_display": "199.9",
+    "asm_kb": 151.5,
+    "asm_display": "151.5",
     "asm_unit": "KB",
-    "headline": "about 780x smaller",
+    "headline": "about 1,050x smaller",
     "tagline": "A native macOS Apple Silicon port of Pi in pure ARM64 assembly and Metal."
   },
   "readme_startup": {
