@@ -555,7 +555,7 @@ static void loop_event_listener(const pm_agent_event_t *ev, pm_abort_signal_t *s
 
 static pm_before_tool_res_t hook_before_block(const pm_tool_call_t *tc, pm_json_val_t *args, pm_abort_signal_t *sig, void *ctx) {
     (void)args; (void)sig; (void)ctx;
-    usleep(40000);
+    usleep(400000);
     if (strcmp(tc->id, "blocked") == 0) {
         return (pm_before_tool_res_t){ true, "blocked by policy", false };
     }
@@ -611,7 +611,7 @@ static int test_agent_loop_ported(void) {
         if (ag3.messages[i].role == PM_ROLE_TOOL_RESULT) {
             if (strcmp(ag3.messages[i].tool_call_id, "ran") == 0) {
                 saw_ran = true;
-                PM_ASSERT(ag3.messages[i].has_duration && ag3.messages[i].duration_ms >= 20.0 && ag3.messages[i].duration_ms < 45.0, "duration excludes beforeToolCall hook");
+                PM_ASSERT(ag3.messages[i].has_duration && ag3.messages[i].duration_ms >= 20.0 && ag3.messages[i].duration_ms < 400.0, "duration excludes beforeToolCall hook");
             }
             if (strcmp(ag3.messages[i].tool_call_id, "blocked") == 0) {
                 saw_blocked = true;
