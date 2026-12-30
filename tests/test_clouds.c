@@ -2,6 +2,8 @@
 #include "pi_metal.h"
 
 #include <arpa/inet.h>
+#include <CommonCrypto/CommonDigest.h>
+#include <CommonCrypto/CommonHMAC.h>
 #include <dlfcn.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -11,6 +13,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <zlib.h>
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -547,7 +550,8 @@ static void mistral_respond(int idx, const char *path, const char *headers, cons
         snprintf(resp, sizeof(resp),
             "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
             "data: {\"id\":\"cmpl_1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":[{\"type\":\"thinking\",\"thinking\":[{\"type\":\"text\",\"text\":\"secret thought\"}]},{\"type\":\"text\",\"text\":\"Checking \"}]},\"finish_reason\":null}]}\n\n"
-            "data: {\"id\":\"cmpl_1\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_long_unnormalized_99\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"%s\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
+            "data: {\"id\":\"cmpl_1\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_long_unnormalized_99\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"\"}}]},\"finish_reason\":null}]}\n\n"
+            "data: {\"id\":\"cmpl_1\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"%s\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
             "data: [DONE]\n\n",
             m->file_path);
         pm_write_all(cfd, resp, strlen(resp));
@@ -676,10 +680,367 @@ static int test_mistral_loopback(void) {
     return 0;
 }
 
+static void put_be32(unsigned char *p, uint32_t v) {
+    p[0] = (unsigned char)((v >> 24) & 0xFF);
+    p[1] = (unsigned char)((v >> 16) & 0xFF);
+    p[2] = (unsigned char)((v >> 8) & 0xFF);
+    p[3] = (unsigned char)(v & 0xFF);
+}
+
+static size_t build_eventstream_frame(unsigned char *out, const char *msg_type,
+                                      const char *ev_hdr_name, const char *ev_hdr_val,
+                                      const char *payload_json) {
+    unsigned char hdrs[256];
+    size_t hlen = 0;
+    size_t n1 = strlen(":message-type");
+    size_t v1 = strlen(msg_type);
+    hdrs[hlen++] = (unsigned char)n1;
+    memcpy(hdrs + hlen, ":message-type", n1); hlen += n1;
+    hdrs[hlen++] = 7;
+    hdrs[hlen++] = (unsigned char)((v1 >> 8) & 0xFF);
+    hdrs[hlen++] = (unsigned char)(v1 & 0xFF);
+    memcpy(hdrs + hlen, msg_type, v1); hlen += v1;
+
+    size_t n2 = strlen(ev_hdr_name);
+    size_t v2 = strlen(ev_hdr_val);
+    hdrs[hlen++] = (unsigned char)n2;
+    memcpy(hdrs + hlen, ev_hdr_name, n2); hlen += n2;
+    hdrs[hlen++] = 7;
+    hdrs[hlen++] = (unsigned char)((v2 >> 8) & 0xFF);
+    hdrs[hlen++] = (unsigned char)(v2 & 0xFF);
+    memcpy(hdrs + hlen, ev_hdr_val, v2); hlen += v2;
+
+    size_t plen = strlen(payload_json);
+    uint32_t total = (uint32_t)(12 + hlen + plen + 4);
+    put_be32(out + 0, total);
+    put_be32(out + 4, (uint32_t)hlen);
+    uint32_t pcrc = (uint32_t)crc32(0L, out, 8);
+    put_be32(out + 8, pcrc);
+    memcpy(out + 12, hdrs, hlen);
+    memcpy(out + 12 + hlen, payload_json, plen);
+    uint32_t mcrc = (uint32_t)crc32(0L, out, total - 4);
+    put_be32(out + total - 4, mcrc);
+    return total;
+}
+
+static void sha256_hex_ref(const void *data, size_t len, char out[65]) {
+    unsigned char d[32];
+    CC_SHA256(data, (CC_LONG)len, d);
+    static const char hx[] = "0123456789abcdef";
+    for (int i = 0; i < 32; i++) {
+        out[i * 2] = hx[(d[i] >> 4) & 15];
+        out[i * 2 + 1] = hx[d[i] & 15];
+    }
+    out[64] = '\0';
+}
+
+static void hmac_sha256_ref(const void *k, size_t kl, const void *d, size_t dl, unsigned char out[32]) {
+    CCHmac(kCCHmacAlgSHA256, k, kl, d, dl, out);
+}
+
+static void compute_expected_sigv4(const char *host, const char *canon_uri, const char *body,
+                                   const char *amz_date, const char *region,
+                                   const char *secret_key, const char *session_tok,
+                                   char sig_hex[65]) {
+    char phex[65];
+    sha256_hex_ref(body, strlen(body), phex);
+    char creq[16384];
+    if (session_tok && session_tok[0]) {
+        snprintf(creq, sizeof(creq),
+            "POST\n%s\n\ncontent-type:application/json\nhost:%s\nx-amz-content-sha256:%s\nx-amz-date:%s\nx-amz-security-token:%s\n\ncontent-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token\n%s",
+            canon_uri, host, phex, amz_date, session_tok, phex);
+    } else {
+        snprintf(creq, sizeof(creq),
+            "POST\n%s\n\ncontent-type:application/json\nhost:%s\nx-amz-content-sha256:%s\nx-amz-date:%s\n\ncontent-type;host;x-amz-content-sha256;x-amz-date\n%s",
+            canon_uri, host, phex, amz_date, phex);
+    }
+    char creq_hex[65];
+    sha256_hex_ref(creq, strlen(creq), creq_hex);
+    char d8[9];
+    memcpy(d8, amz_date, 8);
+    d8[8] = '\0';
+    char sts[512];
+    snprintf(sts, sizeof(sts), "AWS4-HMAC-SHA256\n%s\n%s/%s/bedrock/aws4_request\n%s", amz_date, d8, region, creq_hex);
+    char k0[256];
+    snprintf(k0, sizeof(k0), "AWS4%s", secret_key);
+    unsigned char kd[32], kr[32], ks[32], ksig[32], sig[32];
+    hmac_sha256_ref(k0, strlen(k0), d8, 8, kd);
+    hmac_sha256_ref(kd, 32, region, strlen(region), kr);
+    hmac_sha256_ref(kr, 32, "bedrock", 7, ks);
+    hmac_sha256_ref(ks, 32, "aws4_request", 12, ksig);
+    hmac_sha256_ref(ksig, 32, sts, strlen(sts), sig);
+    static const char hx[] = "0123456789abcdef";
+    for (int i = 0; i < 32; i++) {
+        sig_hex[i * 2] = hx[(sig[i] >> 4) & 15];
+        sig_hex[i * 2 + 1] = hx[sig[i] & 15];
+    }
+    sig_hex[64] = '\0';
+}
+
+static void bedrock_respond(int idx, const char *path, const char *headers, const char *body, int cfd, void *uctx) {
+    (void)path; (void)headers; (void)body;
+    google_test_ctx_t *b = (google_test_ctx_t *)uctx;
+    unsigned char buf[8192];
+    size_t pos = 0;
+    const char *http_hdr = "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.amazon.eventstream\r\nConnection: close\r\n\r\n";
+    if (idx == 0) {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "messageStart", "{\"role\":\"assistant\"}");
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockDelta", "{\"contentBlockIndex\":0,\"delta\":{\"text\":\"Reading \"}}");
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockStart", "{\"contentBlockIndex\":1,\"start\":{\"toolUse\":{\"toolUseId\":\"tu_b_1\",\"name\":\"read\"}}}");
+        char p1[512];
+        snprintf(p1, sizeof(p1), "{\"contentBlockIndex\":1,\"delta\":{\"toolUse\":{\"input\":\"{\\\"path\\\":\\\"\"}}}");
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockDelta", p1);
+        snprintf(p1, sizeof(p1), "{\"contentBlockIndex\":1,\"delta\":{\"toolUse\":{\"input\":\"%s\\\"}\"}}}", b->file_path);
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockDelta", p1);
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockStop", "{\"contentBlockIndex\":1}");
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "messageStop", "{\"stopReason\":\"tool_use\"}");
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "metadata", "{\"usage\":{\"inputTokens\":44,\"outputTokens\":11,\"totalTokens\":55}}");
+        for (size_t off = 0; off < pos; off += 19) {
+            size_t chunk = (pos - off > 19) ? 19 : (pos - off);
+            pm_write_all(cfd, buf + off, chunk);
+        }
+    } else if (idx == 1) {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "messageStart", "{\"role\":\"assistant\"}");
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockDelta", "{\"contentBlockIndex\":0,\"delta\":{\"text\":\"Bedrock \"}}");
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockDelta", "{\"contentBlockIndex\":0,\"delta\":{\"text\":\"verified!\"}}");
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "messageStop", "{\"stopReason\":\"end_turn\"}");
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "metadata", "{\"usage\":{\"inputTokens\":90,\"outputTokens\":16,\"cacheReadInputTokens\":12,\"cacheWriteInputTokens\":5,\"totalTokens\":123}}");
+        pm_write_all(cfd, buf, pos);
+    } else if (idx == 2) {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockDelta", "{\"contentBlockIndex\":0,\"delta\":{\"text\":\"profile+img ok\"}}");
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "messageStop", "{\"stopReason\":\"max_tokens\"}");
+        pm_write_all(cfd, buf, pos);
+    } else if (idx == 3) {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockDelta", "{\"contentBlockIndex\":0,\"delta\":{\"text\":\"bearer ok\"}}");
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "messageStop", "{\"stopReason\":\"end_turn\"}");
+        pm_write_all(cfd, buf, pos);
+    } else if (idx == 4) {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        pos += build_eventstream_frame(buf + pos, "exception", ":exception-type", "throttlingException", "{\"message\":\"Rate exceeded\"}");
+        pm_write_all(cfd, buf, pos);
+    } else if (idx == 5) {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockDelta", "{\"contentBlockIndex\":0,\"delta\":{\"text\":\"bad crc\"}}");
+        buf[pos - 1] ^= 0xFF;
+        pm_write_all(cfd, buf, pos);
+    } else if (idx == 6) {
+        const char *err = "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"message\":\"InvalidSignatureException\"}";
+        pm_write_all(cfd, err, strlen(err));
+    } else {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockDelta", "{\"contentBlockIndex\":0,\"delta\":{\"text\":\"part\"}}");
+        pm_write_all(cfd, buf, pos);
+        for (int w = 0; w < 50 && atomic_load(&b->hold_abort); w++) usleep(20000);
+    }
+}
+
+static int extract_hdr_val(const char *headers, const char *name, char *out, size_t cap) {
+    const char *p = strcasestr(headers, name);
+    if (!p) return 0;
+    p += strlen(name);
+    while (*p == ' ' || *p == '\t') p++;
+    const char *e = strstr(p, "\r\n");
+    size_t len = e ? (size_t)(e - p) : strlen(p);
+    if (len >= cap) len = cap - 1;
+    memcpy(out, p, len);
+    out[len] = '\0';
+    return 1;
+}
+
+static int test_bedrock_sigv4_and_eventstream(void) {
+    char dir[] = "/tmp/pm-test-bdr-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp bedrock");
+    char prev_agent_dir[256] = {0};
+    const char *old_ad = getenv("PI_CODING_AGENT_DIR");
+    if (old_ad) snprintf(prev_agent_dir, sizeof(prev_agent_dir), "%s", old_ad);
+    setenv("PI_CODING_AGENT_DIR", dir, 1);
+
+    char fpath[256];
+    snprintf(fpath, sizeof(fpath), "%s/b.txt", dir);
+    write_file_raw(fpath, "BEDROCK_SIGV4_ASM_OK\n", 21);
+
+    char png_path[256];
+    snprintf(png_path, sizeof(png_path), "%s/tiny.png", dir);
+    const unsigned char png_bytes[16] = {
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52
+    };
+    write_file_raw(png_path, png_bytes, sizeof(png_bytes));
+
+    google_test_ctx_t bctx;
+    memset(&bctx, 0, sizeof(bctx));
+    snprintf(bctx.file_path, sizeof(bctx.file_path), "%s", fpath);
+    atomic_store(&bctx.hold_abort, true);
+
+    cloud_srv_t srv;
+    PM_ASSERT(start_cloud_srv(&srv, 8, bedrock_respond, &bctx) == 0, "start bedrock srv");
+    pthread_t th;
+    pthread_create(&th, NULL, cloud_srv_thread, &srv);
+
+    unsetenv("AWS_BEARER_TOKEN_BEDROCK");
+    unsetenv("AWS_PROFILE");
+    unsetenv("AWS_BEDROCK_SKIP_AUTH");
+    setenv("AWS_REGION", "us-west-2", 1);
+    setenv("AWS_ACCESS_KEY_ID", "AKIAIOSFODNN7EXAMPLE", 1);
+    setenv("AWS_SECRET_ACCESS_KEY", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", 1);
+    setenv("AWS_SESSION_TOKEN", "FwoGZXIvYXdzTESTSESSION", 1);
+
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d", srv.port);
+
+    pm_agent_t ag;
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_BEDROCK;
+    pcfg.base_url = url;
+    pcfg.model = "arn:aws:bedrock:eu-central-1:123456789012:inference-profile/us.anthropic.claude-opus-4-6-v1";
+    pcfg.provider_name = "amazon-bedrock";
+    pcfg.system_prompt = "Bedrock sys prompt";
+    pcfg.max_tokens = 512;
+
+    pm_agent_config_t acfg;
+    memset(&acfg, 0, sizeof(acfg));
+    acfg.cwd = dir;
+    acfg.stream_fn = pm_bedrock_stream;
+    acfg.stream_ctx = &pcfg;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read b.txt") == 0, "bedrock 2-turn prompt");
+    PM_ASSERT(ag.error_message == NULL, "no error on bedrock 2-turn");
+    PM_ASSERT(ag.msg_count >= 4, "bedrock 4 messages");
+    const pm_message_t *fin = &ag.messages[ag.msg_count - 1];
+    PM_ASSERT(strcmp(fin->text, "Bedrock verified!") == 0, "bedrock final text");
+    PM_ASSERT(fin->usage.input == 90 && fin->usage.output == 16 && fin->usage.cache_read == 12 &&
+              fin->usage.cache_write == 5 && fin->usage.total_tokens == 123, "bedrock usage");
+    PM_ASSERT(strcmp(srv.req_paths[0],
+        "/model/arn%3Aaws%3Abedrock%3Aeu-central-1%3A123456789012%3Ainference-profile%2Fus.anthropic.claude-opus-4-6-v1/converse-stream") == 0,
+        "bedrock percent-encoded ARN model path");
+
+    char amz_date[64] = {0}, auth_hdr[512] = {0}, host_str[64] = {0};
+    PM_ASSERT(extract_hdr_val(srv.req_headers[0], "X-Amz-Date:", amz_date, sizeof(amz_date)), "X-Amz-Date present");
+    PM_ASSERT(extract_hdr_val(srv.req_headers[0], "Authorization:", auth_hdr, sizeof(auth_hdr)), "Authorization present");
+    PM_ASSERT(strstr(auth_hdr, "/eu-central-1/bedrock/aws4_request") != NULL, "ARN region overrides AWS_REGION in SigV4 scope");
+    PM_ASSERT(strcasestr(srv.req_headers[0], "X-Amz-Security-Token: FwoGZXIvYXdzTESTSESSION") != NULL, "session token header sent");
+
+    snprintf(host_str, sizeof(host_str), "127.0.0.1:%d", srv.port);
+    char expected_sig[65];
+    compute_expected_sigv4(
+        host_str,
+        "/model/arn%253Aaws%253Abedrock%253Aeu-central-1%253A123456789012%253Ainference-profile%252Fus.anthropic.claude-opus-4-6-v1/converse-stream",
+        srv.req_bodies[0],
+        amz_date,
+        "eu-central-1",
+        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        "FwoGZXIvYXdzTESTSESSION",
+        expected_sig);
+    char sig_needle[128];
+    snprintf(sig_needle, sizeof(sig_needle), "Signature=%s", expected_sig);
+    PM_ASSERT(strstr(auth_hdr, sig_needle) != NULL, "SigV4 cryptographic signature matches reference HMAC-SHA256");
+
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"toolConfig\":{\"tools\":[") != NULL, "bedrock toolConfig sent");
+    PM_ASSERT(strstr(srv.req_bodies[1], "\"toolUse\":{\"toolUseId\":\"tu_b_1\"") != NULL, "bedrock toolUse replayed");
+    PM_ASSERT(strstr(srv.req_bodies[1], "\"toolResult\":{\"toolUseId\":\"tu_b_1\"") != NULL, "bedrock toolResult sent");
+    PM_ASSERT(strstr(srv.req_bodies[1], "BEDROCK_SIGV4_ASM_OK") != NULL, "bedrock tool output sent");
+
+    char creds_path[256], cfg_path[256];
+    snprintf(creds_path, sizeof(creds_path), "%s/aws_creds", dir);
+    snprintf(cfg_path, sizeof(cfg_path), "%s/aws_cfg", dir);
+    const char *creds_ini = "[work]\naws_access_key_id = AKIAWORKPROFILEKEY\naws_secret_access_key = WORKPROFILESECRETKEY123\n";
+    const char *cfg_ini = "[profile work]\nregion = ap-northeast-1\n";
+    write_file_raw(creds_path, creds_ini, strlen(creds_ini));
+    write_file_raw(cfg_path, cfg_ini, strlen(cfg_ini));
+    unsetenv("AWS_REGION");
+    unsetenv("AWS_ACCESS_KEY_ID");
+    unsetenv("AWS_SECRET_ACCESS_KEY");
+    unsetenv("AWS_SESSION_TOKEN");
+    setenv("AWS_SHARED_CREDENTIALS_FILE", creds_path, 1);
+    setenv("AWS_CONFIG_FILE", cfg_path, 1);
+    setenv("AWS_PROFILE", "work", 1);
+
+    pcfg.model = "us.anthropic.claude-opus-4-6-v1";
+    setenv("PI_IMAGE_PATH", png_path, 1);
+    pm_message_t u = pm_msg_user("describe image");
+    pm_message_t r_prof = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    unsetenv("PI_IMAGE_PATH");
+    PM_ASSERT(r_prof.stop_reason == PM_STOP_LENGTH, "max_tokens -> PM_STOP_LENGTH");
+    PM_ASSERT(strcmp(r_prof.text, "profile+img ok") == 0, "profile text");
+    PM_ASSERT(strstr(srv.req_bodies[2], "\"image\":{\"format\":\"png\",\"source\":{\"bytes\":\"iVBORw0KGgoAAAAN") != NULL, "bedrock PNG image.source.bytes");
+    PM_ASSERT(extract_hdr_val(srv.req_headers[2], "X-Amz-Date:", amz_date, sizeof(amz_date)), "profile X-Amz-Date");
+    PM_ASSERT(extract_hdr_val(srv.req_headers[2], "Authorization:", auth_hdr, sizeof(auth_hdr)), "profile Authorization");
+    PM_ASSERT(strstr(auth_hdr, "Credential=AKIAWORKPROFILEKEY/") != NULL && strstr(auth_hdr, "/ap-northeast-1/bedrock/aws4_request") != NULL, "AWS_PROFILE credentials + config region used");
+    compute_expected_sigv4(host_str, "/model/us.anthropic.claude-opus-4-6-v1/converse-stream", srv.req_bodies[2],
+                           amz_date, "ap-northeast-1", "WORKPROFILESECRETKEY123", NULL, expected_sig);
+    snprintf(sig_needle, sizeof(sig_needle), "Signature=%s", expected_sig);
+    PM_ASSERT(strstr(auth_hdr, sig_needle) != NULL, "profile SigV4 signature matches reference");
+    pm_msg_free(&r_prof);
+
+    unsetenv("AWS_PROFILE");
+    setenv("AWS_BEARER_TOKEN_BEDROCK", "bedrock_bearer_tok_888", 1);
+    pm_message_t r_br = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r_br.stop_reason == PM_STOP_STOP, "bearer stop");
+    PM_ASSERT(strcmp(r_br.text, "bearer ok") == 0, "bearer text");
+    PM_ASSERT(strcasestr(srv.req_headers[3], "Authorization: Bearer bedrock_bearer_tok_888") != NULL, "bedrock bearer header");
+    pm_msg_free(&r_br);
+
+    pm_message_t r_ex = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r_ex.stop_reason == PM_STOP_ERROR, "eventstream exception -> error");
+    PM_ASSERT(r_ex.error_message && strstr(r_ex.error_message, "throttlingException") != NULL &&
+              strstr(r_ex.error_message, "Rate exceeded") != NULL, "exception details");
+    pm_msg_free(&r_ex);
+
+    pm_message_t r_crc = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r_crc.stop_reason == PM_STOP_ERROR, "bad CRC -> error");
+    PM_ASSERT(r_crc.error_message && strstr(r_crc.error_message, "CRC") != NULL, "CRC error text");
+    pm_msg_free(&r_crc);
+
+    pm_message_t r_403 = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r_403.stop_reason == PM_STOP_ERROR, "bedrock 403 -> error");
+    PM_ASSERT(r_403.error_message && strstr(r_403.error_message, "403") != NULL &&
+              strstr(r_403.error_message, "InvalidSignatureException") != NULL, "403 JSON error extracted");
+    pm_msg_free(&r_403);
+
+    pm_abort_signal_t sig;
+    pm_abort_init(&sig);
+    pm_message_t r_ab = pm_bedrock_stream(&u, 1, &sig, on_abort_after_delta, &sig, &pcfg);
+    atomic_store(&bctx.hold_abort, false);
+    PM_ASSERT(r_ab.stop_reason == PM_STOP_ABORTED, "bedrock mid-stream abort");
+    pm_msg_free(&r_ab);
+
+    unsetenv("AWS_BEARER_TOKEN_BEDROCK");
+    setenv("AWS_SHARED_CREDENTIALS_FILE", "/tmp/pm-nonexistent-aws-creds-99999", 1);
+    pm_message_t r_noc = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r_noc.stop_reason == PM_STOP_ERROR, "missing bedrock creds -> error");
+    PM_ASSERT(r_noc.error_message && strstr(r_noc.error_message, "Amazon Bedrock credentials") != NULL, "missing bedrock creds text");
+    pm_msg_free(&r_noc);
+    pm_msg_free(&u);
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+    pm_agent_destroy(&ag);
+    unsetenv("AWS_BEARER_TOKEN_BEDROCK");
+    unsetenv("AWS_SHARED_CREDENTIALS_FILE");
+    unsetenv("AWS_CONFIG_FILE");
+    if (prev_agent_dir[0]) setenv("PI_CODING_AGENT_DIR", prev_agent_dir, 1);
+    else unsetenv("PI_CODING_AGENT_DIR");
+    unlink(fpath);
+    unlink(png_path);
+    unlink(creds_path);
+    unlink(cfg_path);
+    rmdir(dir);
+    return 0;
+}
+
 int main(void) {
     RUN_TEST(test_google_genai_loopback);
     RUN_TEST(test_google_vertex_loopback);
     RUN_TEST(test_mistral_loopback);
+    RUN_TEST(test_bedrock_sigv4_and_eventstream);
     printf("clouds tests: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

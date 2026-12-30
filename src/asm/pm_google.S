@@ -2296,6 +2296,14 @@ Lgs_v_gotproj:
     bl _pm_cl_resolve_key
     cmp w0, #0
     b.gt Lgs_v_chk_ph
+    b.eq Lgs_v_env_key
+    mov w0, #CS_V_ERR_TLONG
+    bl _pm_cl_str
+    mov x1, x0
+    mov x0, x19
+    bl _pm_cl_make_err
+    b Lgs_clean_url
+Lgs_v_env_key:
     mov w0, #CS_V_ENV_KEY
     bl _pm_cl_str
     mov x1, x0
