@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="bench/charts/logo.png" alt="Pi-ASM logo: a brushed-metal bone engraved with pi" width="300">
-</p>
-
 <h1 align="center">Pi-ASM</h1>
 
 <p align="center">
