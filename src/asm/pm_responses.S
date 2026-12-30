@@ -1240,9 +1240,7 @@ Lbrb_cfg_sys:
     bl _pm_comma19
     mov w1, #RS_J_RSYS
     mov x2, x26
-    bl _pm_bkv19
-    mov w1, #0x7d
-    bl _pm_bch19
+    bl _pm_bkv19_c
 Lbrb_mloop0:
     mov x25, #0
 Lbrb_mloop:
@@ -1270,9 +1268,7 @@ Lbrb_m_sys_go:
     bl _pm_comma19
     mov w1, #RS_J_RSYS
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl _pm_bkvn19
-    mov w1, #0x7d
-    bl _pm_bch19
+    bl _pm_bkvn19_c
     b Lbrb_mnext
 Lbrb_m_user:
     add x1, sp, #72
@@ -1503,9 +1499,7 @@ Lbpm_m_asst:
     bl _pm_comma19
     mov w1, #RS_PM_J_BTXT
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl _pm_bkvn19
-    mov w1, #0x7d
-    bl _pm_bch19
+    bl _pm_bkvn19_c
 Lbpm_a_tcs:
     ldr x27, [x26, #OFF_MSG_TC_CNT]
     mov x28, #0
@@ -2510,66 +2504,10 @@ Lrr_err_emit:
     bl _pm_buf_free
     b Lrr_cleanup
 Lrr_fin:
-    mov w0, #RS_EMPTY
-    bl _pm_sp
-    mov x22, x0
-    mov w0, #RS_EOBJ
-    bl _pm_sp
-    mov x23, x0
-    mov x8, x19
-    ldr x0, [x28, #(OFF_RS_TEXT + OFF_BUF_DATA)]
-    cmp x0, #0
-    csel x0, x0, x22, ne
-    ldr w1, [x28, #OFF_RS_STOP]
-    bl _pm_msg_assistant
-    ldr w24, [x28, #OFF_RS_TCCNT]
-    ldr x25, [x28, #OFF_RS_SLOTS]
-    cbz x25, Lrr_usage
-    mov w20, #0
-    mov w27, #0
-Lrr_add_tc:
-    cmp w20, w24
-    b.hs Lrr_tc_stop
-    mov x9, #SZ_RTC
-    madd x21, x20, x9, x25
-    ldr w10, [x21, #OFF_RTC_ACT]
-    cbz w10, Lrr_add_nx
-    ldr w10, [x21, #OFF_RTC_DONE]
-    cbz w10, Lrr_add_nx
-    mov w27, #1
-    ldp x1, x9, [x21, #OFF_RTC_ID]
-    cmp x9, #0
-    csel x1, x1, x22, ne
-    ldp x2, x9, [x21, #OFF_RTC_NAME]
-    cmp x9, #0
-    csel x2, x2, x22, ne
-    ldp x3, x9, [x21, #OFF_RTC_ARGS]
-    cmp x9, #0
-    csel x3, x3, x23, ne
     mov x0, x19
-    bl _pm_msg_add_tool_call
-Lrr_add_nx:
-    add w20, w20, #1
-    b Lrr_add_tc
-Lrr_tc_stop:
-    cbz w27, Lrr_usage
-    ldr w9, [x19, #OFF_MSG_STOP]
-    cbnz w9, Lrr_usage
-    str w27, [x19, #OFF_MSG_STOP]
-Lrr_usage:
-    add x14, x28, #OFF_RS_USAGE
-    ldp x9, x10, [x14, #OFF_USG_IN]
-    ldp x11, x12, [x14, #OFF_USG_CR]
-    ldr x13, [x14, #OFF_USG_TOT]
-    cbnz x13, Lrr_usg_st
-    add x13, x9, x10
-    add x13, x13, x11
-    add x13, x13, x12
-Lrr_usg_st:
-    add x14, x19, #OFF_MSG_USAGE
-    stp x9, x10, [x14, #OFF_USG_IN]
-    stp x11, x12, [x14, #OFF_USG_CR]
-    str x13, [x14, #OFF_USG_TOT]
+    mov x1, x28
+    mov w2, #1
+    bl _pm_cl_build_msg
 Lrr_cleanup:
     ldr x0, [sp, #56]
     mov x1, #RESP_KEY_CAP

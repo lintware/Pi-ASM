@@ -505,9 +505,7 @@ Lbbb_user:
     mov x0, x25
     bl l_b_txt_or_empty
     mov w1, #CS_B_J_TXT
-    bl _pm_bkvn19
-    mov w1, #0x7d
-    bl _pm_bch19
+    bl _pm_bkvn19_c
     ldr x9, [sp, #64]
     cmp x25, x9
     b.ne Lbbb_u_close
@@ -540,9 +538,7 @@ Lbbb_a_go:
     bl _pm_comma19
     mov w1, #CS_B_J_TXT
     ldp x2, x3, [x25, #OFF_MSG_TEXT]
-    bl _pm_bkvn19
-    mov w1, #0x7d
-    bl _pm_bch19
+    bl _pm_bkvn19_c
 Lbbb_a_tcs:
     mov x27, #0
 Lbbb_a_tcl:
@@ -1228,14 +1224,10 @@ Lbsig_auth:
 .p2align 2
 _pm_bedrock_stream:
     mov x9, x30
-    bl _pm_pro_28
+    bl _pm_pro_28s
     sub sp, sp, #2432
-    mov x19, x8
-    mov x20, x0
-    mov x21, x1
-    mov x22, x2
+    stp x23, x4, [sp, #0]
     mov x23, x5
-    stp x3, x4, [sp, #0]
     bl _pm_str_ensure
     mov x0, x19
     mov x1, x22
@@ -1648,21 +1640,16 @@ Lbs_hdr_done:
     mov x0, x26
     mov x1, #B_KEY_CAP
     bl _pm_zero
-    ldr x9, [sp, #272]
-    sub x9, x9, #200
+    ldr x2, [sp, #272]
+    sub x9, x2, #200
     cmp x9, #100
     b.lo Lbs_chk_trunc
-    ldp x20, x21, [x28, #OFF_CS_RAW]
-    cbz x20, Lbs_fin
-    cbz x21, Lbs_fin
     mov x0, x28
-    mov x1, x20
-    mov x2, x21
-    bl _pm_cl_parse_json
-    cbz x0, Lbs_fin
-    mov x1, x0
-    mov x0, x28
-    bl _pm_cl_set_err_obj
+    mov w1, #0
+    adrp x3, _pm_cl_set_err_obj@PAGE
+    add x3, x3, _pm_cl_set_err_obj@PAGEOFF
+    mov w4, #0
+    bl _pm_cl_parse_raw_if
     b Lbs_fin
 Lbs_chk_trunc:
     cbnz w25, Lbs_fin

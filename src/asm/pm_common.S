@@ -115,6 +115,25 @@ _pm_jemit19:
     mov x0, x19
     b _pm_jemit
 
+.globl _pm_bkvn19_c
+.p2align 2
+_pm_bkvn19_c:
+    mov x9, x30
+    bl _pm_pro_20
+    bl _pm_bkvn19
+Lpb19_cb:
+    mov w1, #0x7d
+    bl _pm_bch19
+    b _pm_ep_20
+
+.globl _pm_bkv19_c
+.p2align 2
+_pm_bkv19_c:
+    mov x9, x30
+    bl _pm_pro_20
+    bl _pm_bkv19
+    b Lpb19_cb
+
 .globl _pm_jog
 .p2align 2
 _pm_jog:

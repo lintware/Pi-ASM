@@ -2285,11 +2285,9 @@ Lgm_lead_loop:
     add x23, x0, #1
     b Lgm_lead_loop
 Lgm_chk_mid:
-    mov w0, #TS_MID_GLOB
-    bl _pm_sp
-    mov x1, x0
     mov x0, x19
-    bl _strstr
+    mov w1, #TS_MID_GLOB
+    bl _pm_sstrstr
     mov x23, x0
     cbz x23, Lgm_fnm
     sub x24, x23, x19

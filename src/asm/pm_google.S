@@ -842,6 +842,19 @@ Lcf_err_emit:
     bl _pm_buf_free
     b _pm_ep_28
 Lcf_ok:
+    mov x0, x19
+    mov x1, x20
+    mov w2, #0
+    bl _pm_cl_build_msg
+Lcf_ret:
+    b _pm_ep_28
+
+.globl _pm_cl_build_msg
+.p2align 2
+_pm_cl_build_msg:
+    mov x9, x30
+    bl _pm_pro_28m
+    mov w23, w2
     ldr w24, [x20, #OFF_CS_TCCNT]
     mov w0, #CS_EMPTY
     bl _pm_sp
@@ -854,21 +867,23 @@ Lcf_ok:
     cmp x0, #0
     csel x0, x0, x25, ne
     ldr w1, [x20, #OFF_CS_STOP]
-    cbz w24, Lcf_mk
-    cbnz w1, Lcf_mk
-    mov w1, #1
-Lcf_mk:
     bl _pm_msg_assistant
     ldr x27, [x20, #OFF_CS_SLOTS]
-    cbz x27, Lcf_usg
+    cbz x27, Lcbm_usg
     mov x21, #0
-Lcf_tc:
+    mov w28, #0
+Lcbm_tc:
     cmp x21, x24
-    b.hs Lcf_usg
+    b.hs Lcbm_tc_stop
     mov x9, #SZ_CTC
     madd x22, x21, x9, x27
     ldr x10, [x22, #OFF_CTC_ACT]
-    cbz x10, Lcf_tcn
+    cbz x10, Lcbm_tcn
+    cbz w23, Lcbm_tc_add
+    ldr w10, [x22, #4]
+    cbz w10, Lcbm_tcn
+Lcbm_tc_add:
+    mov w28, #1
     ldp x1, x9, [x22, #OFF_CTC_ID]
     cmp x9, #0
     csel x1, x1, x25, ne
@@ -880,23 +895,86 @@ Lcf_tc:
     csel x3, x3, x26, ne
     mov x0, x19
     bl _pm_msg_add_tool_call
-Lcf_tcn:
+Lcbm_tcn:
     add x21, x21, #1
-    b Lcf_tc
-Lcf_usg:
+    b Lcbm_tc
+Lcbm_tc_stop:
+    cbz w28, Lcbm_usg
+    ldr w9, [x19, #OFF_MSG_STOP]
+    cbnz w9, Lcbm_usg
+    str w28, [x19, #OFF_MSG_STOP]
+Lcbm_usg:
     ldp x9, x10, [x20, #(OFF_CS_USAGE + OFF_USG_IN)]
     ldp x11, x12, [x20, #(OFF_CS_USAGE + OFF_USG_CR)]
     ldr x13, [x20, #(OFF_CS_USAGE + OFF_USG_TOT)]
-    cbnz x13, Lcf_usg_st
+    cbnz x13, Lcbm_usg_st
     add x13, x9, x10
     add x13, x13, x11
     add x13, x13, x12
-Lcf_usg_st:
+Lcbm_usg_st:
     stp x9, x10, [x19, #(OFF_MSG_USAGE + OFF_USG_IN)]
     stp x11, x12, [x19, #(OFF_MSG_USAGE + OFF_USG_CR)]
     str x13, [x19, #(OFF_MSG_USAGE + OFF_USG_TOT)]
-Lcf_ret:
     b _pm_ep_28
+
+.globl _pm_cl_parse_raw_if
+.p2align 2
+_pm_cl_parse_raw_if:
+    mov x9, x30
+    bl _pm_pro_24m
+    cbnz w20, Lcpri_d
+    sub x9, x21, #200
+    cmp x9, #100
+    b.hs Lcpri_go
+    cbz w4, Lcpri_d
+    ldr w9, [x19, #OFF_CS_HASERR]
+    cbnz w9, Lcpri_d
+    ldr w9, [x19, #OFF_CS_EVCNT]
+    cbnz w9, Lcpri_d
+Lcpri_go:
+    ldp x1, x2, [x19, #OFF_CS_RAW]
+    cbz x1, Lcpri_d
+    cbz x2, Lcpri_d
+    mov x0, x19
+    bl _pm_cl_parse_json
+    cbz x0, Lcpri_d
+    mov x1, x0
+    mov x0, x19
+    blr x22
+Lcpri_d:
+    b _pm_ep_24
+
+.globl _pm_cl_check_err_fields
+.p2align 2
+_pm_cl_check_err_fields:
+    cbz x1, Lccef_no
+    ldr w9, [x1, #OFF_JVAL_TYPE]
+    cmp w9, #5
+    b.ne Lccef_no
+    mov x9, x30
+    bl _pm_pro_20m
+    mov x0, x20
+    mov w1, #CS_K_ERROR
+    bl _pm_jog
+    mov x1, x0
+    mov x0, x19
+    bl _pm_cl_set_err_obj
+    cbnz w0, Lccef_yes
+    mov x0, x20
+    mov w1, #CS_K_DETAIL
+    bl _pm_jog
+    mov x1, x0
+    mov x0, x19
+    bl _pm_cl_set_err_obj
+    cbnz w0, Lccef_yes
+    mov w0, #0
+    b _pm_ep_20
+Lccef_yes:
+    mov w0, #1
+    b _pm_ep_20
+Lccef_no:
+    mov w0, #1
+    ret
 
 .globl _pm_cl_get_env_id
 .p2align 2
@@ -1343,9 +1421,7 @@ Lgbb_user:
     bl _pm_bcs19
     mov w1, #CS_G_J_PTXT
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl _pm_bkvn19
-    mov w1, #0x7d
-    bl _pm_bch19
+    bl _pm_bkvn19_c
     ldr x9, [sp, #64]
     cmp x26, x9
     b.ne Lgbb_u_close
@@ -1378,9 +1454,7 @@ Lgbb_a_go:
     bl _pm_comma19
     mov w1, #CS_G_J_PTXT
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl _pm_bkvn19
-    mov w1, #0x7d
-    bl _pm_bch19
+    bl _pm_bkvn19_c
 Lgbb_a_tcs:
     mov x28, #0
 Lgbb_a_tcl:
@@ -1503,23 +1577,7 @@ l_g_handle_obj:
     mov x9, x30
     bl _pm_pro_28m
     sub sp, sp, #240
-    cbz x20, Lgho_done
-    ldr w9, [x20, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Lgho_done
-    mov x0, x20
-    mov w1, #CS_K_ERROR
-    bl _pm_jog
-    mov x1, x0
-    mov x0, x19
-    bl _pm_cl_set_err_obj
-    cbnz w0, Lgho_done
-    mov x0, x20
-    mov w1, #CS_K_DETAIL
-    bl _pm_jog
-    mov x1, x0
-    mov x0, x19
-    bl _pm_cl_set_err_obj
+    bl _pm_cl_check_err_fields
     cbnz w0, Lgho_done
     mov x0, x20
     mov w1, #CS_K_PFEED
@@ -2142,14 +2200,10 @@ Lgav_pub:
 .p2align 2
 _pm_google_stream:
     mov x9, x30
-    bl _pm_pro_28
+    bl _pm_pro_28s
     sub sp, sp, #1280
-    mov x19, x8
-    mov x20, x0
-    mov x21, x1
-    mov x22, x2
+    stp x23, x4, [sp, #0]
     mov x23, x5
-    stp x3, x4, [sp, #0]
     bl _pm_str_ensure
     mov x0, x19
     mov x1, x22
@@ -2457,27 +2511,13 @@ Lgs_hdr_null:
     adrp x1, l_g_handle_sse@PAGE
     add x1, x1, l_g_handle_sse@PAGEOFF
     bl _pm_cl_sse_end
-    cbnz w26, Lgs_fin
-    ldr x9, [sp, #168]
-    sub x9, x9, #200
-    cmp x9, #100
-    b.hs Lgs_parse_err_raw
-    ldr w9, [x28, #OFF_CS_HASERR]
-    cbnz w9, Lgs_fin
-    ldr w9, [x28, #OFF_CS_EVCNT]
-    cbnz w9, Lgs_fin
-Lgs_parse_err_raw:
-    ldp x20, x21, [x28, #OFF_CS_RAW]
-    cbz x20, Lgs_fin
-    cbz x21, Lgs_fin
     mov x0, x28
-    mov x1, x20
-    mov x2, x21
-    bl _pm_cl_parse_json
-    cbz x0, Lgs_fin
-    mov x1, x0
-    mov x0, x28
-    bl l_g_handle_val
+    mov w1, w26
+    ldr x2, [sp, #168]
+    adrp x3, l_g_handle_val@PAGE
+    add x3, x3, l_g_handle_val@PAGEOFF
+    mov w4, #1
+    bl _pm_cl_parse_raw_if
 Lgs_fin:
     mov x0, x19
     mov x1, x28

@@ -115,9 +115,7 @@ Lmbb_semit:
     bl _pm_comma19
     mov w1, #CS_M_J_RSYS
     mov x2, x27
-    bl _pm_bkv19
-    mov w1, #0x7d
-    bl _pm_bch19
+    bl _pm_bkv19_c
 Lmbb_ml0:
     mov x25, #0
 Lmbb_mloop:
@@ -141,9 +139,7 @@ Lmbb_sys:
     bl _pm_comma19
     mov w1, #CS_M_J_RSYS
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl _pm_bkvn19
-    mov w1, #0x7d
-    bl _pm_bch19
+    bl _pm_bkvn19_c
     b Lmbb_mnext
 Lmbb_user:
     add x1, sp, #32
@@ -153,9 +149,7 @@ Lmbb_user:
     b.eq Lmbb_u_img
     mov w1, #CS_M_J_RUSER
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl _pm_bkvn19
-    mov w1, #0x7d
-    bl _pm_bch19
+    bl _pm_bkvn19_c
     b Lmbb_mnext
 Lmbb_u_img:
     mov w1, #CS_M_J_RUARR
@@ -286,23 +280,7 @@ l_m_parse_chunk:
     mov x9, x30
     bl _pm_pro_28m
     sub sp, sp, #128
-    cbz x20, Lmpc_done
-    ldr w9, [x20, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Lmpc_done
-    mov x0, x20
-    mov w1, #CS_K_ERROR
-    bl _pm_jog
-    mov x1, x0
-    mov x0, x19
-    bl _pm_cl_set_err_obj
-    cbnz w0, Lmpc_done
-    mov x0, x20
-    mov w1, #CS_K_DETAIL
-    bl _pm_jog
-    mov x1, x0
-    mov x0, x19
-    bl _pm_cl_set_err_obj
+    bl _pm_cl_check_err_fields
     cbnz w0, Lmpc_done
     mov x0, x20
     mov w1, #CS_K_USAGE
@@ -587,6 +565,11 @@ Lmpc_done:
     b _pm_ep_28
 
 .p2align 2
+l_m_parse_raw_chunk:
+    mov w2, #0
+    b l_m_parse_chunk
+
+.p2align 2
 l_m_parse_sse_chunk:
     mov w2, #1
     b l_m_parse_chunk
@@ -607,14 +590,10 @@ l_m_on_bytes:
 .p2align 2
 _pm_mistral_stream:
     mov x9, x30
-    bl _pm_pro_28
+    bl _pm_pro_28s
     sub sp, sp, #832
-    mov x19, x8
-    mov x20, x0
-    mov x21, x1
-    mov x22, x2
+    stp x23, x4, [sp, #0]
     mov x23, x5
-    stp x3, x4, [sp, #0]
     bl _pm_str_ensure
     mov x0, x19
     mov x1, x22
@@ -737,28 +716,13 @@ Lms_hdr_null:
     adrp x1, l_m_handle_sse@PAGE
     add x1, x1, l_m_handle_sse@PAGEOFF
     bl _pm_cl_sse_end
-    cbnz w26, Lms_fin
-    ldr x9, [sp, #168]
-    sub x9, x9, #200
-    cmp x9, #100
-    b.hs Lms_parse_raw
-    ldr w9, [x28, #OFF_CS_HASERR]
-    cbnz w9, Lms_fin
-    ldr w9, [x28, #OFF_CS_EVCNT]
-    cbnz w9, Lms_fin
-Lms_parse_raw:
-    ldp x20, x21, [x28, #OFF_CS_RAW]
-    cbz x20, Lms_fin
-    cbz x21, Lms_fin
     mov x0, x28
-    mov x1, x20
-    mov x2, x21
-    bl _pm_cl_parse_json
-    cbz x0, Lms_fin
-    mov x1, x0
-    mov x0, x28
-    mov w2, #0
-    bl l_m_parse_chunk
+    mov w1, w26
+    ldr x2, [sp, #168]
+    adrp x3, l_m_parse_raw_chunk@PAGE
+    add x3, x3, l_m_parse_raw_chunk@PAGEOFF
+    mov w4, #1
+    bl _pm_cl_parse_raw_if
 Lms_fin:
     mov x0, x19
     mov x1, x28
