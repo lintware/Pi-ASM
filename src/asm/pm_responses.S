@@ -104,136 +104,6 @@ Lljwt_no:
     ret
 
 .p2align 2
-l_extract_chatgpt_acct:
-    mov x9, x30
-    bl _pm_pro_28m
-    sub sp, sp, #64
-    cbz x19, Leca_fail0
-    cbz x20, Leca_fail0
-    cbz x21, Leca_fail0
-    strb wzr, [x20]
-    mov x0, x19
-    mov w1, #0x2e
-    bl _strchr
-    cbz x0, Leca_fail0
-    cmp x0, x19
-    b.eq Leca_fail0
-    add x22, x0, #1
-    mov x0, x22
-    mov w1, #0x2e
-    bl _strchr
-    cbz x0, Leca_fail0
-    sub x23, x0, x22
-    cbz x23, Leca_fail0
-    mov x10, #1
-    lsl x10, x10, #16
-    cmp x23, x10
-    b.hi Leca_fail0
-    add x24, x0, #1
-    ldrb w10, [x24]
-    cbz w10, Leca_fail0
-    mov x0, x24
-    mov w1, #0x2e
-    bl _strchr
-    cbnz x0, Leca_fail0
-    add x0, x23, #16
-    bl _malloc
-    mov x24, x0
-    cbz x24, Leca_fail0
-    mov x25, #0
-    mov x26, #0
-    mov w27, #0
-    mov w28, #0
-Leca_b64:
-    cmp x25, x23
-    b.hs Leca_b64_end
-    ldrb w0, [x22, x25]
-    bl _pm_b64_val
-    cmp w0, #-2
-    b.eq Leca_b64_end
-    cmp w0, #0
-    b.lt Leca_free_dec
-    lsl w27, w27, #6
-    orr w27, w27, w0
-    add w28, w28, #6
-    cmp w28, #8
-    b.lt Leca_b64_nx
-    sub w28, w28, #8
-    lsr w9, w27, w28
-    strb w9, [x24, x26]
-    add x26, x26, #1
-Leca_b64_nx:
-    add x25, x25, #1
-    b Leca_b64
-Leca_b64_end:
-    strb wzr, [x24, x26]
-    cbz x26, Leca_free_dec
-    add x0, sp, #16
-    mov x1, #1
-    lsl x1, x1, #16
-    bl _pm_arena_init
-    cbnz w0, Leca_free_dec
-    add x0, sp, #16
-    mov x1, x24
-    mov x2, x26
-    mov x3, #0
-    bl _pm_json_parse
-    cbz x0, Leca_free_ar
-    ldr w9, [x0, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Leca_free_ar
-    mov w1, #RS_JWT_CLAIM
-    bl _pm_jog
-    cbz x0, Leca_free_ar
-    ldr w9, [x0, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Leca_free_ar
-    mov w1, #RS_JWT_ACCT
-    mov x2, sp
-    bl _pm_jgs
-    cbz w0, Leca_free_ar
-    ldp x27, x28, [sp]
-    cbz x27, Leca_free_ar
-    cbz x28, Leca_free_ar
-    cmp x28, x21
-    b.hs Leca_free_ar
-    mov x9, #0
-Leca_vchk:
-    cmp x9, x28
-    b.hs Leca_vok
-    ldrb w10, [x27, x9]
-    sub w10, w10, #0x20
-    cmp w10, #0x5f
-    b.hs Leca_free_ar
-    add x9, x9, #1
-    b Leca_vchk
-Leca_vok:
-    mov x0, x20
-    mov x1, x27
-    mov x2, x28
-    bl _memcpy
-    strb wzr, [x20, x28]
-    mov w22, #1
-    b Leca_cl_ar
-Leca_free_ar:
-    mov w22, #0
-Leca_cl_ar:
-    add x0, sp, #16
-    bl _pm_arena_destroy
-    b Leca_cl_dec
-Leca_free_dec:
-    mov w22, #0
-Leca_cl_dec:
-    mov x0, x24
-    mov x1, x26
-    bl _pm_zero_free
-    mov w0, w22
-    b _pm_ep_28
-Leca_fail0:
-    mov w0, #0
-    b _pm_ep_28
-
-.p2align 2
 l_valid_az_res:
     cbz x0, Lvar_no
     ldrb w9, [x0]
@@ -454,8 +324,7 @@ l_rs_extract_err_obj:
     str w9, [x19, #OFF_RS_HASERR]
     mov w2, #0x53
     bl l_rs_err_seq
-    mov w0, #1
-    b _pm_ep_20
+    b _pm_ep_20_1
 Lreeo_str:
     cmp w9, #3
     b.ne Lreeo_no
@@ -463,8 +332,7 @@ Lreeo_str:
     bl _pm_pro_20m
     ldp x1, x2, [x20, #OFF_JVAL_STR]
     bl l_rs_set_err_str
-    mov w0, #1
-    b _pm_ep_20
+    b _pm_ep_20_1
 Lreeo_no:
     mov w0, #0
     ret
@@ -1604,11 +1472,9 @@ Licr_url:
     bl _pm_sends
     cbnz w0, Licr_yes
 Licr_no2:
-    mov w0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 Licr_yes:
-    mov w0, #1
-    b _pm_ep_20
+    b _pm_ep_20_1
 Licr_no:
     mov w0, #0
     ret
@@ -2068,8 +1934,7 @@ Lrkl_cat:
     sub x9, x21, #1
     cmp w0, w9
     b.hs Lrkl_toolong
-    mov w0, #1
-    b _pm_ep_26
+    b _pm_ep_26_1
 Lrkl_fb:
     ldr x9, [x19, #OFF_PCFG_KEYENV]
     cbz x9, Lrkl_def_env
@@ -2115,14 +1980,11 @@ Lrkl_env_direct:
     mov x0, x20
     mov x1, x25
     bl _memcpy
-    mov w0, #1
-    b _pm_ep_26
+    b _pm_ep_26_1
 Lrkl_none:
-    mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 Lrkl_toolong:
-    mov w0, #-1
-    b _pm_ep_26
+    b _pm_ep_26_m1
 
 .p2align 2
 l_run_responses:
@@ -2256,10 +2118,13 @@ Lrr_key_ctl_ok:
     cmp w24, #RESP_MODE_CODEX
     b.ne Lrr_model
     mov x0, x25
-    add x1, sp, #384
-    mov x2, #128
-    bl l_extract_chatgpt_acct
-    cbnz w0, Lrr_model
+    bl _strlen
+    mov x1, x0
+    mov x0, x25
+    add x2, sp, #384
+    mov x3, #128
+    bl _pm_extract_chatgpt_acct
+    cbnz x0, Lrr_model
     mov w1, #RS_ERR_ACCT
     b Lrr_err_id
 Lrr_model:
@@ -2456,48 +2321,12 @@ Lrr_tc_vnx:
     add w21, w21, #1
     b Lrr_tc_vloop
 Lrr_do_err:
-    add x0, sp, #216
-    mov x1, #256
-    bl _pm_buf_init
-    cbz x25, Lrr_err_xport
-    sub x9, x25, #200
-    cmp x9, #100
-    b.lo Lrr_err_xport
-    add x0, sp, #216
-    mov w1, #RS_SCR_HTTP_ERR
-    add x2, sp, #240
-    bl _pm_jemit
-    b Lrr_err_body
-Lrr_err_xport:
-    cbz w27, Lrr_err_body
-    add x1, sp, #512
-    ldrb w10, [x1]
-    cbz w10, Lrr_err_xdef
-    add x0, sp, #216
-    bl _pm_buf_append_cstr
-    b Lrr_err_emit
-Lrr_err_xdef:
-    add x0, sp, #216
-    mov w1, #RS_ERR_HTTP
-    bl _pm_bcs
-    b Lrr_err_emit
-Lrr_err_body:
-    ldp x1, x2, [x28, #OFF_RS_ERR]
-    cbnz x2, Lrr_err_app
-    ldp x1, x2, [x28, #OFF_RS_RAW]
-    cbz x2, Lrr_err_emit
-    cmp x2, #240
-    mov x9, #240
-    csel x2, x2, x9, ls
-Lrr_err_app:
-    add x0, sp, #216
-    bl _pm_buf_append
-Lrr_err_emit:
     mov x0, x19
-    ldr x1, [sp, #(216 + OFF_BUF_DATA)]
-    bl _pm_cl_make_err
-    add x0, sp, #216
-    bl _pm_buf_free
+    mov x1, x28
+    mov w2, w27
+    mov x3, x25
+    add x4, sp, #512
+    bl _pm_cl_emit_http_err
     b Lrr_cleanup
 Lrr_fin:
     mov x0, x19

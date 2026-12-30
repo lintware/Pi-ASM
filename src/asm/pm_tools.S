@@ -79,8 +79,7 @@ l_chk_aborted:
     bl _pm_pro_20
     mov w0, #TS_OP_ABORTED
     bl l_ts_err
-    mov w0, #1
-    b _pm_ep_20
+    b _pm_ep_20_1
 Lca_no:
     mov w0, #0
     ret
@@ -153,8 +152,7 @@ Lide_chk:
     cset w0, eq
     b _pm_ep_20
 Lide_neg:
-    mov w0, #-1
-    b _pm_ep_20
+    b _pm_ep_20_m1
 Lide_yes:
     mov w0, #1
     ret
@@ -382,8 +380,7 @@ Lti_hp:
     stp x0, x21, [x19, #OFF_TR_CONTENT]
     str x21, [x19, #OFF_TR_OUT_BYTES]
     str x24, [x19, #OFF_TR_OUT_LINES]
-    mov x0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 Lti_need:
     mov x0, x20
     b _pm_ep_24
@@ -729,8 +726,7 @@ Ldim_next:
     add x24, x24, #1
     b Ldim_loop
 Ldim_none:
-    mov x0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 
 .p2align 2
 l_read_whole_file:
@@ -806,8 +802,7 @@ Lrwf_noclose:
     cbz x26, Lrwf_null
     str w22, [x26]
 Lrwf_null:
-    mov x0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 
 .p2align 2
 l_write_whole_file:
@@ -836,11 +831,9 @@ Lwwf_open_err:
     ldr w9, [x0]
     str w9, [x23]
 Lwwf_ret_m1:
-    mov w0, #-1
-    b _pm_ep_24
+    b _pm_ep_24_m1
 Lwwf_ok:
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 
 .p2align 2
 l_find_nth_nl:
@@ -1115,8 +1108,7 @@ Lmp_loop:
     b.eq Lmp_restore
     mov w9, #47
     strb w9, [x20]
-    mov w0, #-1
-    b _pm_ep_20
+    b _pm_ep_20_m1
 Lmp_restore:
     mov w9, #47
     strb w9, [x20]
@@ -1135,8 +1127,7 @@ Lmp_final:
     neg w0, w0
     b _pm_ep_20
 Lmp_ok:
-    mov w0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 
 .globl _pm_exec_write
 .p2align 2
@@ -2077,8 +2068,7 @@ l_prep_path_stat:
     mov x0, x2
     bl l_chk_aborted
     cbz w0, Lpps_okab
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 Lpps_okab:
     mov x0, x23
     mov w1, #TS_DOT
@@ -2095,11 +2085,9 @@ Lpps_okab:
     mov w0, #TS_PATH_NOT_FOUND
     mov x1, x20
     bl l_errf2
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 Lpps_ok:
-    mov w0, #1
-    b _pm_ep_24
+    b _pm_ep_24_1
 
 .p2align 2
 l_cmp_str_ci:
@@ -2335,11 +2323,9 @@ Lgm_fnm:
     cset w0, eq
     b _pm_ep_26
 Lgm_ret1:
-    mov w0, #1
-    b _pm_ep_26
+    b _pm_ep_26_1
 Lgm_ret0:
-    mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 
 .p2align 2
 l_walk_tree:
@@ -3280,8 +3266,7 @@ l_jstr_p:
     mov x2, x23
     bl _memcpy
     strb wzr, [x22, x23]
-    mov w0, #1
-    b _pm_ep_24
+    b _pm_ep_24_1
 Ljp_def:
     cbz w21, Ljp_false
     mov w1, w21
@@ -3289,11 +3274,9 @@ Ljp_def:
     mov x0, x22
     mov x2, #511
     bl _pm_strcpy_n
-    mov w0, #1
-    b _pm_ep_24
+    b _pm_ep_24_1
 Ljp_false:
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 
 .p2align 2
 l_get_jlim:
@@ -3739,8 +3722,7 @@ _pm_tool_registry_add:
     ldr x21, [x19, #OFF_TREG_COUNT]
     cmp x21, #PM_MAX_TOOLS_V
     b.lo Ltra_space
-    mov w0, #-1
-    b _pm_ep_26
+    b _pm_ep_26_m1
 Ltra_space:
     add x9, x21, #1
     str x9, [x19, #OFF_TREG_COUNT]
@@ -3813,8 +3795,7 @@ _pm_tool_registry_find:
     add x0, x0, x9, lsl #7
     b _pm_ep_22
 Ltrf_null:
-    mov x0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .globl _pm_register_builtin_tools
 .p2align 2

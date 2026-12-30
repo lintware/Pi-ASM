@@ -139,11 +139,47 @@ _pm_ep_28:
     ldp x27, x28, [sp], #16
     b l_ep_26p
 
+.globl _pm_ep_28_0
+.p2align 2
+_pm_ep_28_0:
+    mov w0, #0
+    b _pm_ep_28
+
+.globl _pm_ep_28_1
+.p2align 2
+_pm_ep_28_1:
+    mov w0, #1
+    b _pm_ep_28
+
+.globl _pm_ep_28_m1
+.p2align 2
+_pm_ep_28_m1:
+    mov w0, #-1
+    b _pm_ep_28
+
 .globl _pm_ep_26
 .p2align 2
 _pm_ep_26:
     sub sp, x29, #64
     b l_ep_26p
+
+.globl _pm_ep_26_0
+.p2align 2
+_pm_ep_26_0:
+    mov w0, #0
+    b _pm_ep_26
+
+.globl _pm_ep_26_1
+.p2align 2
+_pm_ep_26_1:
+    mov w0, #1
+    b _pm_ep_26
+
+.globl _pm_ep_26_m1
+.p2align 2
+_pm_ep_26_m1:
+    mov w0, #-1
+    b _pm_ep_26
 
 .p2align 2
 l_ep_26p:
@@ -156,6 +192,24 @@ _pm_ep_24:
     sub sp, x29, #48
     b l_ep_24p
 
+.globl _pm_ep_24_0
+.p2align 2
+_pm_ep_24_0:
+    mov w0, #0
+    b _pm_ep_24
+
+.globl _pm_ep_24_1
+.p2align 2
+_pm_ep_24_1:
+    mov w0, #1
+    b _pm_ep_24
+
+.globl _pm_ep_24_m1
+.p2align 2
+_pm_ep_24_m1:
+    mov w0, #-1
+    b _pm_ep_24
+
 .p2align 2
 l_ep_24p:
     ldp x23, x24, [sp], #16
@@ -166,6 +220,42 @@ l_ep_24p:
 _pm_ep_22:
     sub sp, x29, #32
     b l_ep_22p
+
+.globl _pm_ep_22_0
+.p2align 2
+_pm_ep_22_0:
+    mov w0, #0
+    b _pm_ep_22
+
+.globl _pm_ep_22_1
+.p2align 2
+_pm_ep_22_1:
+    mov w0, #1
+    b _pm_ep_22
+
+.globl _pm_ep_22_m1
+.p2align 2
+_pm_ep_22_m1:
+    mov w0, #-1
+    b _pm_ep_22
+
+.globl _pm_ep_20_0
+.p2align 2
+_pm_ep_20_0:
+    mov w0, #0
+    b _pm_ep_20
+
+.globl _pm_ep_20_1
+.p2align 2
+_pm_ep_20_1:
+    mov w0, #1
+    b _pm_ep_20
+
+.globl _pm_ep_20_m1
+.p2align 2
+_pm_ep_20_m1:
+    mov w0, #-1
+    b _pm_ep_20
 
 .p2align 2
 l_ep_22p:

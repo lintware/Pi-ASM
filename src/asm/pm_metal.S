@@ -251,8 +251,7 @@ Lgpe_pso:
     bl l_compile_pso_from
     b _pm_ep_24
 Lgpe_null:
-    mov x0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 
 .p2align 2
 l_rset_add_and_commit:
@@ -554,8 +553,7 @@ Ldc_m3_post:
 Ldc_pop:
     mov x0, x24
     bl _objc_autoreleasePoolPop
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 Ldc_fail0:
     mov w0, #-1
     ret
@@ -899,8 +897,7 @@ Lrgd_cnt:
     cbz x23, Lrgd_done
     str x28, [x23]
 Lrgd_done:
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .p2align 2
 l_run_grep_on_buf:
@@ -1216,8 +1213,7 @@ Lmbh_scores:
 Lmbh_rel:
     ldr x0, [sp, #56]
     bl l_obj_release
-    mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 Lmbh_zero:
     mov w0, #0
     ret
@@ -1295,8 +1291,7 @@ Lmsr_loop:
     stp w10, w11, [x21, #OFF_GSUM_ABORT]
     stp x12, x13, [x21, #OFF_GSUM_TOK]
     str x14, [x21, #OFF_GSUM_MLAT]
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 Lmsr_zero:
     mov w0, #0
     ret
@@ -1366,8 +1361,7 @@ Lmbr_sloop:
     mov x0, x22
     lsl x2, x21, #2
     bl _memcpy
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 Lmbr_zero:
     mov w0, #0
     ret

@@ -979,11 +979,9 @@ Lior_prov:
     bl _strncmp
     cbz w0, Lior_yes
 Lior_no:
-    mov w0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 Lior_yes:
-    mov w0, #1
-    b _pm_ep_20
+    b _pm_ep_20_1
 
 .p2align 2
 l_oc_session_hdr:
@@ -1115,8 +1113,7 @@ Lhsw_ok:
     mov x0, x20
     b _pm_ep_22
 Lhsw_0:
-    mov x0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .p2align 2
 l_hs_prog_cb:
@@ -1288,8 +1285,7 @@ Lhs_err_ps:
     sub x2, x25, #1
     bl _pm_strcpy_n
 Lhs_m1:
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_m1
 
 .globl _pm_provider_stream
 .p2align 2

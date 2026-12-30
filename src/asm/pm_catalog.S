@@ -97,8 +97,7 @@ Lrhf_null:
     cbz x20, Lrhf_z
     str xzr, [x20]
 Lrhf_z:
-    mov x0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 
 .p2align 2
 l_read_home_id:
@@ -128,8 +127,7 @@ l_read_pi_models_file:
     bl l_read_home_file
     b _pm_ep_20
 Lrpmf_null:
-    mov x0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 
 .p2align 2
 l_skip_jstr:
@@ -295,8 +293,7 @@ Ljos_nx:
     add x2, x2, #1
     b Ljos_l
 Ljos_zero_ep:
-    mov x0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 Ljos_zero:
     mov x0, #0
     ret
@@ -410,23 +407,19 @@ Lnl_eof:
     ret
 
 .p2align 2
-l_parse_json_obj:
+l_toml_sec_pfx:
     mov x9, x30
     bl _pm_pro_22m
-    bl _pm_arena_init
-    mov x0, x19
-    mov x1, x21
-    mov x2, x22
-    mov x3, #0
-    bl _pm_json_parse
-    cbz x0, Lpjo_null
-    ldr w9, [x0, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Lpjo_null
+    bl _pm_sp1
+    mov x2, x21
+    bl _strncmp
+    cbnz w0, Ltsp_0
+    add x0, x19, x21
+    bl l_strip_quotes_cstr
+    add x0, x19, x21
     b _pm_ep_22
-Lpjo_null:
-    mov x0, #0
-    b _pm_ep_22
+Ltsp_0:
+    b _pm_ep_22_0
 
 .p2align 2
 l_load_builtins:
@@ -872,11 +865,9 @@ Llgt_p1:
 Llgt_p1_mp:
     add x0, sp, #64
     mov w1, #CAT_S_sec_mprov
-    bl _pm_sp1
     mov w2, #16
-    bl _strncmp
-    cbnz w0, Llgt_p1_ap
-    add x0, sp, #80
+    bl l_toml_sec_pfx
+    cbz x0, Llgt_p1_ap
     mov w1, #0x2e
     bl _strchr
     cbnz x0, Llgt_p1
@@ -892,8 +883,6 @@ Llgt_p1_mp:
     add x1, sp, #80
     mov w2, #48
     bl _pm_scpy
-    add x0, x27, #OFF_GP_NAME
-    bl l_strip_quotes_cstr
     mov w12, #2
     str w12, [x27, #OFF_GP_KIND]
     mov w24, #2
@@ -901,10 +890,9 @@ Llgt_p1_mp:
 Llgt_p1_ap:
     add x0, sp, #64
     mov w1, #CAT_S_sec_aprov
-    bl _pm_sp1
     mov w2, #14
-    bl _strncmp
-    cbnz w0, Llgt_p1
+    bl l_toml_sec_pfx
+    cbz x0, Llgt_p1
     ldr w9, [sp, #12]
     cmp w9, #MAX_GA
     b.hs Llgt_p1
@@ -917,8 +905,6 @@ Llgt_p1_ap:
     add x1, sp, #78
     mov w2, #48
     bl _pm_scpy
-    add x0, x27, #OFF_GA_NAME
-    bl l_strip_quotes_cstr
     mov w24, #3
     b Llgt_p1
 Llgt_p1_kv:
@@ -1014,10 +1000,9 @@ Llgt_p2_newsec:
     b.eq Llgt_p2
     add x0, sp, #64
     mov w1, #CAT_S_sec_mod
-    bl _pm_sp1
     mov w2, #6
-    bl _strncmp
-    cbnz w0, Llgt_p2
+    bl l_toml_sec_pfx
+    cbz x0, Llgt_p2
     add x0, sp, #432
     mov w1, #0
     movz w2, #0x0d40
@@ -1029,8 +1014,6 @@ Llgt_p2_newsec:
     add x1, sp, #70
     mov w2, #80
     bl _pm_scpy
-    add x0, sp, #(432 + OFF_ME_ID)
-    bl l_strip_quotes_cstr
     strb wzr, [sp, #1104]
     strb wzr, [sp, #1152]
     mov w24, #1
@@ -1240,7 +1223,7 @@ l_load_opencode_cfg:
     movz x1, #0x2, lsl #16
     mov x2, x20
     mov x3, x21
-    bl l_parse_json_obj
+    bl _pm_parse_json_obj
     mov x22, x0
     cbz x22, Lloc_clean
     mov x0, x22
@@ -1381,7 +1364,7 @@ l_load_opencode_slice:
     movz x1, #0x10, lsl #16
     mov x2, x20
     mov x3, x21
-    bl l_parse_json_obj
+    bl _pm_parse_json_obj
     mov x25, x0
     cbz x25, Llos_clean
     stp xzr, xzr, [sp, #48]
@@ -1559,7 +1542,7 @@ l_load_pi_models:
     movz x1, #0x4, lsl #16
     mov x2, x20
     mov x3, x21
-    bl l_parse_json_obj
+    bl _pm_parse_json_obj
     mov x22, x0
     cbz x22, Llpm_clean
     mov x0, x22
@@ -1790,11 +1773,9 @@ l_prov_matches:
     bl _pm_scasecmp
     cbz w0, Lpm_yes
 Lpm_no:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 Lpm_yes:
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 
 .globl _pm_catalog_find
 .p2align 2
@@ -1903,8 +1884,7 @@ Lcfi_hit28:
     mov x0, x28
     b _pm_ep_28
 Lcfi_null:
-    mov x0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .globl _pm_catalog_apply_cfg
 .p2align 2
@@ -1975,11 +1955,9 @@ Lcac_ctx:
     ldrb w10, [x23, #OFF_ME_PFLAGS]
     orr w9, w9, w10
     strb w9, [x20, #OFF_PCFG_AFLAGS]
-    mov w0, #1
-    b _pm_ep_24
+    b _pm_ep_24_1
 Lcac_no:
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 
 .p2align 2
 l_run_auth_cmd:
@@ -2078,14 +2056,12 @@ Lrac_ovf:
     mov x0, x20
     mov x1, x21
     bl _pm_zero
-    mov w0, #-1
-    b _pm_ep_26
+    b _pm_ep_26_m1
 Lrac_cl0:
     ldr w0, [sp, #0]
     bl _close
 Lrac_0:
-    mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 
 .p2align 2
 l_resolve_grok_toml_key:
@@ -2124,13 +2100,9 @@ Lrgtk_l:
     cbz x24, Lrgtk_chk_m
     add x0, sp, #16
     mov w1, #CAT_S_sec_mprov
-    bl _pm_sp1
     mov w2, #16
-    bl _strncmp
-    cbnz w0, Lrgtk_chk_m
-    add x0, sp, #32
-    bl l_strip_quotes_cstr
-    add x0, sp, #32
+    bl l_toml_sec_pfx
+    cbz x0, Lrgtk_chk_m
     mov x1, x24
     bl _strcasecmp
     cbnz w0, Lrgtk_l
@@ -2140,13 +2112,9 @@ Lrgtk_chk_m:
     cbz x25, Lrgtk_l
     add x0, sp, #16
     mov w1, #CAT_S_sec_mod
-    bl _pm_sp1
     mov w2, #6
-    bl _strncmp
-    cbnz w0, Lrgtk_l
-    add x0, sp, #22
-    bl l_strip_quotes_cstr
-    add x0, sp, #22
+    bl l_toml_sec_pfx
+    cbz x0, Lrgtk_l
     mov x1, x25
     bl _strcasecmp
     cbnz w0, Lrgtk_l
@@ -2192,15 +2160,13 @@ Lrgtk_fin:
     mov x0, x20
     mov x1, x21
     bl _pm_zero
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_m1
 Lrgtk_len:
     mov x0, x20
     bl _strlen
     b _pm_ep_28
 Lrgtk_0:
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .p2align 2
 l_try_anth_tokens:
@@ -2364,13 +2330,11 @@ Lrk_aj_oa_use:
     bl _strlen
     cmp x0, x21
     b.hs Lrk_aj_ovf
+    mov w25, w0
     mov x0, x20
     add x1, x24, #OFF_AC_KEY
     mov x2, x21
     bl _pm_scpy
-    mov x0, x20
-    bl _strlen
-    mov w25, w0
     b Lrk_aj_ret25
 Lrk_aj_ovf:
     mov x0, x20
@@ -2488,7 +2452,7 @@ Lrk_oc:
     movz x1, #0x2, lsl #16
     mov x2, x24
     mov x3, x25
-    bl l_parse_json_obj
+    bl _pm_parse_json_obj
     cbz x0, Lrk_j_cl
     ldr x1, [x19, #OFF_PCFG_PNAME]
     cbnz x1, Lrk_oc_g
@@ -2522,7 +2486,7 @@ Lrk_pi:
     movz x1, #0x4, lsl #16
     mov x2, x24
     mov x3, x25
-    bl l_parse_json_obj
+    bl _pm_parse_json_obj
     cbz x0, Lrk_j_cl
     mov w1, #CAT_S_j_provs
     bl _pm_jog
@@ -2589,11 +2553,9 @@ Lrk_ovf:
     mov x0, x20
     mov x1, x21
     bl _pm_zero
-    mov w0, #-1
-    b _pm_ep_26
+    b _pm_ep_26_m1
 Lrk_0:
-    mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 
 .globl _pm_catalog_print_models
 .p2align 2

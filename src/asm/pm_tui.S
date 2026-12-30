@@ -91,11 +91,9 @@ _pm_tui_screen_init:
     bl _pm_tui_clear
     mov w9, #1
     strb w9, [x19, #OFF_SCR_FIRST]
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 Ltsi_fail:
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_m1
 
 .globl _pm_tui_screen_resize
 .p2align 2
@@ -580,8 +578,7 @@ _pm_tui_diff_and_emit:
     ldr x9, [x19, #OFF_SCR_FRAMES]
     add x9, x9, #1
     str x9, [x19, #OFF_SCR_FRAMES]
-    mov x0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 Ltde_emit:
     bl _pm_cntvct
     str x0, [sp, #40]

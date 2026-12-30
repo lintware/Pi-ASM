@@ -124,5 +124,4 @@ Lsk_close:
     mov w0, w19
     bl _close
 Lsk_fail:
-    mov x0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0

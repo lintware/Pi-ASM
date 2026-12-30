@@ -272,8 +272,7 @@ Lmbb_mnext:
 Lmbb_end:
     mov w1, #CS_G_J_ARR_END
     bl _pm_bcs19
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .p2align 2
 l_m_parse_chunk:

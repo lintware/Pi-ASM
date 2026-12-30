@@ -852,14 +852,12 @@ l_oa_cb_pasted:
     str wzr, [x21, #OFF_TOA_HAS_PASTE]
     mov x0, x21
     bl _pthread_mutex_unlock
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 Loap_u0:
     mov x0, x21
     bl _pthread_mutex_unlock
 Loap_0:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .p2align 2
 l_oa_worker_fn:
@@ -879,8 +877,7 @@ l_oa_worker_fn:
     str w9, [x19, #OFF_TOA_UI_DIRTY]
     mov x0, x19
     bl _pthread_mutex_unlock
-    mov x0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 
 .p2align 2
 l_login_oauth_cleanup:

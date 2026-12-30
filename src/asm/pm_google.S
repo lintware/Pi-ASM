@@ -95,8 +95,7 @@ Lcpj_go:
     bl _pm_json_parse
     b _pm_ep_24
 Lcpj_null:
-    mov x0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 
 .globl _pm_cl_find_img_user
 .p2align 2
@@ -122,8 +121,7 @@ Lcfiu_ret:
     mov x0, x22
     b _pm_ep_22
 Lcfiu_none:
-    mov x0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .globl _pm_cl_urlencode
 .p2align 2
@@ -316,8 +314,7 @@ Lcsg_done:
 Lcsg_oom:
     mov w9, #1
     str w9, [x19, #OFF_CS_HASERR]
-    mov x0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 
 .globl _pm_cl_slot_find_bidx
 .p2align 2
@@ -378,8 +375,7 @@ Lcsfi_hit:
     mov x0, x25
     b _pm_ep_26
 Lcsfi_no:
-    mov x0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 
 .globl _pm_cl_emit_text
 .p2align 2
@@ -431,8 +427,7 @@ _pm_cl_set_err_obj:
     add x0, x19, #OFF_CS_ERR
     ldp x1, x2, [x20, #OFF_JVAL_STR]
     bl _pm_buf_set
-    mov w0, #1
-    b _pm_ep_20
+    b _pm_ep_20_1
 Lcseo_obj:
     mov x9, x30
     bl _pm_pro_22m
@@ -459,8 +454,7 @@ Lcseo_set:
     ldp x1, x2, [sp]
     bl _pm_buf_set
 Lcseo_yes:
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 Lcseo_no:
     mov w0, #0
     ret
@@ -552,8 +546,7 @@ _pm_cl_abort_if:
     bl _pm_sp
     mov w1, #4
     bl _pm_msg_assistant
-    mov w0, #1
-    b _pm_ep_20
+    b _pm_ep_20_1
 Lcai_no:
     mov w0, #0
     ret
@@ -744,11 +737,9 @@ Lcsob_chkab:
     ldarb w10, [x9]
     cbz w10, Lcsob_ok
 Lcsob_ab:
-    mov w0, #1
-    b _pm_ep_26
+    b _pm_ep_26_1
 Lcsob_ok:
-    mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 
 .globl _pm_cl_sse_end
 .p2align 2
@@ -767,12 +758,69 @@ _pm_cl_sse_end:
     bl _pm_cl_sse_drain
     b _pm_ep_20
 
+.globl _pm_cl_emit_http_err
+.p2align 2
+_pm_cl_emit_http_err:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #48
+    mov x23, x4
+    mov x0, sp
+    mov x1, #256
+    bl _pm_buf_init
+    cbz x22, Lceh_tr
+    sub x9, x22, #200
+    cmp x9, #100
+    b.lo Lceh_tr
+    str x22, [sp, #32]
+    mov x0, sp
+    mov w1, #RS_SCR_HTTP_ERR
+    add x2, sp, #32
+    bl _pm_jemit
+    b Lceh_body
+Lceh_tr:
+    cbz w21, Lceh_body
+    cbz x23, Lceh_tr_def
+    ldrb w9, [x23]
+    cbz w9, Lceh_tr_def
+    mov x0, sp
+    mov x1, x23
+    bl _pm_buf_append_cstr
+    ldr x9, [x20, #(OFF_CS_ERR + OFF_BUF_LEN)]
+    cbz x9, Lceh_emit
+    mov x0, sp
+    mov w1, #CS_COLSP
+    bl _pm_bcs
+    b Lceh_body
+Lceh_tr_def:
+    mov x0, sp
+    mov w1, #RS_ERR_HTTP
+    bl _pm_bcs
+    b Lceh_emit
+Lceh_body:
+    ldp x1, x2, [x20, #OFF_CS_ERR]
+    cbnz x2, Lceh_app
+    ldp x1, x2, [x20, #OFF_CS_RAW]
+    cbz x2, Lceh_emit
+    cmp x2, #240
+    mov x9, #240
+    csel x2, x2, x9, ls
+Lceh_app:
+    mov x0, sp
+    bl _pm_buf_append
+Lceh_emit:
+    mov x0, x19
+    ldr x1, [sp, #OFF_BUF_DATA]
+    bl _pm_cl_make_err
+    mov x0, sp
+    bl _pm_buf_free
+    b _pm_ep_28
+
 .globl _pm_cl_finish
 .p2align 2
 _pm_cl_finish:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #48
     mov x23, x4
     mov x0, x19
     ldr x1, [x20, #OFF_CS_SIG]
@@ -793,49 +841,12 @@ Lcf_noab:
     mov w1, #CS_ERR_NOTERM
     bl _pm_bcs
 Lcf_err:
-    mov x0, sp
-    mov x1, #256
-    bl _pm_buf_init
-    cbz x22, Lcf_err_tr
-    sub x9, x22, #200
-    cmp x9, #100
-    b.lo Lcf_err_tr
-    str x22, [sp, #32]
-    mov x0, sp
-    mov w1, #RS_SCR_HTTP_ERR
-    add x2, sp, #32
-    bl _pm_jemit
-    b Lcf_err_body
-Lcf_err_tr:
-    cbz w21, Lcf_err_body
-    cbz x23, Lcf_err_body
-    ldrb w9, [x23]
-    cbz w9, Lcf_err_body
-    mov x0, sp
-    mov x1, x23
-    bl _pm_buf_append_cstr
-    ldr x9, [x20, #(OFF_CS_ERR + OFF_BUF_LEN)]
-    cbz x9, Lcf_err_emit
-    mov x0, sp
-    mov w1, #CS_COLSP
-    bl _pm_bcs
-Lcf_err_body:
-    ldp x1, x2, [x20, #OFF_CS_ERR]
-    cbnz x2, Lcf_err_app
-    ldp x1, x2, [x20, #OFF_CS_RAW]
-    cbz x2, Lcf_err_emit
-    cmp x2, #240
-    mov x9, #240
-    csel x2, x2, x9, ls
-Lcf_err_app:
-    mov x0, sp
-    bl _pm_buf_append
-Lcf_err_emit:
     mov x0, x19
-    ldr x1, [sp, #OFF_BUF_DATA]
-    bl _pm_cl_make_err
-    mov x0, sp
-    bl _pm_buf_free
+    mov x1, x20
+    mov w2, w21
+    mov x3, x22
+    mov x4, x23
+    bl _pm_cl_emit_http_err
     b _pm_ep_28
 Lcf_ok:
     mov x0, x19
@@ -963,11 +974,9 @@ _pm_cl_check_err_fields:
     mov x0, x19
     bl _pm_cl_set_err_obj
     cbnz w0, Lccef_yes
-    mov w0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 Lccef_yes:
-    mov w0, #1
-    b _pm_ep_20
+    b _pm_ep_20_1
 Lccef_no:
     mov w0, #1
     ret
@@ -1008,8 +1017,7 @@ Lcgec_clr:
     strb wzr, [x21]
     b _pm_ep_24
 Lcgec_0:
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 
 .globl _pm_cl_resolve_key
 .p2align 2
@@ -1121,11 +1129,9 @@ Lgvbs_nx:
     add x21, x21, #1
     b Lgvbs_l
 Lgvbs_yes:
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 Lgvbs_no2:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 Lgvbs_no:
     mov w0, #0
     ret
@@ -1174,8 +1180,7 @@ Lgtf_hit:
     mov x0, x22
     b _pm_ep_24
 Lgtf_no:
-    mov x0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 
 .p2align 2
 l_g_tsig_put:
@@ -1252,8 +1257,7 @@ Lgtg_ul:
     mov w0, w21
     b _pm_ep_22
 Lgtg_no:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .p2align 2
 l_g_req_tcid:
@@ -1276,11 +1280,9 @@ l_g_req_tcid:
     cmp w10, #10
     b.lo Lgrt_yes
 Lgrt_no2:
-    mov w0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 Lgrt_yes:
-    mov w0, #1
-    b _pm_ep_20
+    b _pm_ep_20_1
 Lgrt_no:
     mov w0, #0
     ret
@@ -1307,11 +1309,9 @@ l_g_is_placeholder_key:
     cmp w9, #0x3e
     b.eq Lgpk_yes2
 Lgpk_no2:
-    mov w0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 Lgpk_yes2:
-    mov w0, #1
-    b _pm_ep_20
+    b _pm_ep_20_1
 Lgpk_yes:
     mov w0, #1
     ret
@@ -1330,8 +1330,7 @@ l_g_has_api_ver:
     cset w0, ne
     b _pm_ep_20
 Lghv_yes:
-    mov w0, #1
-    b _pm_ep_20
+    b _pm_ep_20_1
 
 .p2align 2
 l_g_opt_tcid:
@@ -1559,8 +1558,7 @@ Lgbb_mend:
     mov w1, #CS_SCR_G_GEN
     add x2, sp, #104
     bl _pm_jemit19
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .p2align 2
 l_g_handle_obj:
@@ -1837,8 +1835,7 @@ l_raw_collect_cb:
     mov x2, x20
     bl _pm_buf_append
 Lrcc_ok:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .p2align 2
 l_g_token_uri_allowed:
@@ -1874,11 +1871,9 @@ Lgtua_dend:
     cmp w11, #0x2f
     b.ne Lgtua_no
 Lgtua_yes:
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 Lgtua_no:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .p2align 2
 l_g_vertex_adc_token:
@@ -1919,32 +1914,20 @@ Lvat_home:
     bl _strncat
 Lvat_open:
     add x0, sp, #320
-    mov w1, #SYS_O_RDONLY
-    bl _open
-    tbnz w0, #31, Lvat_noadc
-    mov w24, w0
-    mov x0, #1
-    mov x1, #65536
-    bl _calloc
+    add x1, sp, #232
+    mov x2, #0
+    mov x3, #65535
+    bl _pm_auth_read_file_raw
     mov x25, x0
-    cbz x25, Lvat_cls_noadc
-    mov w0, w24
-    mov x1, x25
-    mov x2, #65535
-    bl _read
-    mov x26, x0
-    mov w0, w24
-    bl _close
+    cbz x25, Lvat_noadc
+    ldr x26, [sp, #232]
     cmp x26, #2
     b.lt Lvat_fbuf_noadc
     add x0, sp, #32
     movz x1, #0x4, lsl #16
-    bl _pm_arena_init
-    add x0, sp, #32
-    mov x1, x25
-    mov x2, x26
-    mov x3, #0
-    bl _pm_json_parse
+    mov x2, x25
+    mov x3, x26
+    bl _pm_parse_json_obj
     mov x27, x0
     cbz x27, Lvat_fa_noadc
     mov x0, x27
@@ -2036,7 +2019,7 @@ Lvat_floop:
     add x0, sp, #32
     bl _pm_arena_destroy
     mov x0, x25
-    mov x1, #65536
+    mov x1, x26
     bl _pm_zero_free
     mov w0, #CS_HDR_FORM
     bl _pm_sp
@@ -2063,11 +2046,8 @@ Lvat_floop:
     b.hs Lvat_tok_fail
     add x0, sp, #32
     movz x1, #0x4, lsl #16
-    bl _pm_arena_init
-    add x0, sp, #32
-    ldp x1, x2, [sp, #184]
-    mov x3, #0
-    bl _pm_json_parse
+    ldp x2, x3, [sp, #184]
+    bl _pm_parse_json_obj
     mov x27, x0
     cbz x27, Lvat_tok_fa_fail
     mov x0, x27
@@ -2091,8 +2071,7 @@ Lvat_floop:
     bl _pm_arena_destroy
     add x0, sp, #184
     bl _pm_buf_zero_free
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 Lvat_tok_crlf:
     strb wzr, [x20]
     mov w28, #CS_ERR_CRLF
@@ -2126,7 +2105,7 @@ Lvat_fa_custom:
     add x0, sp, #32
     bl _pm_arena_destroy
     mov x0, x25
-    mov x1, #65536
+    mov x1, x26
     bl _pm_zero_free
     mov w0, w28
     b Lvat_set_err
@@ -2135,12 +2114,9 @@ Lvat_fa_noadc:
     bl _pm_arena_destroy
 Lvat_fbuf_noadc:
     mov x0, x25
-    mov x1, #65536
+    mov x1, x26
     bl _pm_zero_free
     b Lvat_noadc
-Lvat_cls_noadc:
-    mov w0, w24
-    bl _close
 Lvat_noadc:
     mov w0, #CS_V_ERR_ADC
     b Lvat_set_err
@@ -2153,8 +2129,7 @@ Lvat_set_err:
     ldr x2, [sp, #16]
     sub x2, x2, #1
     bl _pm_strcpy_n
-    mov w0, #1
-    b _pm_ep_28
+    b _pm_ep_28_1
 
 .p2align 2
 l_g_append_vpath:

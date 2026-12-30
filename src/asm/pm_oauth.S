@@ -205,8 +205,7 @@ l_jgs_ne:
     cset w0, ne
     b _pm_ep_20
 Ljne_0:
-    mov w0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 
 .p2align 2
 l_cred_fill:
@@ -236,16 +235,14 @@ Lcf_nx:
     add w24, w24, #1
     b Lcf_l
 Lcf_ok:
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 Lcf_long:
     mov x0, x19
     bl _pm_auth_zero_cred
     mov x0, x20
     mov w1, #OS_ST_TOKEN_LONG
     bl l_ui_status
-    mov w0, #-1
-    b _pm_ep_24
+    b _pm_ep_24_m1
 
 .p2align 2
 l_base_url:
@@ -433,72 +430,10 @@ Lb64e_done:
     b _pm_ep_22
 
 .p2align 2
-l_b64url_decode:
-    mov x9, x30
-    bl _pm_pro_26m
-    mov x22, #0
-    mov w23, #0
-    mov w24, #0
-Lb64d_l:
-    cmp x22, x20
-    b.hs Lb64d_ok
-    ldrb w0, [x19, x22]
-    add x22, x22, #1
-    cmp w0, #0x3d
-    b.eq Lb64d_ok
-    bl _pm_b64_val
-    tbnz w0, #31, Lb64d_err
-    lsl w23, w23, #6
-    orr w23, w23, w0
-    add w24, w24, #6
-    cmp w24, #8
-    b.lt Lb64d_l
-    sub w24, w24, #8
-    lsr w1, w23, w24
-    and w1, w1, #0xff
-    mov x0, x21
-    bl _pm_buf_append_char
-    b Lb64d_l
-Lb64d_ok:
-    mov w0, #0
-    b _pm_ep_26
-Lb64d_err:
-    mov w0, #-1
-    b _pm_ep_26
-
-.p2align 2
-l_hex_encode:
-    mov x9, x30
-    bl _pm_pro_22m
-    mov w0, #OS_HEX_LO
-    bl _pm_sp
-    mov x9, x0
-    mov x10, #0
-    mov x11, #0
-Lhe_l:
-    cmp x10, x20
-    b.hs Lhe_done
-    ldrb w12, [x19, x10]
-    lsr w13, w12, #4
-    ldrb w13, [x9, w13, uxtw]
-    strb w13, [x21, x11]
-    add x11, x11, #1
-    and w13, w12, #15
-    ldrb w13, [x9, w13, uxtw]
-    strb w13, [x21, x11]
-    add x11, x11, #1
-    add x10, x10, #1
-    b Lhe_l
-Lhe_done:
-    strb wzr, [x21, x11]
-    mov x0, x11
-    b _pm_ep_22
-
-.p2align 2
 l_gen_uuid_v4:
     mov x9, x30
-    bl _pm_pro_22m
-    sub sp, sp, #32
+    bl _pm_pro_20m
+    sub sp, sp, #16
     mov x0, sp
     mov x1, #16
     bl _arc4random_buf
@@ -510,44 +445,36 @@ l_gen_uuid_v4:
     and w9, w9, #0x3f
     orr w9, w9, #0x80
     strb w9, [sp, #8]
-    mov w0, #OS_HEX_LO
-    bl _pm_sp
-    mov x20, x0
-    mov x21, #0
-    mov x22, #0
-Luuid_l:
-    cmp x21, #16
-    b.hs Luuid_done
-    cmp x21, #4
-    b.eq Luuid_dash
-    cmp x21, #6
-    b.eq Luuid_dash
-    cmp x21, #8
-    b.eq Luuid_dash
-    cmp x21, #10
-    b.ne Luuid_byte
-Luuid_dash:
-    mov w9, #0x2d
-    strb w9, [x19, x22]
-    add x22, x22, #1
-Luuid_byte:
-    ldrb w9, [sp, x21]
-    lsr w10, w9, #4
-    ldrb w10, [x20, w10, uxtw]
-    strb w10, [x19, x22]
-    add x22, x22, #1
-    and w10, w9, #15
-    ldrb w10, [x20, w10, uxtw]
-    strb w10, [x19, x22]
-    add x22, x22, #1
-    add x21, x21, #1
-    b Luuid_l
-Luuid_done:
-    strb wzr, [x19, x22]
+    mov x0, sp
+    mov x1, #16
+    mov x2, x19
+    bl _pm_hex_encode
+    mov x9, #31
+    mov x10, #36
+    strb wzr, [x19, x10]
+    mov w11, #0x2d
+Luuid_d:
+    sub x10, x10, #1
+    ldrb w12, [x19, x9]
+    strb w12, [x19, x10]
+    cmp x9, #20
+    b.eq Luuid_ins
+    cmp x9, #16
+    b.eq Luuid_ins
+    cmp x9, #12
+    b.eq Luuid_ins
+    cmp x9, #8
+    b.ne Luuid_nx
+Luuid_ins:
+    sub x10, x10, #1
+    strb w11, [x19, x10]
+Luuid_nx:
+    subs x9, x9, #1
+    b.ge Luuid_d
     mov x0, sp
     mov x1, #16
     bl _pm_zero
-    b _pm_ep_22
+    b _pm_ep_20
 
 .p2align 2
 l_pkce_gen:
@@ -750,14 +677,12 @@ Lqg_chk:
     sub x1, x1, #1
     mov x2, x22
     bl l_url_decode
-    mov w0, #1
-    b _pm_ep_28
+    b _pm_ep_28_1
 Lqg_nx:
     add x25, x26, #1
     b Lqg_l
 Lqg_no:
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .p2align 2
 l_scope_has_token:
@@ -800,11 +725,9 @@ Lsht_nx:
     mov x24, x25
     b Lsht_skip
 Lsht_yes:
-    mov w0, #1
-    b _pm_ep_26
+    b _pm_ep_26_1
 Lsht_no:
-    mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 
 .p2align 2
 l_has_ctrl_chars:
@@ -908,21 +831,12 @@ Lgcd_rd_ok:
     mov x21, x0
     ldr x22, [sp, #88]
     add x0, sp, #0
-    lsl x1, x22, #4
-    movz x9, #1, lsl #16
-    add x1, x1, x9
-    bl _pm_arena_init
-    cbnz w0, Lgcd_free_f
-    add x0, sp, #0
-    mov x1, x21
-    mov x2, x22
-    mov x3, #0
-    bl _pm_json_parse
+    mov x1, #0
+    mov x2, x21
+    mov x3, x22
+    bl _pm_parse_json_obj
     mov x24, x0
     cbz x24, Lgcd_free_a
-    ldr w9, [x24, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Lgcd_free_a
     mov x0, x24
     mov w1, #OS_K_DEVID
     add x2, sp, #32
@@ -1068,11 +982,9 @@ Luit_test_http:
     bl _pm_sstarts
     cbnz w0, Luit_yes
 Luit_no:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 Luit_yes:
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 
 .p2align 2
 l_open_browser:
@@ -1151,8 +1063,7 @@ Lasl_l:
     bl _usleep
     b Lasl_l
 Lasl_ok:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 Lasl_ab:
     mov w0, #-2
     b _pm_ep_22
@@ -1201,11 +1112,9 @@ Lhc_nul:
     ldr x9, [x21, #OFF_BUF_DATA]
     strb wzr, [x9, x23]
     str x23, [x21, #OFF_BUF_LEN]
-    mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 Lhc_err:
-    mov w0, #1
-    b _pm_ep_26
+    b _pm_ep_26_1
 
 .p2align 2
 l_http_to_watch:
@@ -1229,8 +1138,7 @@ Lhtw_trig:
     mov w10, #1
     stlrb w10, [x19]
 Lhtw_done:
-    mov x0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 
 .p2align 2
 l_http_do_to:
@@ -1293,14 +1201,12 @@ Lhdt_nojoin:
     add x9, sp, #288
     ldarb w10, [x9]
     cbnz w10, Lhdt_err
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 Lhdt_ab:
     mov w0, #-2
     b _pm_ep_28
 Lhdt_err:
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_m1
 
 .p2align 2
 l_http_do:
@@ -1340,27 +1246,9 @@ Lhd2_ret:
 
 .p2align 2
 l_json_parse_resp:
-    mov x9, x30
-    bl _pm_pro_22m
-    ldr x9, [x20, #OFF_BUF_LEN]
-    lsl x1, x9, #4
-    movz x10, #1, lsl #16
-    add x1, x1, x10
-    mov x0, x19
-    bl _pm_arena_init
-    cbnz w0, Ljpr_null
-    mov x0, x19
-    ldp x1, x2, [x20, #OFF_BUF_DATA]
-    mov x3, #0
-    bl _pm_json_parse
-    cbz x0, Ljpr_null
-    ldr w9, [x0, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Ljpr_null
-    b _pm_ep_22
-Ljpr_null:
-    mov x0, #0
-    b _pm_ep_22
+    ldp x2, x3, [x1, #OFF_BUF_DATA]
+    mov x1, #0
+    b _pm_parse_json_obj
 
 .p2align 2
 l_json_pos_num:
@@ -1386,11 +1274,9 @@ l_json_num_checked:
 Ljpn_ok:
     fcvtzs x9, d0
     str x9, [x21]
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 Ljpn_no:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .p2align 2
 l_json_nonneg_num_or_str:
@@ -1445,11 +1331,9 @@ Ljnns_end:
     cbz w14, Ljnns_no
     str x13, [x21]
 Ljnns_ok:
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 Ljnns_no:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .p2align 2
 l_cb_host_port:
@@ -1508,6 +1392,12 @@ l_dev_show:
 l_cb_show_and_wait:
     mov x9, x30
     bl _pm_pro_24m
+    mov x23, x4
+    str x19, [x21, #OFF_CB_UI]
+    str x22, [x21, #OFF_CB_SIG]
+    mov w9, #1000
+    mul x9, x23, x9
+    str x9, [x21, #OFF_CB_TIMEOUT]
     mov x0, x19
     mov x1, x20
     mov x2, #0
@@ -1533,6 +1423,42 @@ Lcsw_ret:
     b _pm_ep_24
 
 .p2align 2
+l_poll_fd:
+    sub sp, sp, #16
+    stp x29, x30, [sp, #0]
+    sub sp, sp, #16
+    str w0, [sp, #0]
+    mov w9, #SYS_POLLIN
+    str w9, [sp, #4]
+    mov x0, sp
+    mov w2, w1
+    mov w1, #1
+    bl _poll
+    add sp, sp, #16
+    ldp x29, x30, [sp], #16
+    ret
+
+.p2align 2
+l_sock_setup:
+    mov x9, x30
+    bl _pm_pro_20m
+    sub sp, sp, #16
+    mov w0, w19
+    mov w1, #SYS_F_SETFD
+    mov x9, #SYS_FD_CLOEXEC
+    str x9, [sp, #0]
+    bl _fcntl
+    mov w9, #1
+    str w9, [sp, #0]
+    mov w0, w19
+    mov w1, #SYS_SOL_SOCKET
+    mov w2, #SYS_SO_NOSIGPIPE
+    mov x3, sp
+    mov w4, #4
+    bl _setsockopt
+    b _pm_ep_20
+
+.p2align 2
 l_cb_start:
     mov x9, x30
     bl _pm_pro_26m
@@ -1551,23 +1477,12 @@ Lcbs_sock:
     cmp w0, #0
     b.lt Lcbs_err
     mov w24, w0
-    mov w1, #SYS_F_SETFD
-    sub sp, sp, #16
-    mov x9, #SYS_FD_CLOEXEC
-    str x9, [sp, #0]
-    bl _fcntl
-    add sp, sp, #16
+    bl l_sock_setup
     mov w9, #1
     str w9, [sp, #0]
     mov w0, w24
     mov w1, #SYS_SOL_SOCKET
     mov w2, #SYS_SO_REUSEADDR
-    add x3, sp, #0
-    mov w4, #4
-    bl _setsockopt
-    mov w0, w24
-    mov w1, #SYS_SOL_SOCKET
-    mov w2, #SYS_SO_NOSIGPIPE
     add x3, sp, #0
     mov w4, #4
     bl _setsockopt
@@ -1615,8 +1530,7 @@ Lcbs_bind:
     bl _fcntl
     add sp, sp, #16
     str w24, [x21]
-    mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 Lcbs_close_err:
     bl ___error
     ldr w25, [x0]
@@ -1630,8 +1544,7 @@ Lcbs_sterr:
     cbz x23, Lcbs_retm1
     str w25, [x23]
 Lcbs_retm1:
-    mov w0, #-1
-    b _pm_ep_26
+    b _pm_ep_26_m1
 
 .p2align 2
 l_send_http_cstr:
@@ -1677,13 +1590,9 @@ Lcdh_poll:
     movz x9, #1, lsl #16
     cmp x22, x9
     b.hs Lcdh_done
-    str w19, [sp, #0]
-    mov w9, #SYS_POLLIN
-    str w9, [sp, #4]
-    add x0, sp, #0
-    mov w1, #1
-    mov w2, #100
-    bl _poll
+    mov w0, w19
+    mov w1, #100
+    bl l_poll_fd
     cmp w0, #0
     b.le Lcdh_done
     mov w0, w19
@@ -1728,26 +1637,87 @@ Lcre_send:
     b _pm_ep_22
 
 .p2align 2
+l_cb_chk_state:
+    mov x9, x30
+    bl _pm_pro_24m
+    mov x23, x4
+    ldr x24, [x21, #OFF_CB_STATE]
+    cbz x24, Lccs_ok
+    mov x0, x19
+    mov x1, x20
+    mov w2, #OS_P_STATE
+    mov x3, x23
+    bl l_query_get
+    cbnz w0, Lccs_cmp
+    cbnz w22, Lccs_bad
+    b Lccs_ok
+Lccs_cmp:
+    ldp x0, x1, [x23, #OFF_BUF_DATA]
+    mov x2, x24
+    bl _pm_str_eq_c
+    cbz w0, Lccs_bad
+Lccs_ok:
+    b _pm_ep_24_0
+Lccs_bad:
+    b _pm_ep_24_m1
+
+.p2align 2
+l_cb_chk_err:
+    mov x9, x30
+    bl _pm_pro_24m
+    mov x0, x19
+    mov x1, x20
+    mov w2, #OS_P_ERROR
+    mov x3, x22
+    bl l_query_get
+    cbz w0, Lcce_no
+    ldr x9, [x22, #OFF_BUF_LEN]
+    cbz x9, Lcce_no
+    ldr x0, [x21, #OFF_CB_UI]
+    ldp x1, x2, [x22, #OFF_BUF_DATA]
+    bl l_cb_report_err_str
+    b _pm_ep_24_1
+Lcce_no:
+    b _pm_ep_24_0
+
+.p2align 2
+l_cb_get_code_cid:
+    mov x9, x30
+    bl _pm_pro_22m
+    mov x0, x19
+    mov x1, x20
+    mov w2, #OS_P_CODE
+    ldr x3, [x21, #OFF_CB_CODE]
+    bl l_query_get
+    cbz w0, Lcgcc_bad
+    ldr x9, [x21, #OFF_CB_CODE]
+    ldr x9, [x9, #OFF_BUF_LEN]
+    cbz x9, Lcgcc_bad
+    ldrh w9, [x21, #OFF_CB_FLAGS]
+    tst w9, #CB_FL_REQ_CID
+    b.eq Lcgcc_ok
+    mov x0, x19
+    mov x1, x20
+    mov w2, #OS_P_CID
+    ldr x3, [x21, #OFF_CB_CID]
+    bl l_query_get
+    cbz w0, Lcgcc_bad
+    ldr x9, [x21, #OFF_CB_CID]
+    ldr x9, [x9, #OFF_BUF_LEN]
+    cbz x9, Lcgcc_bad
+Lcgcc_ok:
+    b _pm_ep_22_0
+Lcgcc_bad:
+    b _pm_ep_22_m1
+
+.p2align 2
 l_cb_handle_client:
     mov x9, x30
     bl _pm_pro_28m
     sub sp, sp, #4096
     sub sp, sp, #128
     mov w0, w19
-    mov w1, #SYS_F_SETFD
-    sub sp, sp, #16
-    mov x9, #SYS_FD_CLOEXEC
-    str x9, [sp, #0]
-    bl _fcntl
-    mov w9, #1
-    str w9, [sp, #0]
-    mov w0, w19
-    mov w1, #SYS_SOL_SOCKET
-    mov w2, #SYS_SO_NOSIGPIPE
-    add x3, sp, #0
-    mov w4, #4
-    bl _setsockopt
-    add sp, sp, #16
+    bl l_sock_setup
     bl _pm_now_ms
     add x21, x0, #2000
     mov x22, #0
@@ -1760,14 +1730,9 @@ Lchc_rd:
     b.le Lchc_keep
     mov x10, #50
     cmp x9, x10
-    csel x9, x10, x9, hi
-    str w19, [sp, #0]
-    mov w10, #SYS_POLLIN
-    str w10, [sp, #4]
-    add x0, sp, #0
-    mov w1, #1
-    mov w2, w9
-    bl _poll
+    csel w1, w10, w9, hi
+    mov w0, w19
+    bl l_poll_fd
     cmp w0, #0
     b.lt Lchc_keep
     b.eq Lchc_rd
@@ -1856,56 +1821,28 @@ Lchc_chk_path:
     add x0, sp, #16
     mov x1, #128
     bl _pm_buf_init
-    ldr x26, [x20, #OFF_CB_STATE]
-    cbz x26, Lchc_chk_err
     mov x0, x27
     mov x1, x28
-    mov w2, #OS_P_STATE
-    add x3, sp, #16
-    bl l_query_get
-    cbz w0, Lchc_400_state
-    ldp x0, x1, [sp, #(16 + OFF_BUF_DATA)]
-    mov x2, x26
-    bl _pm_str_eq_c
-    cbz w0, Lchc_400_state
-Lchc_chk_err:
+    mov x2, x20
+    mov w3, #1
+    add x4, sp, #16
+    bl l_cb_chk_state
+    cbnz w0, Lchc_400_state
     mov x0, x27
     mov x1, x28
-    mov w2, #OS_P_ERROR
+    mov x2, x20
     add x3, sp, #16
-    bl l_query_get
+    bl l_cb_chk_err
     cbz w0, Lchc_get_code
-    ldr x9, [sp, #(16 + OFF_BUF_LEN)]
-    cbz x9, Lchc_get_code
-    ldr x0, [x20, #OFF_CB_UI]
-    ldp x1, x2, [sp, #(16 + OFF_BUF_DATA)]
-    bl l_cb_report_err_str
     mov w1, #OS_HTTP_400_BAD
     mov w26, #-1
     b Lchc_send_free
 Lchc_get_code:
     mov x0, x27
     mov x1, x28
-    mov w2, #OS_P_CODE
-    ldr x3, [x20, #OFF_CB_CODE]
-    bl l_query_get
-    cbz w0, Lchc_400_bad
-    ldr x9, [x20, #OFF_CB_CODE]
-    ldr x9, [x9, #OFF_BUF_LEN]
-    cbz x9, Lchc_400_bad
-    ldrh w9, [x20, #OFF_CB_FLAGS]
-    tst w9, #CB_FL_REQ_CID
-    b.eq Lchc_200
-    mov x0, x27
-    mov x1, x28
-    mov w2, #OS_P_CID
-    ldr x3, [x20, #OFF_CB_CID]
-    bl l_query_get
-    cbz w0, Lchc_400_bad
-    ldr x9, [x20, #OFF_CB_CID]
-    ldr x9, [x9, #OFF_BUF_LEN]
-    cbz x9, Lchc_400_bad
-Lchc_200:
+    mov x2, x20
+    bl l_cb_get_code_cid
+    cbnz w0, Lchc_400_bad
     mov w1, #OS_HTTP_200
     mov w26, #0
     b Lchc_send_free
@@ -1932,13 +1869,9 @@ Lchc_fin:
     mov w0, w19
     mov w1, #SYS_SHUT_WR
     bl _shutdown
-    str w19, [sp, #0]
-    mov w9, #SYS_POLLIN
-    str w9, [sp, #4]
-    add x0, sp, #0
-    mov w1, #1
-    mov w2, #50
-    bl _poll
+    mov w0, w19
+    mov w1, #50
+    bl l_poll_fd
     cmp w0, #0
     b.le Lchc_cl
     mov w0, w19
@@ -2099,51 +2032,23 @@ Lpm_uq_tr:
 Lpm_uq_go:
     mov x0, x24
     mov x1, x25
-    mov w2, #OS_P_ERROR
+    mov x2, x20
     add x3, sp, #0
-    bl l_query_get
-    cbz w0, Lpm_uq_st
-    ldr x9, [sp, #OFF_BUF_LEN]
-    cbz x9, Lpm_uq_st
-    ldr x0, [x20, #OFF_CB_UI]
-    ldp x1, x2, [sp, #OFF_BUF_DATA]
-    bl l_cb_report_err_str
-    b Lpm_err_buf
-Lpm_uq_st:
-    ldr x26, [x20, #OFF_CB_STATE]
-    cbz x26, Lpm_uq_code
+    bl l_cb_chk_err
+    cbnz w0, Lpm_err_buf
     mov x0, x24
     mov x1, x25
-    mov w2, #OS_P_STATE
-    add x3, sp, #0
-    bl l_query_get
-    cbnz w0, Lpm_uq_stcmp
-    tst w22, #CB_FL_STRICT_PFX
-    b.ne Lpm_state_err
-    b Lpm_uq_code
-Lpm_uq_stcmp:
-    ldp x0, x1, [sp, #OFF_BUF_DATA]
-    mov x2, x26
-    bl _pm_str_eq_c
-    cbz w0, Lpm_state_err
-Lpm_uq_code:
+    mov x2, x20
+    and w3, w22, #CB_FL_STRICT_PFX
+    add x4, sp, #0
+    bl l_cb_chk_state
+    cbnz w0, Lpm_state_err
     mov x0, x24
     mov x1, x25
-    mov w2, #OS_P_CODE
-    ldr x3, [x20, #OFF_CB_CODE]
-    bl l_query_get
-    cbz w0, Lpm_err_buf
-    tst w22, #CB_FL_REQ_CID
-    b.eq Lpm_chk_clen
-    mov x0, x24
-    mov x1, x25
-    mov w2, #OS_P_CID
-    ldr x3, [x20, #OFF_CB_CID]
-    bl l_query_get
-    cbz w0, Lpm_err_buf
-    ldr x9, [x20, #OFF_CB_CID]
-    ldr x9, [x9, #OFF_BUF_LEN]
-    cbz x9, Lpm_err_buf
+    mov x2, x20
+    bl l_cb_get_code_cid
+    cbnz w0, Lpm_err_buf
+    b Lpm_ok
 Lpm_chk_clen:
     ldr x9, [x20, #OFF_CB_CODE]
     ldr x9, [x9, #OFF_BUF_LEN]
@@ -2151,8 +2056,7 @@ Lpm_chk_clen:
 Lpm_ok:
     add x0, sp, #0
     bl _pm_buf_zero_free
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 Lpm_state_err:
     mov w1, #OS_ST_STATE_ERR
     b Lpm_ui_err
@@ -2165,8 +2069,7 @@ Lpm_err_buf:
     add x0, sp, #0
     bl _pm_buf_zero_free
 Lpm_err:
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_m1
 
 .p2align 2
 l_cb_wait:
@@ -2216,13 +2119,9 @@ Lcbw_plong:
 Lcbw_poll:
     ldr w24, [x19, #OFF_CB_FD]
     tbnz w24, #31, Lcbw_sleep
-    str w24, [sp, #0]
-    mov w9, #SYS_POLLIN
-    str w9, [sp, #4]
-    add x0, sp, #0
-    mov w1, #1
-    mov w2, #50
-    bl _poll
+    mov w0, w24
+    mov w1, #50
+    bl l_poll_fd
     cmp w0, #0
     b.le Lcbw_time
     mov w0, w24
@@ -2265,8 +2164,7 @@ Lcbw_ret:
     mov w0, w24
     b _pm_ep_28
 Lcbw_err0:
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_m1
 
 .p2align 2
 l_device_poll:
@@ -2358,102 +2256,15 @@ Ldp_to:
     mov w1, #OS_ST_TIMEOUT
     bl l_ui_status
 Ldp_err:
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_m1
 Ldp_ok:
-    mov w0, #0
-    b _pm_ep_28
-
-.p2align 2
-l_codex_extract_acct:
-    mov x9, x30
-    bl _pm_pro_28m
-    sub sp, sp, #80
-    mov x23, #0
-Lcea_d1:
-    cmp x23, x20
-    b.hs Lcea_err
-    ldrb w9, [x19, x23]
-    cmp w9, #0x2e
-    b.eq Lcea_f1
-    add x23, x23, #1
-    b Lcea_d1
-Lcea_f1:
-    add x24, x23, #1
-    mov x25, x24
-Lcea_d2:
-    cmp x25, x20
-    b.hs Lcea_err
-    ldrb w9, [x19, x25]
-    cmp w9, #0x2e
-    b.eq Lcea_f2
-    add x25, x25, #1
-    b Lcea_d2
-Lcea_f2:
-    sub x26, x25, x24
-    cbz x26, Lcea_err
-    add x9, x25, #1
-    cmp x9, x20
-    b.hs Lcea_err
-Lcea_d3:
-    cmp x9, x20
-    b.hs Lcea_dec
-    ldrb w10, [x19, x9]
-    cmp w10, #0x2e
-    b.eq Lcea_err
-    add x9, x9, #1
-    b Lcea_d3
-Lcea_dec:
-    add x0, sp, #0
-    mov w1, #1
-    bl l_sec_buf_init_n
-    add x0, x19, x24
-    mov x1, x26
-    add x2, sp, #0
-    bl l_b64url_decode
-    cbnz w0, Lcea_err_b
-    add x0, sp, #24
-    add x1, sp, #0
-    bl l_json_parse_resp
-    mov x27, x0
-    cbz x27, Lcea_err_a
-    mov x0, x27
-    mov w1, #OS_CODEX_JWT_CLAIM
-    bl _pm_jog
-    cbz x0, Lcea_err_a
-    ldr w9, [x0, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Lcea_err_a
-    mov w1, #OS_CODEX_JWT_ACCT
-    add x2, sp, #56
-    bl l_jgs_ne
-    cbz w0, Lcea_err_a
-    mov x0, x21
-    ldp x1, x2, [sp, #56]
-    bl _pm_buf_set
-    mov w22, #0
-    b Lcea_fin_a
-Lcea_err_a:
-    mov w22, #-1
-Lcea_fin_a:
-    add x0, sp, #24
-    bl _pm_arena_zero_destroy
-    add x0, sp, #0
-    bl _pm_buf_zero_free
-    mov w0, w22
-    b _pm_ep_28
-Lcea_err_b:
-    add x0, sp, #0
-    bl _pm_buf_zero_free
-Lcea_err:
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .p2align 2
 l_codex_parse_token:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #128
+    sub sp, sp, #368
     add x0, sp, #0
     mov x1, x19
     bl l_json_parse_resp
@@ -2471,21 +2282,19 @@ l_codex_parse_token:
     cbz w0, Lcpt_err_a
     mov x0, x23
     mov w1, #OS_JK_EXPIRES
-    add x2, sp, #120
+    add x2, sp, #352
     bl l_json_pos_num
     cbz w0, Lcpt_err_a
-    add x0, sp, #96
-    mov x1, #128
-    bl _pm_buf_init
     ldp x0, x1, [sp, #32]
     add x2, sp, #96
-    bl l_codex_extract_acct
-    cbnz w0, Lcpt_err_b
-    ldp x9, x10, [sp, #(96 + OFF_BUF_DATA)]
-    stp x9, x10, [sp, #64]
+    mov x3, #CAP_AC_EXTRA_ID
+    bl _pm_extract_chatgpt_acct
+    cbz x0, Lcpt_err_a
+    add x9, sp, #96
+    stp x9, x0, [sp, #64]
     stp xzr, xzr, [sp, #80]
     bl _pm_now_ms
-    ldr x9, [sp, #120]
+    ldr x9, [sp, #352]
     mov w10, #1000
     madd x2, x9, x10, x0
     mov x0, x20
@@ -2493,12 +2302,9 @@ l_codex_parse_token:
     add x3, sp, #32
     bl l_cred_fill
     mov w22, w0
-    b Lcpt_fin_b
-Lcpt_err_b:
-    mov w22, #-1
-Lcpt_fin_b:
     add x0, sp, #96
-    bl _pm_buf_zero_free
+    mov x1, #CAP_AC_EXTRA_ID
+    bl _pm_zero
     b Lcpt_fin_a
 Lcpt_err_a:
     mov w22, #-1
@@ -2573,7 +2379,7 @@ l_login_codex_browser:
     add x0, sp, #288
     mov x1, #16
     add x2, sp, #304
-    bl l_hex_encode
+    bl _pm_hex_encode
     add x0, sp, #288
     mov x1, #16
     bl _pm_zero
@@ -2628,17 +2434,14 @@ Llcb_redir:
     add x9, sp, #304
     str x9, [sp, #(72 + OFF_CB_STATE)]
     str xzr, [sp, #(72 + OFF_CB_PFX)]
-    str x19, [sp, #(72 + OFF_CB_UI)]
-    str x20, [sp, #(72 + OFF_CB_SIG)]
-    movz x9, #0x000d, lsl #16
-    movk x9, #0xbba0
-    str x9, [sp, #(72 + OFF_CB_TIMEOUT)]
     add x9, sp, #48
     str x9, [sp, #(72 + OFF_CB_CODE)]
     str xzr, [sp, #(72 + OFF_CB_CID)]
     mov x0, x19
     ldr x1, [sp, #(0 + OFF_BUF_DATA)]
     add x2, sp, #72
+    mov x3, x20
+    mov w4, #900
     bl l_cb_show_and_wait
     mov w24, w0
     cbnz w24, Llcb_fin
@@ -3076,11 +2879,6 @@ Llcg_redir:
     str x9, [sp, #(144 + OFF_CB_STATE)]
     ldr x9, [sp, #(24 + OFF_BUF_DATA)]
     str x9, [sp, #(144 + OFF_CB_PFX)]
-    str x19, [sp, #(144 + OFF_CB_UI)]
-    str x20, [sp, #(144 + OFF_CB_SIG)]
-    movz x9, #0x000d, lsl #16
-    movk x9, #0xbba0
-    str x9, [sp, #(144 + OFF_CB_TIMEOUT)]
     add x9, sp, #48
     str x9, [sp, #(144 + OFF_CB_CODE)]
     add x9, sp, #72
@@ -3088,6 +2886,8 @@ Llcg_redir:
     mov x0, x19
     ldr x1, [sp, #(0 + OFF_BUF_DATA)]
     add x2, sp, #144
+    mov x3, x20
+    mov w4, #900
     bl l_cb_show_and_wait
     mov w24, w0
     cbnz w24, Llcg_fin
@@ -3457,6 +3257,31 @@ Lmmk_fin:
     b _pm_ep_28
 
 .p2align 2
+l_try_uri:
+    mov x9, x30
+    bl _pm_pro_22m
+    sub sp, sp, #16
+    mov x2, sp
+    bl _pm_jgs
+    cbz w0, Ltu_miss
+    ldp x1, x2, [sp]
+    cbz x2, Ltu_emp
+    mov x0, x21
+    bl _pm_buf_set
+    ldr x0, [x21, #OFF_BUF_DATA]
+    mov w1, w22
+    bl l_url_is_trusted
+    mov w9, #2
+    mov w10, #-1
+    cmp w0, #0
+    csel w0, w9, w10, ne
+    b _pm_ep_22
+Ltu_emp:
+    b _pm_ep_22_1
+Ltu_miss:
+    b _pm_ep_22_0
+
+.p2align 2
 l_login_std_device:
     mov x9, x30
     bl _pm_pro_28m
@@ -3526,73 +3351,52 @@ Llsd_post:
     ldrb w25, [x24, #OFF_DD_URIM]
     cmp w25, #2
     b.eq Llsd_uri_meta
+    cmp w25, #0
+    cset w26, eq
     mov x0, x23
     mov w1, #OS_JK_VERIF_URI
-    add x2, sp, #272
-    bl _pm_jgs
+    add x2, sp, #120
+    mov w3, w26
+    bl l_try_uri
     cbz w0, Llsd_err_a
-    cbnz w25, Llsd_uri_app0
-    ldr x9, [sp, #280]
-    cbz x9, Llsd_err_a
-Llsd_uri_app0:
-    add x0, sp, #120
-    ldp x1, x2, [sp, #272]
-    bl _pm_buf_set
-    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
-    cmp w25, #0
-    cset w1, eq
-    bl l_url_is_trusted
-    cbz w0, Llsd_bad_uri
+    tbnz w0, #31, Llsd_bad_uri
+    cmp w0, #1
+    b.ne Llsd_uri_c
+    cbz w25, Llsd_err_a
+    b Llsd_bad_uri
+Llsd_uri_c:
     cmp w25, #3
     b.eq Llsd_uri_ok
     mov x0, x23
     mov w1, #OS_JK_VERIF_URIC
-    add x2, sp, #272
-    bl _pm_jgs
-    cbnz w0, Llsd_uri_cgot
+    add x2, sp, #120
+    mov w3, w26
+    bl l_try_uri
+    tbnz w0, #31, Llsd_bad_uri
+    cbnz w0, Llsd_uri_c1
     cmp w25, #1
     b.eq Llsd_err_a
     b Llsd_uri_ok
-Llsd_uri_cgot:
-    cbnz w25, Llsd_uri_cset
-    ldr x9, [sp, #280]
-    cbz x9, Llsd_uri_ok
-Llsd_uri_cset:
-    add x0, sp, #120
-    ldp x1, x2, [sp, #272]
-    bl _pm_buf_set
-    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
-    cmp w25, #0
-    cset w1, eq
-    bl l_url_is_trusted
-    cbz w0, Llsd_bad_uri
-    b Llsd_uri_ok
+Llsd_uri_c1:
+    cmp w0, #1
+    b.ne Llsd_uri_ok
+    cbz w25, Llsd_uri_ok
+    b Llsd_bad_uri
 Llsd_uri_meta:
     mov x0, x23
     mov w1, #OS_JK_VERIF_URIC
-    add x2, sp, #272
-    bl l_jgs_ne
-    cbz w0, Llsd_meta_vu
-    add x0, sp, #120
-    ldp x1, x2, [sp, #272]
-    bl _pm_buf_set
-    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
-    mov w1, #0
-    bl l_url_is_trusted
-    cbnz w0, Llsd_uri_ok
-Llsd_meta_vu:
+    add x2, sp, #120
+    mov w3, #0
+    bl l_try_uri
+    cmp w0, #2
+    b.eq Llsd_uri_ok
     mov x0, x23
     mov w1, #OS_JK_VERIF_URI
-    add x2, sp, #272
-    bl _pm_jgs
-    cbz w0, Llsd_bad_uri
-    add x0, sp, #120
-    ldp x1, x2, [sp, #272]
-    bl _pm_buf_set
-    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
-    mov w1, #0
-    bl l_url_is_trusted
-    cbz w0, Llsd_bad_uri
+    add x2, sp, #120
+    mov w3, #0
+    bl l_try_uri
+    cmp w0, #2
+    b.ne Llsd_bad_uri
 Llsd_uri_ok:
     ldrh w9, [x24, #OFF_DD_EXP]
     str x9, [sp, #296]
@@ -3736,8 +3540,7 @@ Lrm_fin:
     mov w0, w21
     b _pm_ep_26
 Lrm_err0:
-    mov w0, #-1
-    b _pm_ep_26
+    b _pm_ep_26_m1
 
 .p2align 2
 l_refresh_std:
@@ -3928,8 +3731,7 @@ Lrs_fin:
     mov w0, w21
     b _pm_ep_28
 Lrs_err0:
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_m1
 
 .p2align 2
 l_login_openrouter:
@@ -3990,17 +3792,14 @@ l_login_openrouter:
     str x9, [sp, #(144 + OFF_CB_PATH)]
     str xzr, [sp, #(144 + OFF_CB_STATE)]
     str xzr, [sp, #(144 + OFF_CB_PFX)]
-    str x19, [sp, #(144 + OFF_CB_UI)]
-    str x20, [sp, #(144 + OFF_CB_SIG)]
-    movz x9, #0x0004, lsl #16
-    movk x9, #0x93e0
-    str x9, [sp, #(144 + OFF_CB_TIMEOUT)]
     add x9, sp, #48
     str x9, [sp, #(144 + OFF_CB_CODE)]
     str xzr, [sp, #(144 + OFF_CB_CID)]
     mov x0, x19
     ldr x1, [sp, #(0 + OFF_BUF_DATA)]
     add x2, sp, #144
+    mov x3, x20
+    mov w4, #300
     bl l_cb_show_and_wait
     mov w24, w0
     cbnz w24, Llor_fin
@@ -4190,17 +3989,14 @@ Llrb_cutq_d:
     add x9, sp, #320
     str x9, [sp, #(144 + OFF_CB_STATE)]
     str xzr, [sp, #(144 + OFF_CB_PFX)]
-    str x19, [sp, #(144 + OFF_CB_UI)]
-    str x20, [sp, #(144 + OFF_CB_SIG)]
-    movz x9, #0x000d, lsl #16
-    movk x9, #0xbba0
-    str x9, [sp, #(144 + OFF_CB_TIMEOUT)]
     add x9, sp, #48
     str x9, [sp, #(144 + OFF_CB_CODE)]
     str xzr, [sp, #(144 + OFF_CB_CID)]
     mov x0, x19
     ldr x1, [sp, #(0 + OFF_BUF_DATA)]
     add x2, sp, #144
+    mov x3, x20
+    mov w4, #900
     bl l_cb_show_and_wait
     mov w24, w0
     cbnz w24, Llrb_fin
@@ -4323,8 +4119,7 @@ Loal_unsup:
     mov w1, #OS_ST_UNSUP
     bl l_ui_status
 Loal_err:
-    mov w0, #-1
-    b _pm_ep_24
+    b _pm_ep_24_m1
 
 .globl _pm_oauth_refresh
 .p2align 2
@@ -4388,8 +4183,6 @@ Loar_meta:
     bl l_refresh_meta
     b _pm_ep_24
 Loar_or:
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 Loar_err:
-    mov w0, #-1
-    b _pm_ep_24
+    b _pm_ep_24_m1

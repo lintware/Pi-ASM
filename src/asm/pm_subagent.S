@@ -86,8 +86,7 @@ l_parse_sub_item:
     cbz x1, Lpsi_no
     bl _strndup
     str x0, [x20, #OFF_SSPEC_PROMPT]
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 Lpsi_obj:
     cmp w0, #5
     b.ne Lpsi_no
@@ -105,11 +104,9 @@ Lpsi_got:
     mov w1, #RS_K_NAME
     bl l_jdup_ne
     str x0, [x20, #OFF_SSPEC_NAME]
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 Lpsi_no:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 Lpsi_0:
     mov w0, #0
     ret
@@ -277,11 +274,9 @@ Ltpa_nw:
     add x22, x22, #1
     b Ltpa_st
 Ltpa_y:
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 Ltpa_n:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .p2align 2
 l_pool_worker_main:
@@ -362,8 +357,7 @@ Lpwm_ul:
     bl _pthread_mutex_unlock
     b Lpwm_lp
 Lpwm_qt:
-    mov x0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .globl _pm_subagent_pool_create
 .p2align 2
@@ -448,8 +442,7 @@ Lspc_fl:
     bl _free
     ldr x0, [sp, #8]
     bl _free
-    mov x0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .globl _pm_subagent_pool_destroy
 .p2align 2
@@ -601,8 +594,7 @@ Lsrb_wd:
     mov x0, x28
     bl _pthread_cond_destroy
 Lsrb_ok:
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .globl _pm_subagent_results_free
 .p2align 2

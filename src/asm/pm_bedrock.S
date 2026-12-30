@@ -9,28 +9,9 @@
 
 .p2align 2
 l_b_hex32:
-    mov x9, x30
-    bl _pm_pro_22m
-    mov w0, #CS_B_HEX
-    bl _pm_sp
-    mov x21, x0
-    mov x22, #0
-Lbh_l:
-    ldrb w9, [x19, x22]
-    lsr w10, w9, #4
-    and w10, w10, #15
-    ldrb w10, [x21, x10]
-    and w11, w9, #15
-    ldrb w11, [x21, x11]
-    lsl x12, x22, #1
-    strb w10, [x20, x12]
-    add x12, x12, #1
-    strb w11, [x20, x12]
-    add x22, x22, #1
-    cmp x22, #32
-    b.lo Lbh_l
-    strb wzr, [x20, #64]
-    b _pm_ep_22
+    mov x2, x1
+    mov x1, #32
+    b _pm_hex_encode
 
 .p2align 2
 l_b_sha256_hex:
@@ -122,26 +103,17 @@ Lbt_d:
 l_b_read_ini:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #32
+    sub sp, sp, #48
     str x4, [sp, #0]
     strb wzr, [x22]
     mov x0, x19
-    mov w1, #SYS_O_RDONLY
-    bl _open
-    tbnz w0, #31, Lbri_fail
-    mov w23, w0
-    mov x0, #1
-    mov x1, #65536
-    bl _calloc
+    add x1, sp, #32
+    mov x2, #0
+    mov x3, #65535
+    bl _pm_auth_read_file_raw
     mov x24, x0
-    cbz x24, Lbri_cls
-    mov w0, w23
-    mov x1, x24
-    mov x2, #65535
-    bl _read
-    mov x25, x0
-    mov w0, w23
-    bl _close
+    cbz x24, Lbri_fail
+    ldr x25, [sp, #32]
     cmp x25, #1
     b.lt Lbri_free0
     mov x26, x24
@@ -238,16 +210,12 @@ Lbri_free0:
     mov w25, #0
 Lbri_ret_zf:
     mov x0, x24
-    mov x1, #65536
+    ldr x1, [sp, #32]
     bl _pm_zero_free
     mov w0, w25
     b _pm_ep_28
-Lbri_cls:
-    mov w0, w23
-    bl _close
 Lbri_fail:
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .p2align 2
 l_b_read_ini_id:
@@ -281,8 +249,7 @@ l_b_aws_path:
     add x2, x0, #1
     mov x0, x21
     bl _memcpy
-    mov w0, #1
-    b _pm_ep_24
+    b _pm_ep_24_1
 Lbap_home:
     mov w0, #CS_HOME
     bl _pm_senv
@@ -301,14 +268,11 @@ Lbap_home:
     mov x0, x21
     mov x2, #30
     bl _strncat
-    mov w0, #1
-    b _pm_ep_24
+    b _pm_ep_24_1
 Lbap_long:
-    mov w0, #-1
-    b _pm_ep_24
+    b _pm_ep_24_m1
 Lbap_0:
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 
 .p2align 2
 l_b_extract_arn_region:
@@ -338,12 +302,10 @@ Lbar_l:
 Lbar_hit:
     cbz x10, Lbar_0
     strb wzr, [x20, x10]
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 Lbar_0:
     strb wzr, [x20]
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .globl _pm_bedrock_parse_std_host
 .p2align 2
@@ -419,12 +381,10 @@ Lbpsh_mid:
     mov x0, x20
     bl _pm_cl_is_valid_region
     cbz w0, Lbpsh_0
-    mov w0, #1
-    b _pm_ep_26
+    b _pm_ep_26_1
 Lbpsh_0:
     strb wzr, [x20]
-    mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 
 .p2align 2
 l_b_txt_or_empty:
@@ -622,8 +582,7 @@ Lbbb_mend:
     bl _pm_emit_tools_json
     mov w1, #0x7d
     bl _pm_bch19
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .p2align 2
 l_b_handle_event:
@@ -981,11 +940,9 @@ Lbob_crc_err:
     mov w1, #CS_B_ERR_CRC
     bl _pm_cl_set_err_id
 Lbob_ab:
-    mov w0, #1
-    b _pm_ep_28
+    b _pm_ep_28_1
 Lbob_ok:
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .p2align 2
 l_b_load_creds:

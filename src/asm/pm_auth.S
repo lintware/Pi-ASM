@@ -94,8 +94,7 @@ Llr_loop:
     bl _utimes
     b Llr_loop
 Llr_done:
-    mov x0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .p2align 2
 l_decode_prov:
@@ -172,11 +171,9 @@ Lapg_dec:
     mov x0, x21
     mov x1, x20
     bl l_decode_prov
-    mov w0, #1
-    b _pm_ep_24
+    b _pm_ep_24_1
 Lapg_no:
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 
 .globl _pm_auth_provider_find
 .p2align 2
@@ -228,8 +225,7 @@ Lapf_fret:
     mov w0, w22
     b _pm_ep_26
 Lapf_no:
-    mov w0, #-1
-    b _pm_ep_26
+    b _pm_ep_26_m1
 
 .globl _pm_auth_agent_dir
 .p2align 2
@@ -316,8 +312,7 @@ Laad_0:
     cbz x20, Laad_0r
     strb wzr, [x19]
 Laad_0r:
-    mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 
 .globl _pm_auth_path
 .p2align 2
@@ -351,8 +346,7 @@ Lap_0:
     cbz x20, Lap_0r
     strb wzr, [x19]
 Lap_0r:
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 
 .p2align 2
 l_mkdir_p_0700:
@@ -526,11 +520,9 @@ Lalk_sl_hit:
 Lalk_sl_none:
     bl l_lock_spin_rel
 Lalk_ok:
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 Lalk_fail:
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_m1
 
 .globl _pm_auth_unlock
 .p2align 2
@@ -709,8 +701,7 @@ Lrfr_cl:
     mov w0, w26
     bl _close
 Lrfr_miss:
-    mov x0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 
 .p2align 2
 l_is_all_ws:
@@ -751,14 +742,11 @@ l_jgs_cp:
     mov x0, x21
     mov x3, x22
     bl _pm_scpy_n
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 Ljgc_0:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 Ljgc_ovf:
-    mov w0, #-1
-    b _pm_ep_22
+    b _pm_ep_22_m1
 
 .p2align 2
 l_parse_cred_obj:
@@ -930,16 +918,13 @@ Lpco_sc_nx:
 Lpco_sc_done:
     strb wzr, [x25, x24]
 Lpco_ok:
-    mov w0, #1
-    b _pm_ep_28
+    b _pm_ep_28_1
 Lpco_ovf:
     mov x0, x20
     bl _pm_auth_zero_cred
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_m1
 Lpco_0:
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .globl _pm_auth_zero_cred
 .p2align 2
@@ -984,21 +969,13 @@ Lar_got:
     bl l_is_all_ws
     cbnz w0, Lar_free0
     add x0, sp, #16
-    lsl x1, x22, #4
-    movz x9, #0x4, lsl #16
-    add x1, x1, x9
-    bl _pm_arena_init
-    add x0, sp, #16
-    mov x1, x21
-    mov x2, x22
-    mov x3, #0
-    bl _pm_json_parse
+    mov x1, #0
+    mov x2, x21
+    mov x3, x22
+    bl _pm_parse_json_obj
     mov x23, x0
     mov w24, #-2
     cbz x23, Lar_clean
-    ldr w9, [x23, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Lar_clean
     mov w24, #0
     mov x0, x23
     mov x1, x19
@@ -1023,11 +1000,9 @@ Lar_free0:
     mov x1, x22
     bl _pm_zero_free
 Lar_0:
-    mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 Lar_m1:
-    mov w0, #-1
-    b _pm_ep_26
+    b _pm_ep_26_m1
 
 .p2align 2
 l_emit_scopes_arr:
@@ -1242,11 +1217,9 @@ Lrwt_orig:
     mov x0, x20
     bl _memcpy
 Lrwt_ok:
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 Lrwt_err:
-    mov w0, #-1
-    b _pm_ep_24
+    b _pm_ep_24_m1
 
 .globl _pm_auth_atomic_write
 .p2align 2
@@ -1298,11 +1271,9 @@ Laaw_unlk:
     add x0, sp, #32
     bl _unlink
 Laaw_err:
-    mov w0, #-1
-    b _pm_ep_24
+    b _pm_ep_24_m1
 Laaw_ok:
-    mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 
 .p2align 2
 l_auth_modify:
@@ -1344,11 +1315,8 @@ Lam_read:
     mov w28, #-1
     b Lam_unl
 Lam_have_f:
-    add x0, sp, #16
-    lsl x1, x22, #4
-    movz x9, #0x4, lsl #16
-    add x1, x1, x9
-    bl _pm_arena_init
+    stp xzr, xzr, [sp, #16]
+    stp xzr, xzr, [sp, #32]
     mov x23, #0
     cbz x21, Lam_build
     mov x0, x21
@@ -1356,15 +1324,12 @@ Lam_have_f:
     bl l_is_all_ws
     cbnz w0, Lam_build
     add x0, sp, #16
-    mov x1, x21
-    mov x2, x22
-    mov x3, #0
-    bl _pm_json_parse
+    mov x1, #0
+    mov x2, x21
+    mov x3, x22
+    bl _pm_parse_json_obj
     mov x23, x0
     cbz x23, Lam_broken
-    ldr w9, [x23, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Lam_broken
 Lam_build:
     add x0, sp, #48
     mov w1, #512
@@ -1483,8 +1448,7 @@ Lam_ret:
     mov w0, w28
     b _pm_ep_28
 Lam_m1:
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_m1
 
 .globl _pm_auth_write
 .p2align 2
@@ -1532,20 +1496,12 @@ _pm_auth_list:
     ldr x23, [sp, #0]
     cbz x22, Lal_0
     add x0, sp, #16
-    lsl x1, x23, #4
-    movz x9, #0x4, lsl #16
-    add x1, x1, x9
-    bl _pm_arena_init
-    add x0, sp, #16
-    mov x1, x22
-    mov x2, x23
-    mov x3, #0
-    bl _pm_json_parse
+    mov x1, #0
+    mov x2, x22
+    mov x3, x23
+    bl _pm_parse_json_obj
     mov x24, #0
     cbz x0, Lal_clean
-    ldr w9, [x0, #OFF_JVAL_TYPE]
-    cmp w9, #5
-    b.ne Lal_clean
     ldp x25, x26, [x0, #OFF_JVAL_OBJ_ENTRIES]
     mov x27, #0
 Lal_l:
@@ -1604,8 +1560,7 @@ Lal_clean:
     mov x0, x24
     b _pm_ep_28
 Lal_0:
-    mov x0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .globl _pm_auth_reset_cmd_cache
 .p2align 2
@@ -1638,14 +1593,11 @@ Lpi_l:
     ldr w9, [x0]
     cmp w9, #SYS_EINTR
     b.eq Lpi_l
-    mov w0, #-1
-    b _pm_ep_20
+    b _pm_ep_20_m1
 Lpi_to:
-    mov w0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 Lpi_ok:
-    mov w0, #1
-    b _pm_ep_20
+    b _pm_ep_20_1
 
 .p2align 2
 l_run_bang_cmd:
@@ -1922,12 +1874,10 @@ Lrbc_ovf:
     mov x0, x20
     mov x1, x21
     bl _pm_zero
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_m1
 Lrbc_fail0:
     strb wzr, [x20]
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .p2align 2
 l_lookup_env_cred:
@@ -2096,15 +2046,13 @@ Larv_ovf:
     mov x0, x21
     mov x1, x22
     bl _pm_zero
-    mov w0, #-1
-    b _pm_ep_28
+    b _pm_ep_28_m1
 Larv_fail:
     mov x0, x21
     mov x1, x22
     bl _pm_zero
 Larv_0:
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .globl _pm_auth_get_env
 .p2align 2
@@ -2176,11 +2124,9 @@ Lage_proc:
     mov w0, w25
     b _pm_ep_26
 Lage_ovf:
-    mov w0, #-1
-    b _pm_ep_26
+    b _pm_ep_26_m1
 Lage_0:
-    mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_26_0
 
 .zerofill __DATA,__bss,Lcmd_cache,(SZ_CC_SLOT * CMD_CACHE_MAX),3
 .zerofill __DATA,__bss,Llock_slots,(SZ_LOCK_SLOT * LOCK_SLOT_MAX),3

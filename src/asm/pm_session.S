@@ -509,11 +509,9 @@ Lsbt_h:
     add x0, x19, #OFF_SESS_LEAF
     mov x1, x20
     bl l_cpy39
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 Lsbt_m:
-    mov w0, #-1
-    b _pm_ep_22
+    b _pm_ep_22_m1
 
 .p2align 2
 l_jf40:

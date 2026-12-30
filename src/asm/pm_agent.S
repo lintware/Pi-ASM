@@ -473,11 +473,9 @@ Lnil_lp:
     sub x20, x20, #1
     b Lnil_lp
 Lnil_yes:
-    mov w0, #1
-    b _pm_ep_22
+    b _pm_ep_22_1
 Lnil_no:
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .p2align 2
 l_push_str_item:
@@ -782,8 +780,7 @@ Lar_sp:
     str xzr, [x20, #(OFF_AG_ERRMSG - 0x2000)]
     mov x0, x19
     bl _pm_agent_clear_queues
-    mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_22_0
 
 .p2align 2
 l_opt_lock:
@@ -1054,8 +1051,7 @@ Leaf_em:
     ldr x0, [x19, #OFF_PC_LOCK]
     mov w1, #0
     bl l_opt_lock
-    mov x0, #0
-    b _pm_ep_24
+    b _pm_ep_24_0
 
 .p2align 2
 l_make_tool_result_msg:
@@ -1561,8 +1557,7 @@ Lrlc_dn:
     bl l_emit19
     add x0, x20, #(OFF_AG_STREAMING - 0x2000)
     stlrb wzr, [x0]
-    mov w0, #0
-    b _pm_ep_28
+    b _pm_ep_28_0
 
 .globl _pm_agent_prompt_messages
 .p2align 2

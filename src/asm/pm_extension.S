@@ -93,11 +93,9 @@ Lvalidated:
     stp x4, x20, [x6]
     add x5, x5, #1
     str x5, [x7]
-    mov w0, #0
-    b _pm_ep_20
+    b _pm_ep_20_0
 Lreject:
-    mov w0, #-1
-    b _pm_ep_20
+    b _pm_ep_20_m1
 
 .globl _pm_extension_dispatch
 .p2align 2
