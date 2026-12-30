@@ -2217,5 +2217,5 @@ Lpst_exit:
     b _pm_ep_28
 
 .zerofill __DATA,__bss,Lcurl_fns,64,3
-.zerofill __DATA,__bss,Lprov_bss,2312,3
+.zerofill __DATA,__bss,Lprov_bss,PM_PROV_BLOB_RAW_LEN+8,3
 .zerofill __DATA,__bss,Lprov_oc_sid,72,3
