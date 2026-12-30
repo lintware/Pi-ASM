@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import gzip
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import shutil
@@ -7,9 +8,11 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
-TRIALS = int(os.environ.get("PM_TRIALS", "5"))
+WARMUP = int(os.environ.get("PM_WARMUP", "1"))
+TRIALS = int(os.environ.get("PM_TRIALS", "7"))
 PM_BIN = os.path.abspath(sys.argv[1])
 PM_BENCH = os.path.abspath(sys.argv[2])
 PI_ROOT = os.path.abspath(sys.argv[3])
@@ -19,6 +22,74 @@ PI_CLI = os.path.join(PI_ROOT, "dist/bundle/cli.js")
 ENV = dict(os.environ)
 ENV["PI_PKG_ROOT"] = PI_ROOT
 ENV["PATH"] = os.path.expanduser("~/.pi/agent/bin") + ":/opt/homebrew/bin:/usr/local/bin:" + ENV.get("PATH", "")
+
+
+def build_sse_payloads():
+    oa = []
+    for i in range(32):
+        oa.append(
+            f'data: {{"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{{"index":0,"delta":{{"content":"tok_{i:02d} "}},"finish_reason":null}}]}}\n\n'
+        )
+    oa.append(
+        'data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read","arguments":"{\\"path\\":\\"Makefile\\","}}]},"finish_reason":null}]}\n\n'
+    )
+    oa.append(
+        'data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"limit\\":2}"}}]},"finish_reason":"tool_calls"}]}\n\n'
+    )
+    oa.append("data: [DONE]\n\n")
+
+    an = [
+        'event: message_start\ndata: {"type":"message_start","message":{"id":"m1","type":"message","role":"assistant","content":[],"model":"m","stop_reason":null,"usage":{"input_tokens":10,"output_tokens":1}}}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+    ]
+    for i in range(32):
+        an.append(
+            f'event: content_block_delta\ndata: {{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"tok_{i:02d} "}}}}\n\n'
+        )
+    an.extend([
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"read","input":{}}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"Makefile\\","}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\\"limit\\":2}"}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":42}}\n\n',
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+    ])
+    return "".join(oa).encode("utf-8"), "".join(an).encode("utf-8")
+
+
+def start_sse_loopback():
+    oa_bytes, an_bytes = build_sse_payloads()
+
+    class SseHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        disable_nagle_algorithm = True
+
+        def log_message(self, format, *args):
+            pass
+
+        def do_POST(self):
+            clen = int(self.headers.get("Content-Length", "0"))
+            if clen > 0:
+                self.rfile.read(clen)
+            body = an_bytes if "messages" in self.path else oa_bytes
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+            self.wfile.flush()
+
+    class FastServer(ThreadingHTTPServer):
+        allow_reuse_address = True
+        daemon_threads = True
+
+    srv = FastServer(("127.0.0.1", 0), SseHandler)
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    return srv, srv.server_address[1]
 
 
 def run_timed_cmd(cmd):
@@ -47,6 +118,10 @@ def stats(vals):
 
 
 def interleave_cli(name, pi_cmd, pm_cmd):
+    for _ in range(WARMUP):
+        _, _, o_pi = run_timed_cmd(pi_cmd)
+        _, _, o_pm = run_timed_cmd(pm_cmd)
+        assert o_pi and o_pm, f"empty warmup output in {name}"
     pi_ms, pm_ms, pi_rss, pm_rss = [], [], [], []
     for _ in range(TRIALS):
         t_pi, r_pi, o_pi = run_timed_cmd(pi_cmd)
@@ -110,6 +185,9 @@ def interleave_rpc():
         + ["not-json"] * 10
         + ['{"type":"no_such_cmd"}'] * 10
     )
+    for _ in range(WARMUP):
+        run_rpc_session([NODE_BIN, PI_CLI, "--mode", "rpc", "--no-session"], msgs)
+        run_rpc_session([PM_BIN, "--mode", "rpc", "--no-session"], msgs)
     pi_rt, pm_rt, pi_boot, pm_boot = [], [], [], []
     for _ in range(TRIALS):
         b_pi, r_pi, ok_pi, er_pi = run_rpc_session([NODE_BIN, PI_CLI, "--mode", "rpc", "--no-session"], msgs)
@@ -136,6 +214,14 @@ def interleave_rpc():
 
 def interleave_json(name, pi_args, pm_args, metric_key, verify_keys=(), trials=None):
     n_tr = trials or TRIALS
+    for _ in range(WARMUP):
+        _, _, o_pi = run_timed_cmd([NODE_BIN, PI_WORKLOAD] + pi_args)
+        _, _, o_pm = run_timed_cmd([PM_BENCH] + pm_args)
+        j_pi = json.loads(o_pi.splitlines()[-1])
+        j_pm = json.loads(o_pm.splitlines()[-1])
+        for k in verify_keys:
+            if j_pi.get(k) != j_pm.get(k):
+                raise AssertionError(f"{name} warmup mismatch on {k}: pi={j_pi.get(k)} pm={j_pm.get(k)}")
     pi_vals, pm_vals, pi_rss, pm_rss = [], [], [], []
     last_pi, last_pm = None, None
     for _ in range(n_tr):
@@ -212,6 +298,7 @@ def make_multi_edit_workspace():
 def main():
     bin_bytes = open(PM_BIN, "rb").read()
     report = {
+        "warmup": WARMUP,
         "trials": TRIALS,
         "pm_binary_bytes": len(bin_bytes),
         "pm_binary_gzip9_bytes": len(gzip.compress(bin_bytes, compresslevel=9)),
@@ -254,6 +341,32 @@ def main():
     report["bash_exec"] = interleave_json("bash_exec_20", ["bash_exec", "20"], ["bash_exec", "20"], "total_ms", ("completed",))
     report["rpc_roundtrip"] = interleave_rpc()
 
+    srv, port = start_sse_loopback()
+    try:
+        oa_url = f"http://127.0.0.1:{port}/v1"
+        an_url = f"http://127.0.0.1:{port}"
+        report["stream_api_openai"] = interleave_json(
+            "stream_api_openai_20",
+            ["stream_api", "openai", oa_url, "20"],
+            ["stream_api", "openai", oa_url, "20"],
+            "total_ms",
+            ("turns", "text_chars", "tool_calls"),
+        )
+        assert report["stream_api_openai"]["sample_pm"]["text_chars"] == 4480
+        assert report["stream_api_openai"]["sample_pm"]["tool_calls"] == 20
+        report["stream_api_anthropic"] = interleave_json(
+            "stream_api_anthropic_20",
+            ["stream_api", "anthropic", an_url, "20"],
+            ["stream_api", "anthropic", an_url, "20"],
+            "total_ms",
+            ("turns", "text_chars", "tool_calls"),
+        )
+        assert report["stream_api_anthropic"]["sample_pm"]["text_chars"] == 4480
+        assert report["stream_api_anthropic"]["sample_pm"]["tool_calls"] == 20
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
     report["events_10k"] = interleave_json("events_10k", ["events", "10000"], ["events", "10000"], "total_ms")
     report["session_tree"] = interleave_json("session_tree_500", ["session_tree"], ["session_tree"], "total_ms", ("projected",))
 
@@ -275,12 +388,17 @@ def main():
     for sub in ("resize", "scroll", "stream", "markdown", "dashboard"):
         report[f"tui_{sub}"] = interleave_json(f"tui_{sub}", ["tui_ext", sub], ["tui_ext", sub], "ms_per_frame")
 
+    for _ in range(WARMUP):
+        run_timed_cmd([PM_BENCH, "micro"])
     micro_samples = []
     for _ in range(TRIALS):
         _, _, o = run_timed_cmd([PM_BENCH, "micro"])
         micro_samples.append(json.loads(o.splitlines()[-1]))
     report["pm_micro"] = micro_samples
 
+    for _ in range(WARMUP):
+        run_timed_cmd([NODE_BIN, PI_WORKLOAD, "metal_ref"])
+        run_timed_cmd([PM_BENCH, "metal"])
     metal_pm_samples, metal_pi_samples = [], []
     for _ in range(TRIALS):
         _, _, o_pi = run_timed_cmd([NODE_BIN, PI_WORKLOAD, "metal_ref"])

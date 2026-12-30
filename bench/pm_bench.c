@@ -1012,6 +1012,36 @@ static void bench_metal(void) {
         cpu_red_ms, gpu_red_ms, cpu_comp, gsum.total_completed, (unsigned long long)cpu_tok, (unsigned long long)gsum.total_tokens, (unsigned long long)get_peak_rss_kb());
 }
 
+static void bench_stream_delta_cb(const char *delta, size_t len, void *dctx) {
+    (void)delta;
+    size_t *acc = (size_t *)dctx;
+    *acc += len;
+}
+
+static void bench_stream_api(const char *provider, const char *base_url, size_t turns) {
+    bool is_anth = (provider && strcmp(provider, "anthropic") == 0);
+    pm_provider_config_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.kind = is_anth ? PM_PROV_ANTHROPIC : PM_PROV_OPENAI;
+    cfg.base_url = base_url;
+    cfg.model = is_anth ? "claude-bench" : "gpt-bench";
+    cfg.max_tokens = 1024;
+    pm_message_t user = pm_msg_user("read Makefile");
+    size_t text_chars = 0;
+    size_t tool_calls = 0;
+    uint64_t t0 = pm_cntvct();
+    for (size_t i = 0; i < turns; i++) {
+        pm_message_t m = pm_provider_stream(&user, 1, NULL, bench_stream_delta_cb, &text_chars, &cfg);
+        tool_calls += m.tool_call_count;
+        pm_msg_free(&m);
+    }
+    uint64_t t1 = pm_cntvct();
+    double ms = pm_ticks_to_ms(t1 - t0);
+    printf("{\"section\":\"stream_api\",\"provider\":\"%s\",\"turns\":%zu,\"text_chars\":%zu,\"tool_calls\":%zu,\"total_ms\":%.4f,\"ms_per_turn\":%.4f,\"peak_rss_kb\":%llu}\n",
+        is_anth ? "anthropic" : "openai", turns, text_chars, tool_calls, ms, turns ? (ms / (double)turns) : 0.0, (unsigned long long)get_peak_rss_kb());
+    pm_msg_free(&user);
+}
+
 int pm_run_benchmarks(int argc, char **argv) {
     const char *mode = (argc > 1) ? argv[1] : "all";
     if (!strcmp(mode, "micro")) { bench_micro(); return 0; }
@@ -1031,6 +1061,7 @@ int pm_run_benchmarks(int argc, char **argv) {
     if (!strcmp(mode, "tui")) { bench_tui(); return 0; }
     if (!strcmp(mode, "tui_ext")) { bench_tui_ext(argc > 2 ? argv[2] : "resize"); return 0; }
     if (!strcmp(mode, "metal")) { bench_metal(); return 0; }
+    if (!strcmp(mode, "stream_api")) { bench_stream_api(argc > 2 ? argv[2] : "openai", argc > 3 ? argv[3] : "", argc > 4 ? (size_t)strtoull(argv[4], NULL, 10) : 20u); return 0; }
 
     bench_micro();
     bench_tool_dispatch(100000);

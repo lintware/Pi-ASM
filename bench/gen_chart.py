@@ -44,6 +44,7 @@ def render_svg(studio, m5, out_path):
     h64_pi, h64_pm, h64_sp = med_metal_hash64k(studio["metal_pi"], studio["metal_pm"])
     m5_h64_pi, m5_h64_pm, m5_h64_sp = med_metal_hash64k(m5["metal_pi"], m5["metal_pm"])
     studio_lk = med_micro(studio["pm_micro"], "tool_table_lookup_asm")
+    m5_lk = med_micro(m5["pm_micro"], "tool_table_lookup_asm")
 
     rows = [
         ("Cold CLI startup (--version)", studio["cold_version"]["pi_ms"]["median"], studio["cold_version"]["pm_ms"]["median"], "ms", studio["cold_version"]["speedup"]),
@@ -52,6 +53,8 @@ def render_svg(studio, m5, out_path):
         ("Multi-file edit + diff + revert (180 hunks)", studio["multi_edit"]["pi"]["median"], studio["multi_edit"]["pm"]["median"], "ms", studio["multi_edit"]["speedup"]),
         ("Subprocess bash round-trip (20 execs)", studio["bash_exec"]["pi"]["median"], studio["bash_exec"]["pm"]["median"], "ms", studio["bash_exec"]["speedup"]),
         ("Live RPC JSONL pipe round-trip (50 msgs)", studio["rpc_roundtrip"]["pi"]["median"], studio["rpc_roundtrip"]["pm"]["median"], "ms", studio["rpc_roundtrip"]["speedup"]),
+        ("Live OpenAI SSE stream + tool_call (20)", studio["stream_api_openai"]["pi"]["median"], studio["stream_api_openai"]["pm"]["median"], "ms", studio["stream_api_openai"]["speedup"]),
+        ("Live Anthropic SSE stream + tool_use (20)", studio["stream_api_anthropic"]["pi"]["median"], studio["stream_api_anthropic"]["pm"]["median"], "ms", studio["stream_api_anthropic"]["speedup"]),
         ("Session reload + branch + compact (500)", studio["session_tree"]["pi"]["median"], studio["session_tree"]["pm"]["median"], "ms", studio["session_tree"]["speedup"]),
         ("Sustained agent loop (1,000 turns)", studio["multi_turn_1000"]["pi"]["median"], studio["multi_turn_1000"]["pm"]["median"], "ms", studio["multi_turn_1000"]["speedup"]),
         ("Concurrent subagents fan-out (4,096)", studio["subagents_4096"]["pi"]["median"], studio["subagents_4096"]["pm"]["median"], "ms", studio["subagents_4096"]["speedup"]),
@@ -77,7 +80,7 @@ def render_svg(studio, m5, out_path):
         f'<rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="20" fill="#17181a" stroke="#30333a" stroke-width="1.5"/>',
         f'<text x="32" y="38" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="1.2">PI-ASM VS REAL PI 1.4.0  |  APPLE M3 ULTRA (MACOS {esc(studio["macos"])}, METAL 3)</text>',
         f'<text x="32" y="64" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Display, Inter, sans-serif" font-size="22" font-weight="700">Expanded Interleaved Latency Suite (Lower Is Better)</text>',
-        f'<text x="32" y="85" fill="#b6bac1" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12">Median of {studio["trials"]} strictly alternating trials on same machine (Node {esc(studio["node_version"])} vs {bin_kb:.1f} KB pure ARM64 ASM + Metal)</text>',
+        f'<text x="32" y="85" fill="#b6bac1" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12">Median of {studio["trials"]} strictly alternating trials ({studio.get("warmup", 1)} warmup) on same machine (Node {esc(studio["node_version"])} vs {bin_kb:.1f} KB pure ARM64 ASM)</text>',
         f'<rect x="{bar_x}" y="95" width="12" height="8" rx="2" fill="#6f757e"/>',
         f'<text x="{bar_x + 18}" y="103" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">Real Pi 1.4.0 (Node)</text>',
         f'<rect x="{bar_x + 190}" y="95" width="12" height="8" rx="2" fill="#ff8a3d"/>',
@@ -104,13 +107,13 @@ def render_svg(studio, m5, out_path):
     parts.append(f'<line x1="32" y1="{fy - 14}" x2="{w - 32}" y2="{fy - 14}" stroke="#30333a" stroke-width="1"/>')
     m5_note = (
         f'Apple M5 (macOS {esc(m5["macos"])}, Metal 4): cold {m5["cold_version"]["speedup"]:.1f}x, '
-        f'1k turns {m5["multi_turn_1000"]["speedup"]:.1f}x, 4,096 subagents {m5["subagents_4096"]["speedup"]:.1f}x, '
-        f'64k hash {m5_h64_sp:.0f}x'
+        f'SSE API {m5["stream_api_openai"]["speedup"]:.1f}x, 4,096 subagents {m5["subagents_4096"]["speedup"]:.1f}x, '
+        f'lookup {m5_lk:.2f} ns, 64k hash {m5_h64_sp:.0f}x'
     )
     parts.append(f'<text x="32" y="{fy + 8}" fill="#b6bac1" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">{m5_note}</text>')
     parts.append(
         f'<text x="32" y="{fy + 29}" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">'
-        f'Binary: {bin_kb:.1f} KB Mach-O ({gz_kb:.1f} KB gzip-9) vs 156 MB npm  |  0 C/ObjC in src/  |  {studio_lk:.2f} ns lookup  |  21/21 tests</text>'
+        f'Binary: {bin_kb:.1f} KB Mach-O ({gz_kb:.1f} KB gzip-9) vs 156 MB npm  |  0 C/ObjC in src/  |  M3U lookup {studio_lk:.2f} ns  |  21/21 tests</text>'
     )
     parts.append('</svg>')
 

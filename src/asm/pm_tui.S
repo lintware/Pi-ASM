@@ -1023,7 +1023,7 @@ Ltri_poll:
     mov w2, #64
     bl _read
     cmp x0, #0
-    b.le Ltri_loop
+    b.le Ltri_cleanup
     mov x25, x0
     mov x26, #0
 Ltri_inloop:

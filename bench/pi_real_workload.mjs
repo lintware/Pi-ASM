@@ -965,6 +965,51 @@ async function benchMetalComparable() {
   }));
 }
 
+async function benchStreamApi(provider, baseUrl, turns) {
+  const isAnthropic = provider === "anthropic";
+  const modPath = isAnthropic
+    ? "node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js"
+    : "node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js";
+  const mod = await import(pathToFileURL(join(piRoot, modPath)).href);
+  const model = {
+    id: isAnthropic ? "claude-bench" : "gpt-bench",
+    name: isAnthropic ? "claude-bench" : "gpt-bench",
+    api: isAnthropic ? "anthropic-messages" : "openai-completions",
+    provider: isAnthropic ? "anthropic" : "openai",
+    baseUrl,
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 8192,
+    maxTokens: 1024,
+  };
+  const ctx = { messages: [{ role: "user", content: "read Makefile", timestamp: Date.now() }] };
+  let textChars = 0;
+  let toolCalls = 0;
+  const t0 = performance.now();
+  for (let i = 0; i < turns; i++) {
+    const s = mod.stream(model, ctx, { apiKey: "bench-local" });
+    for await (const ev of s) {
+      if (ev.type === "text_delta") textChars += ev.delta.length;
+    }
+    const r = await s.result();
+    for (const b of r.content) {
+      if (b.type === "toolCall") toolCalls++;
+    }
+  }
+  const ms = performance.now() - t0;
+  console.log(JSON.stringify({
+    section: "stream_api",
+    provider,
+    turns,
+    text_chars: textChars,
+    tool_calls: toolCalls,
+    total_ms: Number(ms.toFixed(4)),
+    ms_per_turn: Number((ms / turns).toFixed(4)),
+    peak_rss_kb: peakRssKb(),
+  }));
+}
+
 const mode = process.argv[2] || "tool_dispatch";
 const arg = process.argv[3];
 
@@ -984,6 +1029,7 @@ else if (mode === "subagents_backpressure") await benchSubagentsBackpressure();
 else if (mode === "tui") await benchTui();
 else if (mode === "tui_ext") await benchTuiExt(arg || "resize");
 else if (mode === "metal_ref") await benchMetalComparable();
+else if (mode === "stream_api") await benchStreamApi(arg || "openai", process.argv[4] || "", Number(process.argv[5] || 20));
 else {
   console.error("unknown mode", mode);
   process.exit(1);
