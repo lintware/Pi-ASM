@@ -711,9 +711,8 @@ Ldim_loop:
     cbnz w0, Ldim_next
     cmp x24, #4
     b.ne Ldim_hit
-    mov w0, #TS_RIFF
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #TS_RIFF
+    bl _pm_sp1
     mov x0, x19
     mov x2, #4
     bl _memcmp
@@ -1077,12 +1076,11 @@ Ler_make_res:
     ldrb w9, [sp, #(512 + OFF_TR_TRUNCATED)]
     cbz w9, Ler_cleanup
     ldr w9, [sp, #(512 + OFF_TR_BY)]
-    mov w0, #TS_LINES
+    mov w1, #TS_LINES
     mov w10, #TS_BYTES
     cmp w9, #1
-    csel w0, w0, w10, eq
-    bl _pm_sp
-    mov x1, x0
+    csel w1, w1, w10, eq
+    bl _pm_sp1
     mov w0, #TS_DETAILS_JSON
     mov x2, x26
     ldr x3, [sp, #(512 + OFF_TR_OUT_LINES)]
@@ -1806,9 +1804,8 @@ Laet_reencode:
     bl _pm_buf_init
     ldrb w9, [sp, #112]
     cbz w9, Laet_re_loop_init
-    mov w0, #TS_UTF8_BOM
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #TS_UTF8_BOM
+    bl _pm_sp1
     add x0, sp, #24
     mov x2, #3
     bl _pm_buf_append
@@ -2522,9 +2519,8 @@ Lef_lim_ok:
     add x0, sp, #688
     mov x1, #2048
     bl _pm_buf_init
-    mov w0, #TS_EMPTY
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #TS_EMPTY
+    bl _pm_sp1
     mov x0, sp
     mov x2, x22
     add x3, sp, #666
@@ -2861,9 +2857,8 @@ Leg_pat_ok:
     str x0, [x28, #16]
     str x21, [x28, #8]
     strb w22, [x28, #48]
-    mov w0, #TS_REGEX_META
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #TS_REGEX_META
+    bl _pm_sp1
     mov x0, x20
     bl _strpbrk
     cmp w23, #0
@@ -2917,9 +2912,8 @@ Leg_run:
     and w9, w9, #SYS_S_IFMT
     cmp w9, #SYS_S_IFDIR
     b.ne Leg_single
-    mov w0, #TS_EMPTY
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #TS_EMPTY
+    bl _pm_sp1
     mov x0, sp
     mov x2, x27
     add x3, x28, #51
@@ -3290,9 +3284,8 @@ l_jstr_p:
     b _pm_ep_24
 Ljp_def:
     cbz w21, Ljp_false
-    mov w0, w21
-    bl _pm_sp
-    mov x1, x0
+    mov w1, w21
+    bl _pm_sp1
     mov x0, x22
     mov x2, #511
     bl _pm_strcpy_n

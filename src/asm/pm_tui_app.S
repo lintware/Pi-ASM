@@ -355,9 +355,8 @@ l_set_cred_env:
     add x23, x23, x9
     mov w9, #SZ_PM_AUTH_ENV
     madd x23, x20, x9, x23
-    mov w0, w21
-    bl _pm_sp
-    mov x1, x0
+    mov w1, w21
+    bl _pm_sp1
     add x0, x23, #OFF_AE_NAME
     mov x2, #47
     bl _pm_strcpy_n
@@ -3732,9 +3731,8 @@ Lta_bind:
     add x1, x1, l_tui_on_agent_ev@PAGEOFF
     mov x2, x24
     bl _pm_agent_subscribe
-    mov w0, #TA_ALT_ON
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #TA_ALT_ON
+    bl _pm_sp1
     mov w0, #1
     mov w2, #18
     bl _pm_write_all
@@ -3816,9 +3814,8 @@ Lta_esc_clr:
     str wzr, [x24, #TS_PICK_ON]
     b Lta_loop
 Lta_cleanup:
-    mov w0, #TA_ALT_OFF
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #TA_ALT_OFF
+    bl _pm_sp1
     mov w0, #1
     mov w2, #14
     bl _pm_write_all

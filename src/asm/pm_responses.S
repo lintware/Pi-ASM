@@ -299,9 +299,8 @@ Lnid_trim:
     mov x23, x9
     b Lnid_trim
 Lnid_def:
-    mov w0, #RS_CALL_DEF
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #RS_CALL_DEF
+    bl _pm_sp1
     mov x0, x21
     mov x2, #4
     bl _memcpy
@@ -1700,16 +1699,10 @@ Liah_ret:
 
 .p2align 2
 l_az_get_env:
-    mov x9, x30
-    bl _pm_pro_22m
-    mov w0, w20
-    bl _pm_sp
-    mov x1, x0
-    mov x0, x19
-    mov x2, x21
-    mov x3, x22
-    bl _pm_auth_get_env
-    b _pm_ep_22
+    mov x10, x30
+    bl _pm_sp1
+    mov x30, x10
+    b _pm_auth_get_env
 
 .p2align 2
 l_resolve_azure_url:

@@ -483,14 +483,10 @@ _pm_cl_make_err:
 .globl _pm_cl_make_err_id
 .p2align 2
 _pm_cl_make_err_id:
-    mov x9, x30
-    bl _pm_pro_20m
-    mov w0, w20
-    bl _pm_sp
-    mov x1, x0
-    mov x0, x19
-    bl _pm_cl_make_err
-    b _pm_ep_20
+    mov x10, x30
+    bl _pm_sp1
+    mov x30, x10
+    b _pm_cl_make_err
 
 .globl _pm_cl_err_cfg_id
 .p2align 2
@@ -979,16 +975,10 @@ Lccef_no:
 .globl _pm_cl_get_env_id
 .p2align 2
 _pm_cl_get_env_id:
-    mov x9, x30
-    bl _pm_pro_22m
-    mov w0, w20
-    bl _pm_sp
-    mov x1, x0
-    mov x0, x19
-    mov x2, x21
-    mov x3, x22
-    bl _pm_cl_get_env_checked
-    b _pm_ep_22
+    mov x10, x30
+    bl _pm_sp1
+    mov x30, x10
+    b _pm_cl_get_env_checked
 
 .globl _pm_cl_get_env_checked
 .p2align 2
@@ -1922,9 +1912,8 @@ Lvat_home:
     mov x1, x25
     mov x2, #440
     bl _pm_strcpy_n
-    mov w0, #CS_V_ADC_REL
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #CS_V_ADC_REL
+    bl _pm_sp1
     add x0, sp, #320
     mov x2, #70
     bl _strncat

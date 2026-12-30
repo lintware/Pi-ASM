@@ -36,6 +36,14 @@ _pm_sp:
     add x0, x9, w0, uxtw
     ret
 
+.globl _pm_sp1
+.p2align 2
+_pm_sp1:
+    adrp x9, Lpm_common_bss@PAGE
+    add x9, x9, Lpm_common_bss@PAGEOFF
+    add x1, x9, w1, uxtw
+    ret
+
 .globl _pm_senv
 .p2align 2
 _pm_senv:
@@ -289,10 +297,8 @@ Lphc_l:
     ldrb w9, [x0], #1
     cbz w9, Lphc_no
     cmp w9, #0x0d
-    b.eq Lphc_yes
-    cmp w9, #0x0a
+    ccmp w9, #0x0a, #4, ne
     b.ne Lphc_l
-Lphc_yes:
     mov w0, #1
     ret
 Lphc_no:
@@ -732,9 +738,7 @@ Lpje_c8:
     bl _pm_bcs
     b Lpje_l
 Lpje_c9:
-    mov w0, w1
-    bl _pm_sp
-    mov x1, x0
+    bl _pm_sp1
     mov x0, x19
     bl _pm_buf_jstr_cstr
     b Lpje_l

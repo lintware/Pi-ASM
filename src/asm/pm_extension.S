@@ -32,9 +32,8 @@ _pm_extension_load:
     bl _dlopen
     cbz x0, Lload_fail
     mov x19, x0
-    mov w0, #EXT_ENTRY
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #EXT_ENTRY
+    bl _pm_sp1
     mov x0, x19
     bl _dlsym
     cbz x0, Lclose

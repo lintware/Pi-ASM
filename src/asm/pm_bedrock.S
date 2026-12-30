@@ -296,9 +296,8 @@ Lbap_home:
     mov x1, x23
     sub x2, x22, #32
     bl _pm_strcpy_n
-    mov w0, w20
-    bl _pm_sp
-    mov x1, x0
+    mov w1, w20
+    bl _pm_sp1
     mov x0, x21
     mov x2, #30
     bl _strncat
@@ -320,11 +319,9 @@ l_b_extract_arn_region:
     mov w1, #CS_B_ARN_PFX
     bl _pm_sstarts
     cbz w0, Lbar_0
-    mov w0, #CS_B_BEDROCK_SEG
-    bl _pm_sp
-    mov x1, x0
     mov x0, x19
-    bl _strstr
+    mov w1, #CS_B_BEDROCK_SEG
+    bl _pm_sstrstr
     cbz x0, Lbar_0
     add x9, x0, #9
     mov x10, #0
@@ -357,11 +354,9 @@ l_b_parse_std_host:
     sub sp, sp, #272
     strb wzr, [x20]
     cbz x19, Lbpsh_0
-    mov w0, #RS_SCHEME
-    bl _pm_sp
-    mov x1, x0
     mov x0, x19
-    bl _strstr
+    mov w1, #RS_SCHEME
+    bl _pm_sstrstr
     cbz x0, Lbpsh_0
     add x9, x0, #3
     mov x10, x9
@@ -1166,16 +1161,14 @@ Lbsig_notok1:
     mov x1, x22
     add x3, sp, #464
     bl l_b_hmac32
-    mov w0, #CS_B_SIG_SVC
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #CS_B_SIG_SVC
+    bl _pm_sp1
     add x0, sp, #464
     mov x2, #7
     add x3, sp, #432
     bl l_b_hmac32
-    mov w0, #CS_B_SIG_REQ
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #CS_B_SIG_REQ
+    bl _pm_sp1
     add x0, sp, #432
     mov x2, #12
     add x3, sp, #464
@@ -1328,9 +1321,8 @@ Lbs_chk_std_url:
     b.lt Lbs_cfg_err_w28
     b Lbs_reg_url
 Lbs_cfg_defp:
-    mov w0, #CS_B_DEF_PROF
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #CS_B_DEF_PROF
+    bl _pm_sp1
     add x0, sp, #2048
     mov w2, #CS_B_INI_REG
     add x3, sp, #512
@@ -1345,9 +1337,8 @@ Lbs_reg_url:
     add x1, sp, #640
     b Lbs_reg_cpy
 Lbs_reg_def:
-    mov w0, #CS_B_DEF_REG
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #CS_B_DEF_REG
+    bl _pm_sp1
 Lbs_reg_cpy:
     add x0, sp, #512
     mov x2, #127
@@ -1372,9 +1363,8 @@ Lbs_err_id:
     bl _pm_cl_make_err_id
     b Lbs_clean_key
 Lbs_reg_ok:
-    mov w0, #CS_B_ENV_SKIP
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #CS_B_ENV_SKIP
+    bl _pm_sp1
     mov x0, x27
     add x2, sp, #2048
     mov x3, #16
@@ -1432,9 +1422,8 @@ Lbs_try_prof:
     cbz w0, Lbs_no_creds
     ldrb w9, [sp, #768]
     cbnz w9, Lbs_prof_hasname
-    mov w0, #CS_B_DEF_PROF
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #CS_B_DEF_PROF
+    bl _pm_sp1
     add x0, sp, #768
     mov x2, #255
     bl _pm_strcpy_n

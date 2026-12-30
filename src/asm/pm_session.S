@@ -101,9 +101,8 @@ Lsne_h:
     add x0, x21, #OFF_SE_PID
     add x1, x19, #OFF_SESS_LEAF
     bl l_cpy39
-    mov w0, w20
-    bl _pm_sp
-    mov x1, x0
+    mov w1, w20
+    bl _pm_sp1
     add x0, x21, #OFF_SE_TYPE
     bl _strcpy
     add x0, x21, #OFF_SE_TS

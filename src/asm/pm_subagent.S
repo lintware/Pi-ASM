@@ -142,9 +142,8 @@ Lesj_run:
     bl _pm_zero
     ldr x1, [x21, #OFF_SSPEC_CWD]
     cbnz x1, Lesj_cwd
-    mov w0, #TS_DOT
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #TS_DOT
+    bl _pm_sp1
 Lesj_cwd:
     add x0, sp, #128
     str x1, [x0, #OFF_ACFG_CWD]
@@ -178,9 +177,8 @@ Lesj_et_d:
 Lesj_pr:
     ldr x1, [x21, #OFF_SSPEC_PROMPT]
     cbnz x1, Lesj_hp
-    mov w0, #CS_EMPTY
-    bl _pm_sp
-    mov x1, x0
+    mov w1, #CS_EMPTY
+    bl _pm_sp1
 Lesj_hp:
     mov x0, x22
     bl _pm_agent_prompt_text
