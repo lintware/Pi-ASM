@@ -2043,6 +2043,7 @@ l_resolve_key_large:
     mov x9, x30
     bl _pm_pro_26m
     mov w23, w3
+    mov x26, x4
     strb wzr, [x20]
     cbz x19, Lrkl_def_env
     ldr x24, [x19, #OFF_PCFG_KEYENV]
@@ -2059,7 +2060,8 @@ Lrkl_cat:
     mov x0, x19
     mov x1, x20
     mov x2, x21
-    bl _pm_catalog_resolve_key
+    mov x3, x26
+    bl _pm_catalog_resolve_key_sig
     cmp w0, #0
     b.lt Lrkl_toolong
     cbz w0, Lrkl_fb
@@ -2230,6 +2232,7 @@ Lrr_key:
     mov x1, x25
     mov x2, #RESP_KEY_CAP
     mov w3, w24
+    mov x4, x22
     bl l_resolve_key_large
     cmp w0, #0
     b.lt Lrr_key_long

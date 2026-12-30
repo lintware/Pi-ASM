@@ -2483,9 +2483,16 @@ Lrgtk_0:
 .globl _pm_catalog_resolve_key
 .p2align 2
 _pm_catalog_resolve_key:
+    mov x3, #0
+    b _pm_catalog_resolve_key_sig
+
+.globl _pm_catalog_resolve_key_sig
+.p2align 2
+_pm_catalog_resolve_key_sig:
     mov x9, x30
     bl _pm_pro_26m
-    sub sp, sp, #624
+    sub sp, sp, #1648
+    str x22, [sp, #608]
     cbz x20, Lrk_0
     cbz x21, Lrk_0
     strb wzr, [x20]
@@ -2566,13 +2573,50 @@ Lrk_aj_oauth:
     add x0, x0, x9
     cmp x0, x25
     b.lt Lrk_aj_oa_use
-    mov x0, x22
-    mov x1, x24
-    bl _pm_oauth_refresh
+    add x0, sp, #624
+    mov w1, #512
+    bl _pm_auth_path
+    cmp w0, #0
+    b.le Lrk_aj_empty
+    add x0, sp, #624
+    add x1, sp, #1136
+    mov w2, #512
+    mov w3, #5000
+    bl _pm_auth_lock
     cbnz w0, Lrk_aj_empty
     mov x0, x22
     mov x1, x24
-    bl _pm_auth_write
+    bl _pm_auth_read
+    cmp w0, #1
+    b.ne Lrk_aj_oa_ul_emp
+    ldr w9, [x24, #OFF_AC_TYPE]
+    cmp w9, #2
+    b.ne Lrk_aj_oa_ul_emp
+    ldr x25, [x24, #OFF_AC_EXPIRES]
+    cmp x25, #0
+    b.le Lrk_aj_oa_ul
+    bl _pm_now_ms
+    movz w9, #0x93e0
+    movk w9, #0x0004, lsl #16
+    add x0, x0, x9
+    cmp x0, x25
+    b.lt Lrk_aj_oa_ul
+    mov x0, x22
+    mov x1, x24
+    ldr x2, [sp, #608]
+    bl _pm_oauth_refresh_sig
+    cbnz w0, Lrk_aj_oa_ul_emp
+    mov x0, x22
+    mov x1, x24
+    bl _pm_auth_write_locked
+Lrk_aj_oa_ul:
+    add x0, sp, #1136
+    bl _pm_auth_unlock
+    b Lrk_aj_oa_use
+Lrk_aj_oa_ul_emp:
+    add x0, sp, #1136
+    bl _pm_auth_unlock
+    b Lrk_aj_empty
 Lrk_aj_oa_use:
     add x0, x24, #OFF_AC_KEY
     bl _strlen

@@ -8,6 +8,33 @@
 .equ OFF_CC_VAL, 264
 .equ SZ_CC_SLOT, 8464
 
+.equ LOCK_SLOT_MAX, 8
+.equ OFF_LS_USED, 0
+.equ OFF_LS_STOP, 4
+.equ OFF_LS_DEV, 8
+.equ OFF_LS_INO, 16
+.equ OFF_LS_TH, 24
+.equ OFF_LS_PATH, 32
+.equ SZ_LOCK_SLOT, 1088
+
+.equ OFF_STAT_DEV, 0
+.equ OFF_STAT_INO, 8
+.equ SYS_S_IFLNK, 40960
+.equ SYS_WNOHANG, 1
+
+.section __TEXT,__const
+.p2align 2
+Lcs_k_scopes:
+    .asciz "scopes"
+Lcs_j_fscopes:
+    .asciz ",\n    \"scopes\": ["
+Lcs_j_arr_sep:
+    .asciz ", "
+Lcs_openai_id:
+    .asciz "openai"
+Lcs_chatgpt_id:
+    .asciz "openai-chatgpt"
+
 .section __TEXT,__text,regular,pure_instructions
 .subsections_via_symbols
 
@@ -83,6 +110,69 @@ l_cstr_skip:
     ldrb w11, [x0], #1
     cbnz w11, l_cstr_skip
     ret
+
+.p2align 2
+l_lock_spin_acq:
+    adrp x9, Llock_tbl_spin@PAGE
+    add x9, x9, Llock_tbl_spin@PAGEOFF
+Llsa_try:
+    mov x10, #0
+    mov x11, #1
+    casal x10, x11, [x9]
+    cbz x10, Llsa_ok
+    yield
+    b Llsa_try
+Llsa_ok:
+    ret
+
+.p2align 2
+l_lock_spin_rel:
+    adrp x9, Llock_tbl_spin@PAGE
+    add x9, x9, Llock_tbl_spin@PAGEOFF
+    stlr xzr, [x9]
+    ret
+
+.p2align 2
+l_lock_renew_fn:
+    mov x9, x30
+    bl _pm_pro_22m
+    sub sp, sp, #160
+    bl _pm_now_ms
+    mov x20, x0
+Llr_loop:
+    add x9, x19, #OFF_LS_STOP
+    ldar w10, [x9]
+    cbnz w10, Llr_done
+    mov w0, #2000
+    bl _usleep
+    add x9, x19, #OFF_LS_STOP
+    ldar w10, [x9]
+    cbnz w10, Llr_done
+    bl _pm_now_ms
+    sub x9, x0, x20
+    mov w10, #5000
+    cmp x9, x10
+    b.lo Llr_loop
+    mov x20, x0
+    add x0, x19, #OFF_LS_PATH
+    add x1, sp, #0
+    bl _lstat
+    cbnz w0, Llr_done
+    ldr w9, [sp, #OFF_STAT_DEV]
+    ldr w10, [x19, #OFF_LS_DEV]
+    cmp w9, w10
+    b.ne Llr_done
+    ldr x9, [sp, #OFF_STAT_INO]
+    ldr x10, [x19, #OFF_LS_INO]
+    cmp x9, x10
+    b.ne Llr_done
+    add x0, x19, #OFF_LS_PATH
+    mov x1, #0
+    bl _utimes
+    b Llr_loop
+Llr_done:
+    mov x0, #0
+    b _pm_ep_22
 
 .p2align 2
 l_decode_prov:
@@ -244,7 +334,7 @@ Lapf_no:
 .p2align 2
 _pm_auth_agent_dir:
     mov x9, x30
-    bl _pm_pro_24m
+    bl _pm_pro_26m
     cbz x19, Laad_0
     cmp x20, #4
     b.lo Laad_0
@@ -271,23 +361,34 @@ Laad_tilde:
     ldrb w9, [x0]
     cbz w9, Laad_0
     mov x22, x0
+    bl _strlen
+    mov x23, x0
+    add x0, x21, #1
+    bl _strlen
+    mov x24, x0
+    add x25, x23, x24
+    cmp x25, x20
+    b.hs Laad_0
     mov x0, x19
     mov x1, x22
-    mov x2, x20
-    bl l_acpy
-    mov x0, x19
-    bl _strlen
-    add x23, x19, x0
-    sub x2, x20, x0
+    mov x2, x23
+    bl _memcpy
+    add x0, x19, x23
     add x1, x21, #1
-    mov x0, x23
-    bl l_acpy
+    mov x2, x24
+    bl _memcpy
+    strb wzr, [x19, x25]
     b Laad_trim
 Laad_cp_env:
+    mov x0, x21
+    bl _strlen
+    mov x22, x0
+    cmp x22, x20
+    b.hs Laad_0
     mov x0, x19
     mov x1, x21
-    mov x2, x20
-    bl l_acpy
+    add x2, x22, #1
+    bl _memcpy
     b Laad_trim
 Laad_home:
     mov w0, #AS_HOME
@@ -297,19 +398,24 @@ Laad_home:
     ldrb w9, [x0]
     cbz w9, Laad_0
     mov x21, x0
-    mov x0, x19
-    mov x1, x21
-    mov x2, x20
-    bl l_acpy
-    mov x0, x19
     bl _strlen
     mov x22, x0
     mov w0, #AS_PI_AGENT_REL
     bl l_as
-    mov x1, x0
+    mov x23, x0
+    bl _strlen
+    mov x24, x0
+    add x25, x22, x24
+    cmp x25, x20
+    b.hs Laad_0
+    mov x0, x19
+    mov x1, x21
+    mov x2, x22
+    bl _memcpy
     add x0, x19, x22
-    sub x2, x20, x22
-    bl l_acpy
+    mov x1, x23
+    add x2, x24, #1
+    bl _memcpy
 Laad_trim:
     mov x0, x19
     bl _strlen
@@ -326,16 +432,20 @@ Laad_tl:
     b Laad_tl
 Laad_ret:
     mov w0, w22
-    b _pm_ep_24
+    b _pm_ep_26
 Laad_0:
+    cbz x19, Laad_0r
+    cbz x20, Laad_0r
+    strb wzr, [x19]
+Laad_0r:
     mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_26
 
 .globl _pm_auth_path
 .p2align 2
 _pm_auth_path:
     mov x9, x30
-    bl _pm_pro_22m
+    bl _pm_pro_24m
     cbz x19, Lap_0
     cmp x20, #16
     b.lo Lap_0
@@ -346,26 +456,39 @@ _pm_auth_path:
     mov x21, x0
     mov w0, #AS_AUTH_FILE
     bl l_as
-    mov x1, x0
-    add x0, x19, x21
-    sub x2, x20, x21
-    bl l_acpy
-    mov x0, x19
+    mov x22, x0
     bl _strlen
-    b _pm_ep_22
+    mov x23, x0
+    add x9, x21, x23
+    cmp x9, x20
+    b.hs Lap_0
+    add x0, x19, x21
+    mov x1, x22
+    add x2, x23, #1
+    bl _memcpy
+    add x0, x21, x23
+    b _pm_ep_24
 Lap_0:
+    cbz x19, Lap_0r
+    cbz x20, Lap_0r
+    strb wzr, [x19]
+Lap_0r:
     mov w0, #0
-    b _pm_ep_22
+    b _pm_ep_24
 
 .p2align 2
 l_mkdir_p_0700:
     mov x9, x30
     bl _pm_pro_22m
-    sub sp, sp, #528
+    sub sp, sp, #1040
     cbz x19, Lmp_ret
+    mov x0, x19
+    bl _strlen
+    cmp x0, #1024
+    b.hs Lmp_ret
     mov x0, sp
     mov x1, x19
-    mov w2, #512
+    mov w2, #1024
     bl l_acpy
     mov x20, #1
 Lmp_l:
@@ -397,17 +520,25 @@ Lmp_ret:
 .p2align 2
 _pm_auth_lock:
     mov x9, x30
-    bl _pm_pro_26m
-    sub sp, sp, #688
+    bl _pm_pro_28m
+    sub sp, sp, #1216
     cbz x19, Lalk_fail
     cbz x20, Lalk_fail
     cmp x21, #16
     b.lo Lalk_fail
     bl l_astr_ensure
+    mov x0, x19
+    bl _strlen
+    mov x23, x0
+    add x9, x23, #6
+    cmp x9, x21
+    b.hi Lalk_fail
+    cmp x9, #1056
+    b.hi Lalk_fail
     add x0, sp, #16
     mov x1, x19
-    mov w2, #512
-    bl l_acpy
+    add x2, x23, #1
+    bl _memcpy
     add x0, sp, #16
     mov w1, #0x2f
     bl _strrchr
@@ -418,17 +549,14 @@ _pm_auth_lock:
 Lalk_mkname:
     mov x0, x20
     mov x1, x19
-    mov x2, x21
-    bl l_acpy
-    mov x0, x20
-    bl _strlen
-    mov x23, x0
+    mov x2, x23
+    bl _memcpy
     mov w0, #AS_LOCK_SFX
     bl l_as
     mov x1, x0
     add x0, x20, x23
-    sub x2, x21, x23
-    bl l_acpy
+    mov x2, #6
+    bl _memcpy
     cmp w22, #0
     mov w9, #30000
     csel w22, w22, w9, gt
@@ -438,16 +566,16 @@ Lalk_try:
     mov x0, x20
     mov w1, #0x1c0
     bl _mkdir
-    cbz w0, Lalk_ok
+    cbz w0, Lalk_got
     bl ___error
     ldr w9, [x0]
     cmp w9, #SYS_EEXIST
     b.ne Lalk_fail
     mov x0, x20
-    add x1, sp, #528
-    bl _stat
+    add x1, sp, #1056
+    bl _lstat
     cbnz w0, Lalk_wait
-    ldr x25, [sp, #(528 + OFF_STAT_MTIME_SEC)]
+    ldr x25, [sp, #(1056 + OFF_STAT_MTIME_SEC)]
     mov w9, #1000
     mul x25, x25, x9
     bl _pm_now_ms
@@ -457,7 +585,8 @@ Lalk_try:
     b.le Lalk_wait
     mov x0, x20
     bl _rmdir
-    b Lalk_try
+    cbz w0, Lalk_try
+    b Lalk_wait
 Lalk_wait:
     bl _pm_now_ms
     cmp x0, x24
@@ -465,21 +594,123 @@ Lalk_wait:
     mov w0, #20000
     bl _usleep
     b Lalk_try
+Lalk_got:
+    mov x0, x20
+    add x1, sp, #1056
+    bl _lstat
+    cbnz w0, Lalk_ok
+    ldr w25, [sp, #(1056 + OFF_STAT_DEV)]
+    ldr x26, [sp, #(1056 + OFF_STAT_INO)]
+    bl l_lock_spin_acq
+    adrp x27, Llock_slots@PAGE
+    add x27, x27, Llock_slots@PAGEOFF
+    mov w28, #0
+Lalk_sl:
+    cmp w28, #LOCK_SLOT_MAX
+    b.hs Lalk_sl_none
+    mov w9, #SZ_LOCK_SLOT
+    madd x10, x28, x9, x27
+    ldr w11, [x10, #OFF_LS_USED]
+    cbz w11, Lalk_sl_hit
+    add w28, w28, #1
+    b Lalk_sl
+Lalk_sl_hit:
+    mov x27, x10
+    mov w9, #1
+    str w9, [x27, #OFF_LS_USED]
+    add x9, x27, #OFF_LS_STOP
+    stlr wzr, [x9]
+    str w25, [x27, #OFF_LS_DEV]
+    str x26, [x27, #OFF_LS_INO]
+    str xzr, [x27, #OFF_LS_TH]
+    add x0, x27, #OFF_LS_PATH
+    mov x1, x20
+    mov w2, #1056
+    bl l_acpy
+    bl l_lock_spin_rel
+    add x0, x27, #OFF_LS_TH
+    mov x1, #0
+    adrp x2, l_lock_renew_fn@PAGE
+    add x2, x2, l_lock_renew_fn@PAGEOFF
+    mov x3, x27
+    bl _pthread_create
+    cbz w0, Lalk_ok
+    str xzr, [x27, #OFF_LS_TH]
+    b Lalk_ok
+Lalk_sl_none:
+    bl l_lock_spin_rel
 Lalk_ok:
     mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_28
 Lalk_fail:
     mov w0, #-1
-    b _pm_ep_26
+    b _pm_ep_28
 
 .globl _pm_auth_unlock
 .p2align 2
 _pm_auth_unlock:
-    cbz x0, Lau_ret
+    cbz x0, Lau_ret0
     ldrb w9, [x0]
-    cbz w9, Lau_ret
-    b _rmdir
-Lau_ret:
+    cbz w9, Lau_ret0
+    mov x9, x30
+    bl _pm_pro_26m
+    sub sp, sp, #160
+    bl l_lock_spin_acq
+    adrp x20, Llock_slots@PAGE
+    add x20, x20, Llock_slots@PAGEOFF
+    mov w21, #0
+    mov x22, #0
+Lau_find:
+    cmp w21, #LOCK_SLOT_MAX
+    b.hs Lau_f_done
+    mov w9, #SZ_LOCK_SLOT
+    madd x23, x21, x9, x20
+    ldr w9, [x23, #OFF_LS_USED]
+    cbz w9, Lau_fnx
+    add x0, x23, #OFF_LS_PATH
+    mov x1, x19
+    bl _strcmp
+    cbnz w0, Lau_fnx
+    mov x22, x23
+    add x9, x22, #OFF_LS_STOP
+    mov w10, #1
+    stlr w10, [x9]
+    b Lau_f_done
+Lau_fnx:
+    add w21, w21, #1
+    b Lau_find
+Lau_f_done:
+    bl l_lock_spin_rel
+    cbz x22, Lau_end
+    ldr x23, [x22, #OFF_LS_TH]
+    cbz x23, Lau_chk_ino
+    mov x0, x23
+    mov x1, #0
+    bl _pthread_join
+Lau_chk_ino:
+    ldr w24, [x22, #OFF_LS_DEV]
+    ldr x25, [x22, #OFF_LS_INO]
+    mov x0, x19
+    add x1, sp, #0
+    bl _lstat
+    cbnz w0, Lau_clr
+    ldr w9, [sp, #OFF_STAT_DEV]
+    cmp w9, w24
+    b.ne Lau_clr
+    ldr x9, [sp, #OFF_STAT_INO]
+    cmp x9, x25
+    b.ne Lau_clr
+    mov x0, x19
+    bl _rmdir
+Lau_clr:
+    bl l_lock_spin_acq
+    mov x0, x22
+    mov w1, #SZ_LOCK_SLOT
+    bl _pm_zero
+    bl l_lock_spin_rel
+Lau_end:
+    b _pm_ep_26
+Lau_ret0:
     ret
 
 .p2align 2
@@ -488,27 +719,39 @@ l_read_file_raw:
     bl _pm_pro_26m
     sub sp, sp, #176
     str xzr, [x20]
+    mov w9, #-1
     cbz x21, Lrfr_noex
-    str wzr, [x21]
+    str w9, [x21]
 Lrfr_noex:
     mov x0, x19
-    mov w1, #SYS_O_RDONLY
+    mov w1, #(SYS_O_RDONLY | SYS_O_CLOEXEC)
     str xzr, [sp]
     bl _open
     cmp w0, #0
-    b.lt Lrfr_miss
-    mov w22, w0
-    cbz x21, Lrfr_st
+    b.ge Lrfr_open_ok
+    bl ___error
+    ldr w9, [x0]
+    cmp w9, #SYS_ENOENT
+    b.ne Lrfr_miss
+    cbz x21, Lrfr_miss
     mov w9, #1
     str w9, [x21]
-Lrfr_st:
+    b Lrfr_miss
+Lrfr_open_ok:
+    mov w22, w0
     mov w0, w22
     add x1, sp, #16
     bl _fstat
     cbnz w0, Lrfr_cl
     ldr x23, [sp, #(16 + OFF_STAT_SIZE)]
+    cbnz x23, Lrfr_sz_nz
+    cbz x21, Lrfr_cl
+    mov w9, #1
+    str w9, [x21]
+    b Lrfr_cl
+Lrfr_sz_nz:
     cmp x23, #0
-    b.le Lrfr_cl
+    b.lt Lrfr_cl
     movz x9, #0x40, lsl #16
     cmp x23, x9
     b.hi Lrfr_cl
@@ -525,7 +768,19 @@ Lrfr_rd:
     sub x2, x23, x25
     bl _read
     cmp x0, #0
-    b.le Lrfr_eof
+    b.gt Lrfr_rd_add
+    b.eq Lrfr_eof
+    bl ___error
+    ldr w9, [x0]
+    cmp w9, #SYS_EINTR
+    b.eq Lrfr_rd
+    mov x0, x24
+    mov x1, x23
+    bl _pm_zero
+    mov x0, x24
+    bl _free
+    b Lrfr_cl
+Lrfr_rd_add:
     add x25, x25, x0
     b Lrfr_rd
 Lrfr_eof:
@@ -550,6 +805,9 @@ Lrfr_eof:
     bl _memmove
 Lrfr_nobom:
     str x25, [x20]
+    cbz x21, Lrfr_okret
+    str wzr, [x21]
+Lrfr_okret:
     mov x0, x24
     b _pm_ep_26
 Lrfr_cl:
@@ -587,7 +845,7 @@ Liaw_no:
 .p2align 2
 l_parse_cred_obj:
     mov x9, x30
-    bl _pm_pro_26m
+    bl _pm_pro_28m
     sub sp, sp, #32
     mov x0, x20
     mov w1, #SZ_PM_AUTH_CRED
@@ -641,8 +899,6 @@ Lpco_ak_env:
 Lpco_el:
     cmp x23, x22
     b.hs Lpco_edone
-    cmp w24, #PM_AUTH_MAX_ENV_V
-    b.hs Lpco_edone
     add x9, x23, x23, lsl #1
     add x25, x21, x9, lsl #3
     ldr x26, [x25, #OFF_JKV_VAL]
@@ -650,6 +906,15 @@ Lpco_el:
     ldr w9, [x26, #OFF_JVAL_TYPE]
     cmp w9, #3
     b.ne Lpco_enx
+    cmp w24, #PM_AUTH_MAX_ENV_V
+    b.hs Lpco_ovf
+    ldp x1, x2, [x25, #OFF_JKV_KEY]
+    cmp x2, #48
+    b.hs Lpco_ovf
+    ldp x1, x2, [x26, #OFF_JVAL_STR]
+    mov w3, #PM_AUTH_ENV_VAL_MAX_V
+    cmp x2, x3
+    b.hs Lpco_ovf
     mov w9, #OFF_AC_ENV
     add x10, x20, x9
     mov w9, #SZ_PM_AUTH_ENV
@@ -662,7 +927,7 @@ Lpco_el:
     ldr x10, [sp, #16]
     add x0, x10, #OFF_AE_VAL
     ldp x1, x2, [x26, #OFF_JVAL_STR]
-    mov w3, #208
+    mov w3, #PM_AUTH_ENV_VAL_MAX_V
     bl l_acpy_n
     add w24, w24, #1
 Lpco_enx:
@@ -753,25 +1018,72 @@ Lpco_oa_sc:
     mov x0, x19
     add x2, sp, #0
     bl _pm_json_get_str
-    cbz w0, Lpco_ok
+    cbz w0, Lpco_oa_scs
     ldp x1, x2, [sp, #0]
-    mov w3, #128
+    mov w3, #PM_AUTH_SCOPE_MAX_V
     cmp x2, x3
     b.hs Lpco_ovf
     mov w9, #OFF_AC_EXTRA_SC
     add x0, x20, x9
     bl l_acpy_n
+    b Lpco_ok
+Lpco_oa_scs:
+    adrp x1, Lcs_k_scopes@PAGE
+    add x1, x1, Lcs_k_scopes@PAGEOFF
+    mov x0, x19
+    bl _pm_json_obj_get
+    cbz x0, Lpco_ok
+    ldr w9, [x0, #OFF_JVAL_TYPE]
+    cmp w9, #4
+    b.ne Lpco_ok
+    ldr x21, [x0, #OFF_JVAL_ARR_ITEMS]
+    ldr x22, [x0, #OFF_JVAL_ARR_COUNT]
+    mov x23, #0
+    mov x24, #0
+    mov w9, #OFF_AC_EXTRA_SC
+    add x25, x20, x9
+Lpco_scl:
+    cmp x23, x22
+    b.hs Lpco_sc_done
+    ldr x26, [x21, x23, lsl #3]
+    cbz x26, Lpco_sc_nx
+    ldr w9, [x26, #OFF_JVAL_TYPE]
+    cmp w9, #3
+    b.ne Lpco_sc_nx
+    ldp x27, x28, [x26, #OFF_JVAL_STR]
+    cbz x28, Lpco_sc_nx
+    cbz x24, Lpco_sc_cp
+    add x9, x24, #1
+    cmp x9, #PM_AUTH_SCOPE_MAX_V
+    b.hs Lpco_ovf
+    mov w10, #0x20
+    strb w10, [x25, x24]
+    mov x24, x9
+Lpco_sc_cp:
+    add x9, x24, x28
+    cmp x9, #PM_AUTH_SCOPE_MAX_V
+    b.hs Lpco_ovf
+    add x0, x25, x24
+    mov x1, x27
+    mov x2, x28
+    bl _memcpy
+    add x24, x24, x28
+Lpco_sc_nx:
+    add x23, x23, #1
+    b Lpco_scl
+Lpco_sc_done:
+    strb wzr, [x25, x24]
 Lpco_ok:
     mov w0, #1
-    b _pm_ep_26
+    b _pm_ep_28
 Lpco_ovf:
     mov x0, x20
     bl _pm_auth_zero_cred
     mov w0, #-1
-    b _pm_ep_26
+    b _pm_ep_28
 Lpco_0:
     mov w0, #0
-    b _pm_ep_26
+    b _pm_ep_28
 
 .globl _pm_auth_zero_cred
 .p2align 2
@@ -790,7 +1102,7 @@ Lazc_ret:
 _pm_auth_read:
     mov x9, x30
     bl _pm_pro_26m
-    sub sp, sp, #576
+    sub sp, sp, #1088
     cbz x20, Lar_m1
     mov x0, x20
     bl _pm_auth_zero_cred
@@ -799,22 +1111,29 @@ _pm_auth_read:
     cbz w9, Lar_0
     bl l_astr_ensure
     add x0, sp, #48
-    mov w1, #512
+    mov w1, #1024
     bl _pm_auth_path
-    cbz w0, Lar_0
+    cbz w0, Lar_m1
     add x0, sp, #48
     add x1, sp, #0
     add x2, sp, #8
     bl l_read_file_raw
     mov x21, x0
     ldr x22, [sp, #0]
-    cbz x21, Lar_0
+    cbnz x21, Lar_got
+    ldr w9, [sp, #8]
+    cmp w9, #1
+    b.eq Lar_0
+    b Lar_m1
+Lar_got:
     mov x0, x21
     mov x1, x22
     bl l_is_all_ws
     cbnz w0, Lar_free0
     add x0, sp, #16
-    movz x1, #0x4, lsl #16
+    lsl x1, x22, #4
+    movz x9, #0x4, lsl #16
+    add x1, x1, x9
     bl _pm_arena_init
     add x0, sp, #16
     mov x1, x21
@@ -888,6 +1207,52 @@ l_emit_jstr_cstr:
     mov x1, x20
     bl _pm_buf_append_json_str
     b _pm_ep_20
+
+.p2align 2
+l_emit_scopes_arr:
+    mov x9, x30
+    bl _pm_pro_26m
+    mov x0, x19
+    adrp x1, Lcs_j_fscopes@PAGE
+    add x1, x1, Lcs_j_fscopes@PAGEOFF
+    bl _pm_buf_append_cstr
+    mov x21, x20
+    mov w22, #0
+Lesa_skip:
+    ldrb w9, [x21]
+    cbz w9, Lesa_end
+    cmp w9, #0x20
+    b.hi Lesa_tok
+    add x21, x21, #1
+    b Lesa_skip
+Lesa_tok:
+    mov x23, x21
+Lesa_te:
+    ldrb w9, [x23]
+    cbz w9, Lesa_emit
+    cmp w9, #0x20
+    b.ls Lesa_emit
+    add x23, x23, #1
+    b Lesa_te
+Lesa_emit:
+    cbz w22, Lesa_e0
+    mov x0, x19
+    adrp x1, Lcs_j_arr_sep@PAGE
+    add x1, x1, Lcs_j_arr_sep@PAGEOFF
+    bl _pm_buf_append_cstr
+Lesa_e0:
+    mov w22, #1
+    mov x0, x19
+    mov x1, x21
+    sub x2, x23, x21
+    bl _pm_buf_append_json_str
+    mov x21, x23
+    b Lesa_skip
+Lesa_end:
+    mov x0, x19
+    mov w1, #0x5d
+    bl _pm_buf_append_char
+    b _pm_ep_26
 
 .p2align 2
 l_emit_cred_json:
@@ -994,6 +1359,24 @@ Lecj_oa_sc:
     mov w9, #OFF_AC_EXTRA_SC
     ldrb w9, [x20, x9]
     cbz w9, Lecj_end
+    cbz x24, Lecj_oa_sc_str
+    mov x0, x24
+    adrp x1, Lcs_openai_id@PAGE
+    add x1, x1, Lcs_openai_id@PAGEOFF
+    bl _strcmp
+    cbz w0, Lecj_oa_sc_arr
+    mov x0, x24
+    adrp x1, Lcs_chatgpt_id@PAGE
+    add x1, x1, Lcs_chatgpt_id@PAGEOFF
+    bl _strcmp
+    cbnz w0, Lecj_oa_sc_str
+Lecj_oa_sc_arr:
+    mov x0, x19
+    mov w9, #OFF_AC_EXTRA_SC
+    add x1, x20, x9
+    bl l_emit_scopes_arr
+    b Lecj_end
+Lecj_oa_sc_str:
     mov x0, x19
     mov w1, #AS_J_FSCP
     bl l_emit_as
@@ -1008,32 +1391,142 @@ Lecj_end:
     b _pm_ep_24
 
 .p2align 2
+l_resolve_write_target:
+    mov x9, x30
+    bl _pm_pro_24m
+    sub sp, sp, #1216
+    mov x0, x19
+    mov x1, x20
+    bl _realpath
+    cbnz x0, Lrwt_ok
+    mov x0, x19
+    add x1, sp, #0
+    bl _lstat
+    cbnz w0, Lrwt_orig
+    ldrh w9, [sp, #OFF_STAT_MODE]
+    and w9, w9, #SYS_S_IFMT
+    cmp w9, #SYS_S_IFLNK
+    b.ne Lrwt_orig
+    mov x0, x19
+    add x1, sp, #160
+    mov x2, #1023
+    bl _readlink
+    cmp x0, #0
+    b.le Lrwt_orig
+    add x9, sp, #160
+    strb wzr, [x9, x0]
+    mov x22, x0
+    ldrb w10, [x9]
+    cmp w10, #0x2f
+    b.ne Lrwt_rel
+    cmp x22, x21
+    b.hs Lrwt_err
+    mov x0, x20
+    mov x1, x9
+    add x2, x22, #1
+    bl _memcpy
+    b Lrwt_mkp
+Lrwt_rel:
+    mov x0, x19
+    mov w1, #0x2f
+    bl _strrchr
+    cbz x0, Lrwt_orig
+    sub x23, x0, x19
+    add x23, x23, #1
+    add x9, x23, x22
+    cmp x9, x21
+    b.hs Lrwt_err
+    mov x0, x20
+    mov x1, x19
+    mov x2, x23
+    bl _memcpy
+    add x0, x20, x23
+    add x1, sp, #160
+    add x2, x22, #1
+    bl _memcpy
+Lrwt_mkp:
+    add x0, sp, #160
+    mov x1, x20
+    mov w2, #1024
+    bl l_acpy
+    add x0, sp, #160
+    mov w1, #0x2f
+    bl _strrchr
+    cbz x0, Lrwt_ok
+    strb wzr, [x0]
+    add x0, sp, #160
+    bl l_mkdir_p_0700
+    b Lrwt_ok
+Lrwt_orig:
+    mov x0, x19
+    bl _strlen
+    cmp x0, x21
+    b.hs Lrwt_err
+    mov x1, x19
+    add x2, x0, #1
+    mov x0, x20
+    bl _memcpy
+Lrwt_ok:
+    mov w0, #0
+    b _pm_ep_24
+Lrwt_err:
+    mov w0, #-1
+    b _pm_ep_24
+
+.p2align 2
 l_auth_modify:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #1760
+    sub sp, sp, #4096
+    sub sp, sp, #320
+    str w21, [sp, #120]
     cbz x19, Lam_m1
     ldrb w9, [x19]
     cbz w9, Lam_m1
     bl l_astr_ensure
     add x0, sp, #128
-    mov w1, #512
+    mov w1, #1024
     bl _pm_auth_path
     cbz w0, Lam_m1
+    ldr w9, [sp, #120]
+    cbz w9, Lam_nolock
     add x0, sp, #128
-    add x1, sp, #640
-    mov w2, #544
+    add x1, sp, #1152
+    mov w2, #1056
     mov w3, #30000
     bl _pm_auth_lock
     cbnz w0, Lam_m1
+    b Lam_read
+Lam_nolock:
+    add x0, sp, #2208
+    add x1, sp, #128
+    mov w2, #1024
+    bl l_acpy
+    add x0, sp, #2208
+    mov w1, #0x2f
+    bl _strrchr
+    cbz x0, Lam_read
+    strb wzr, [x0]
+    add x0, sp, #2208
+    bl l_mkdir_p_0700
+Lam_read:
     add x0, sp, #128
     add x1, sp, #0
     add x2, sp, #8
     bl l_read_file_raw
     mov x21, x0
     ldr x22, [sp, #0]
+    cbnz x21, Lam_have_f
+    ldr w9, [sp, #8]
+    cmp w9, #1
+    b.eq Lam_have_f
+    mov w28, #-1
+    b Lam_unl
+Lam_have_f:
     add x0, sp, #16
-    movz x1, #0x4, lsl #16
+    lsl x1, x22, #4
+    movz x9, #0x4, lsl #16
+    add x1, x1, x9
     bl _pm_arena_init
     mov x23, #0
     cbz x21, Lam_build
@@ -1080,7 +1573,6 @@ Lam_el:
     ldr x9, [sp, #80]
     ldr x0, [x9, #OFF_JKV_KEY]
     mov x1, x19
-    mov x2, x0
     ldr x2, [sp, #88]
     bl _memcmp
     cbnz w0, Lam_keep
@@ -1149,18 +1641,24 @@ Lam_cj_ne:
     mov w1, #AS_J_CLOSE
     bl l_emit_as
 Lam_write:
+    add x0, sp, #128
+    add x1, sp, #2208
+    mov w2, #1024
+    bl l_resolve_write_target
+    mov w28, #-1
+    cbnz w0, Lam_clean_buf
     bl _getpid
     mov w26, w0
     bl _arc4random
     mov w27, w0
-    add x9, sp, #128
+    add x9, sp, #2208
     stp x9, x26, [sp, #96]
     str x27, [sp, #112]
     mov w0, #AS_TMP_FMT
     bl l_as
     mov x2, x0
-    add x0, sp, #1184
-    mov w1, #544
+    add x0, sp, #3232
+    mov w1, #1088
     ldp x9, x10, [sp, #96]
     ldr x11, [sp, #112]
     sub sp, sp, #32
@@ -1168,8 +1666,13 @@ Lam_write:
     str x11, [sp, #16]
     bl _snprintf
     add sp, sp, #32
-    add x0, sp, #1184
-    mov w1, #(SYS_O_WRONLY | SYS_O_CREAT | SYS_O_EXCL)
+    cmp w0, #0
+    b.le Lam_clean_buf
+    cmp w0, #1088
+    b.ge Lam_clean_buf
+    add x0, sp, #3232
+    movz w1, #(SYS_O_WRONLY | SYS_O_CREAT | SYS_O_EXCL)
+    movk w1, #0x0100, lsl #16
     sub sp, sp, #16
     mov x9, #0x180
     str x9, [sp, #0]
@@ -1191,8 +1694,8 @@ Lam_write:
     mov w0, w26
     bl _close
     cbnz w27, Lam_unlk_tmp
-    add x0, sp, #1184
-    add x1, sp, #128
+    add x0, sp, #3232
+    add x1, sp, #2208
     bl _rename
     cbnz w0, Lam_unlk_tmp
     cmp x20, #0
@@ -1201,7 +1704,7 @@ Lam_write:
     csel w28, w9, w10, ne
     b Lam_clean_buf
 Lam_unlk_tmp:
-    add x0, sp, #1184
+    add x0, sp, #3232
     bl _unlink
     mov w28, #-1
 Lam_clean_buf:
@@ -1229,8 +1732,11 @@ Lam_ad:
     mov x0, x21
     bl _free
 Lam_unl:
-    add x0, sp, #640
+    ldr w9, [sp, #120]
+    cbz w9, Lam_ret
+    add x0, sp, #1152
     bl _pm_auth_unlock
+Lam_ret:
     mov w0, w28
     b _pm_ep_28
 Lam_m1:
@@ -1241,8 +1747,24 @@ Lam_m1:
 .p2align 2
 _pm_auth_write:
     cbz x1, Law_m1
+    mov w2, #1
     b l_auth_modify
 Law_m1:
+    mov w0, #-1
+    ret
+
+.globl _pm_auth_write_unlocked
+.p2align 2
+_pm_auth_write_unlocked:
+    b _pm_auth_write_locked
+
+.globl _pm_auth_write_locked
+.p2align 2
+_pm_auth_write_locked:
+    cbz x1, Lawl_m1
+    mov w2, #0
+    b l_auth_modify
+Lawl_m1:
     mov w0, #-1
     ret
 
@@ -1250,6 +1772,7 @@ Law_m1:
 .p2align 2
 _pm_auth_delete:
     mov x1, #0
+    mov w2, #1
     b l_auth_modify
 
 .globl _pm_auth_list
@@ -1257,11 +1780,11 @@ _pm_auth_delete:
 _pm_auth_list:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #608
+    sub sp, sp, #1104
     cbz x21, Lal_0
     bl l_astr_ensure
     add x0, sp, #64
-    mov w1, #512
+    mov w1, #1024
     bl _pm_auth_path
     cbz w0, Lal_0
     add x0, sp, #64
@@ -1272,7 +1795,9 @@ _pm_auth_list:
     ldr x23, [sp, #0]
     cbz x22, Lal_0
     add x0, sp, #16
-    movz x1, #0x4, lsl #16
+    lsl x1, x23, #4
+    movz x9, #0x4, lsl #16
+    add x1, x1, x9
     bl _pm_arena_init
     add x0, sp, #16
     mov x1, x22
@@ -1405,6 +1930,18 @@ Lrbc_exec:
     add x0, sp, #0
     bl _pipe
     cbnz w0, Lrbc_fail0
+    ldr w0, [sp, #0]
+    mov w1, #SYS_F_SETFD
+    sub sp, sp, #16
+    mov x9, #SYS_FD_CLOEXEC
+    str x9, [sp, #0]
+    bl _fcntl
+    ldr w0, [sp, #20]
+    mov w1, #SYS_F_SETFD
+    mov x9, #SYS_FD_CLOEXEC
+    str x9, [sp, #0]
+    bl _fcntl
+    add sp, sp, #16
     add x0, sp, #16
     bl _posix_spawn_file_actions_init
     mov w0, #AS_DEVNULL
@@ -1476,23 +2013,63 @@ Lrbc_rd:
     mov w2, w9
     bl _poll
     cmp w0, #0
-    b.lt Lrbc_wait
+    b.gt Lrbc_do_rd
     b.eq Lrbc_to
+    bl ___error
+    ldr w9, [x0]
+    cmp w9, #SYS_EINTR
+    b.eq Lrbc_rd
+    b Lrbc_wait
+Lrbc_do_rd:
     ldr w0, [sp, #0]
     add x1, x20, x26
     sub x2, x27, x26
     bl _read
     cmp x0, #0
-    b.le Lrbc_wait
+    b.gt Lrbc_rd_adv
+    b.eq Lrbc_wait
+    bl ___error
+    ldr w9, [x0]
+    cmp w9, #SYS_EINTR
+    b.eq Lrbc_rd
+    b Lrbc_wait
+Lrbc_rd_adv:
     add x26, x26, x0
     b Lrbc_rd
 Lrbc_rd_ovfchk:
+    bl _pm_now_ms
+    subs x9, x25, x0
+    b.le Lrbc_to
+    ldr w10, [sp, #0]
+    mov w11, #SYS_POLLIN
+    str w10, [sp, #80]
+    str w11, [sp, #84]
+    add x0, sp, #80
+    mov w1, #1
+    mov w2, w9
+    bl _poll
+    cmp w0, #0
+    b.gt Lrbc_ovf_rd
+    b.eq Lrbc_to
+    bl ___error
+    ldr w9, [x0]
+    cmp w9, #SYS_EINTR
+    b.eq Lrbc_rd_ovfchk
+    b Lrbc_wait
+Lrbc_ovf_rd:
     ldr w0, [sp, #0]
     add x1, sp, #96
     mov w2, #1
     bl _read
     cmp x0, #0
-    b.le Lrbc_wait
+    b.gt Lrbc_ovf_ch
+    b.eq Lrbc_wait
+    bl ___error
+    ldr w9, [x0]
+    cmp w9, #SYS_EINTR
+    b.eq Lrbc_rd_ovfchk
+    b Lrbc_wait
+Lrbc_ovf_ch:
     ldrb w9, [sp, #96]
     cmp w9, #0x0a
     b.eq Lrbc_rd_ovfchk
@@ -1512,10 +2089,44 @@ Lrbc_to:
 Lrbc_wait:
     ldr w0, [sp, #0]
     bl _close
+    cbnz w28, Lrbc_reap_blk
+Lrbc_wloop:
+    ldr w0, [sp, #64]
+    add x1, sp, #68
+    mov w2, #SYS_WNOHANG
+    bl _waitpid
+    cmp w0, #0
+    b.gt Lrbc_reaped
+    b.lt Lrbc_werr
+    bl _pm_now_ms
+    cmp x0, x25
+    b.hs Lrbc_wkill
+    mov w0, #20000
+    bl _usleep
+    b Lrbc_wloop
+Lrbc_werr:
+    bl ___error
+    ldr w9, [x0]
+    cmp w9, #SYS_EINTR
+    b.eq Lrbc_wloop
+    b Lrbc_reaped
+Lrbc_wkill:
+    mov w28, #1
+    ldr w0, [sp, #64]
+    mov w1, #SYS_SIGKILL
+    bl _kill
+Lrbc_reap_blk:
     ldr w0, [sp, #64]
     add x1, sp, #68
     mov w2, #0
     bl _waitpid
+    cmp w0, #0
+    b.ge Lrbc_reaped
+    bl ___error
+    ldr w9, [x0]
+    cmp w9, #SYS_EINTR
+    b.eq Lrbc_reap_blk
+Lrbc_reaped:
     cmp w28, #2
     b.eq Lrbc_ovf
     cbnz w28, Lrbc_st_fail
@@ -1781,7 +2392,7 @@ Larv_0:
 .p2align 2
 _pm_auth_get_env:
     mov x9, x30
-    bl _pm_pro_24m
+    bl _pm_pro_26m
     cbz x21, Lage_0
     cbz x22, Lage_0
     strb wzr, [x21]
@@ -1800,18 +2411,30 @@ _pm_auth_get_env:
     mov x0, x23
     mov x1, x20
     bl l_lookup_env_cred
-    cbz x0, Lage_free
-    mov x1, x0
+    mov x24, x0
+    cbz x24, Lage_free
+    mov x0, x24
+    bl _strlen
+    mov x25, x0
+    cmp x25, x22
+    b.hs Lage_free_ovf
     mov x0, x21
-    mov x2, x22
-    bl l_acpy
+    mov x1, x24
+    add x2, x25, #1
+    bl _memcpy
     mov x0, x23
     bl _pm_auth_zero_cred
     mov x0, x23
     bl _free
-    mov x0, x21
-    bl _strlen
-    b _pm_ep_24
+    mov w0, w25
+    b _pm_ep_26
+Lage_free_ovf:
+    mov x0, x23
+    bl _pm_auth_zero_cred
+    mov x0, x23
+    bl _free
+    mov w0, #-1
+    b _pm_ep_26
 Lage_free:
     mov x0, x23
     bl _pm_auth_zero_cred
@@ -1820,19 +2443,29 @@ Lage_free:
 Lage_proc:
     mov x0, x20
     bl _getenv
-    cbz x0, Lage_0
-    ldrb w9, [x0]
+    mov x24, x0
+    cbz x24, Lage_0
+    ldrb w9, [x24]
     cbz w9, Lage_0
-    mov x1, x0
-    mov x0, x21
-    mov x2, x22
-    bl l_acpy
-    mov x0, x21
+    mov x0, x24
     bl _strlen
-    b _pm_ep_24
+    mov x25, x0
+    cmp x25, x22
+    b.hs Lage_ovf
+    mov x0, x21
+    mov x1, x24
+    add x2, x25, #1
+    bl _memcpy
+    mov w0, w25
+    b _pm_ep_26
+Lage_ovf:
+    mov w0, #-1
+    b _pm_ep_26
 Lage_0:
     mov w0, #0
-    b _pm_ep_24
+    b _pm_ep_26
 
 .zerofill __DATA,__bss,Lauth_bss,PM_AUTH_BLOB_BSS_LEN,3
 .zerofill __DATA,__bss,Lcmd_cache,(SZ_CC_SLOT * CMD_CACHE_MAX),3
+.zerofill __DATA,__bss,Llock_slots,(SZ_LOCK_SLOT * LOCK_SLOT_MAX),3
+.zerofill __DATA,__bss,Llock_tbl_spin,8,3
