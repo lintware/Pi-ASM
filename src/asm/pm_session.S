@@ -41,12 +41,10 @@ l_gen_id:
     add x5, x5, #1
     stp x3, x4, [sp]
     str x5, [sp, #16]
-    mov w0, #SS_FMT_UUID
-    bl _pm_sp
-    mov x2, x0
     mov x0, x19
     mov x1, #40
-    bl _snprintf
+    mov w2, #SS_FMT_UUID
+    bl _pm_snpr_id
     b _pm_ep_22
 
 .p2align 2

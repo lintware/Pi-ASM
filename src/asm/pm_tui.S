@@ -363,6 +363,7 @@ _pm_tui_draw_markdown_line:
     b.hs Ltdm_ret0
     cmp w1, w9
     b.hs Ltdm_ret0
+    mov w12, #0
     tst w6, #0xff
     b.ne Ltdm_cb
     cmp x5, #3
@@ -374,39 +375,26 @@ _pm_tui_draw_markdown_line:
     ldrb w11, [x4, #2]
     cmp w11, #0x60
     b.ne Ltdm_hdr
-    sub sp, sp, #32
-    stp x29, x30, [sp, #16]
-    adrp x11, l_tui_ro@PAGE
-    add x11, x11, l_tui_ro@PAGEOFF
-    ldr w6, [x11, #120]
-    strh wzr, [sp]
-    bl _pm_tui_draw_text
-    ldp x29, x30, [sp, #16]
-    add sp, sp, #32
-    ret
+    mov w11, #120
+    mov w12, #0
+    b Ltdm_draw_full
 Ltdm_cb:
-    sub sp, sp, #32
-    stp x29, x30, [sp, #16]
-    adrp x11, l_tui_ro@PAGE
-    add x11, x11, l_tui_ro@PAGEOFF
-    ldr w6, [x11, #16]
-    strh wzr, [sp]
-    bl _pm_tui_draw_text
-    ldp x29, x30, [sp, #16]
-    add sp, sp, #32
-    ret
+    mov w11, #16
+    b Ltdm_draw_full
 Ltdm_hdr:
     cmp x5, #2
     b.lo Ltdm_inl
     ldrb w11, [x4]
     cmp w11, #0x23
     b.ne Ltdm_inl
+    mov w11, #24
+    mov w12, #1
+Ltdm_draw_full:
     sub sp, sp, #32
     stp x29, x30, [sp, #16]
-    adrp x11, l_tui_ro@PAGE
-    add x11, x11, l_tui_ro@PAGEOFF
-    ldr w6, [x11, #24]
-    mov w12, #1
+    adrp x10, l_tui_ro@PAGE
+    add x10, x10, l_tui_ro@PAGEOFF
+    ldr w6, [x10, x11]
     strh w12, [sp]
     bl _pm_tui_draw_text
     ldp x29, x30, [sp, #16]

@@ -304,10 +304,8 @@ _pm_now_ms:
 .p2align 2
 _pm_arena_init:
     mov x9, x30
-    bl _pm_pro_20
+    bl _pm_pro_20m
     sub sp, sp, #16
-    mov x19, x0
-    mov x20, x1
     str xzr, [sp]
     mov x0, sp
     mov x1, #PM_CACHELINE_V
@@ -433,9 +431,7 @@ Lpow2_null:
 .p2align 2
 l_ring8_init:
     mov x9, x30
-    bl _pm_pro_20
-    mov x19, x0
-    mov x20, x1
+    bl _pm_pro_20m
     mov x0, x1
     mov x1, #8
     bl l_alloc_pow2_aligned
@@ -467,9 +463,7 @@ _pm_spsc_destroy:
 .p2align 2
 _pm_mpmc_init:
     mov x9, x30
-    bl _pm_pro_20
-    mov x19, x0
-    mov x20, x1
+    bl _pm_pro_20m
     mov x0, x1
     mov x1, #SZ_PM_MPMC_SLOT
     bl l_alloc_pow2_aligned
@@ -515,8 +509,7 @@ _pm_ws_destroy:
 .p2align 2
 _pm_buf_init:
     mov x9, x30
-    bl _pm_pro_20
-    mov x19, x0
+    bl _pm_pro_20m
     mov x8, #64
     cmp x1, x8
     csel x20, x8, x1, lo
@@ -567,8 +560,7 @@ Lbr_grow:
     b Lbr_grow
 Lbr_realloc:
     mov x9, x30
-    bl _pm_pro_20
-    mov x19, x0
+    bl _pm_pro_20m
     mov x20, x8
     ldr x0, [x19, #OFF_BUF_DATA]
     mov x1, x20
@@ -586,10 +578,7 @@ Lbr_ok:
 _pm_buf_append:
     cbz x2, Lba_ret
     mov x9, x30
-    bl _pm_pro_22
-    mov x19, x0
-    mov x20, x1
-    mov x21, x2
+    bl _pm_pro_22m
     mov x1, x21
     bl _pm_buf_reserve
     ldp x8, x9, [x19, #OFF_BUF_DATA]
@@ -634,9 +623,7 @@ _pm_buf_append_char:
     ret
 Lbach_slow:
     mov x9, x30
-    bl _pm_pro_20
-    mov x19, x0
-    mov w20, w1
+    bl _pm_pro_20m
     mov x1, #1
     bl _pm_buf_reserve
     ldp x8, x9, [x19, #OFF_BUF_DATA]
@@ -675,8 +662,7 @@ _pm_buf_append_i64:
     b _pm_buf_append_u64
 Lbai64_neg:
     mov x9, x30
-    bl _pm_pro_20
-    mov x19, x0
+    bl _pm_pro_20m
     neg x20, x1
     mov w1, #0x2d
     bl _pm_buf_append_char
@@ -689,10 +675,7 @@ Lbai64_neg:
 .p2align 2
 _pm_buf_append_json_str:
     mov x9, x30
-    bl _pm_pro_22
-    mov x19, x0
-    mov x20, x1
-    mov x21, x2
+    bl _pm_pro_22m
     add x8, x21, x21, lsl #1
     add x1, x8, x8
     add x1, x1, #2
@@ -722,9 +705,8 @@ _pm_buf_append_json_str:
 .p2align 2
 _pm_buf_append_fmt:
     mov x9, x30
-    bl _pm_pro_20
+    bl _pm_pro_20m
     sub sp, sp, #320
-    mov x19, x0
     mov x2, x1
     mov x0, sp
     mov x1, #320
@@ -745,10 +727,7 @@ Lbaf_done:
 .p2align 2
 _pm_write_all:
     mov x9, x30
-    bl _pm_pro_22
-    mov w19, w0
-    mov x20, x1
-    mov x21, x2
+    bl _pm_pro_22m
     mov x22, #0
 Lwa_loop:
     cmp x22, x21

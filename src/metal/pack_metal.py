@@ -77,10 +77,30 @@ extra_src = hdr_common + "\n" + src[h_idx:]
 msl_base = hd + minify_msl(grep_src) + "\n"
 msl_extra = hd + minify_msl(extra_src) + "\n"
 
+def compress_best(data):
+    try:
+        import zopfli.zlib as zz
+        best = zz.compress(data)
+    except Exception:
+        best = None
+    for strat in (
+        zlib.Z_DEFAULT_STRATEGY,
+        zlib.Z_FILTERED,
+        zlib.Z_HUFFMAN_ONLY,
+        zlib.Z_RLE,
+        zlib.Z_FIXED,
+    ):
+        co = zlib.compressobj(9, zlib.DEFLATED, 15, 9, strat)
+        c = co.compress(data) + co.flush()
+        if best is None or len(c) < len(best):
+            best = c
+    return best
+
+
 base_blob = ("\0".join(SELS) + "\0" + "\0".join(CLASSES) + "\0" + KERNS[0] + "\0" + msl_base + "\0").encode()
 extra_blob = ("\0".join(KERNS[1:]) + "\0" + msl_extra + "\0").encode()
-zb = zlib.compress(base_blob, 9)
-ze = zlib.compress(extra_blob, 9)
+zb = compress_best(base_blob)
+ze = compress_best(extra_blob)
 
 with open(sys.argv[2], "w") as out:
     out.write(f".equ PM_METAL_BLOB_RAW_LEN, {len(base_blob)}\n")

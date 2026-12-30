@@ -900,11 +900,9 @@ Lest_fo:
     add x2, x0, x2
     ldr w1, [x21, #OFF_SRES_ID]
     stp x1, x2, [sp]
-    mov w0, #SUB_J1
-    bl _pm_sp
-    mov x1, x0
     add x0, sp, #16
-    bl _pm_buf_append_fmt
+    mov w1, #SUB_J1
+    bl _pm_buf_fmt_id
     add x0, sp, #16
     ldp x1, x2, [x21, #OFF_SRES_OUT]
     bl _pm_buf_jstrn
@@ -918,11 +916,9 @@ Lest_ft:
     ldr w1, [x21, #OFF_SRES_TURNS]
     ldr w2, [x21, #OFF_SRES_TCALLS]
     stp x1, x2, [sp]
-    mov w0, #SUB_J2
-    bl _pm_sp
-    mov x1, x0
     add x0, sp, #16
-    bl _pm_buf_append_fmt
+    mov w1, #SUB_J2
+    bl _pm_buf_fmt_id
     add x21, x21, #SZ_PM_SUB_RES
     add x23, x23, #1
     cmp x23, x24

@@ -251,9 +251,8 @@ Lcli_vh:
     mov w2, #CLI_HELP
     cmp w25, #0
     csel w1, w2, w1, ne
-    add x1, x27, x1
     mov w0, #1
-    bl _dprintf
+    bl _pm_dprintf_id
     b Lcli_ret_rc
 Lcli_f1:
     cmp w24, #1
@@ -303,9 +302,8 @@ Lcli_plain:
     b Lcli_argl
 Lcli_skill_error:
     mov w0, #2
-    mov w9, #CLI_SKILL_ERR
-    add x1, x27, x9
-    bl _dprintf
+    mov w1, #CLI_SKILL_ERR
+    bl _pm_dprintf_id
     mov w0, #2
     b Lcli_ret
 Lcli_ad:
@@ -392,9 +390,8 @@ Lcli_sub_go:
     bl _pm_subagent_run_demo
     stp x21, x0, [sp]
     mov w0, #1
-    mov w9, #CLI_SUBFMT
-    add x1, x27, x9
-    bl _dprintf
+    mov w1, #CLI_SUBFMT
+    bl _pm_dprintf_id
     mov x0, x23
     b Lcli_des_pool
 Lcli_chk_tui:
@@ -538,9 +535,8 @@ Lcli_osok:
     mov w0, #1
 Lcli_osw:
     str x1, [sp]
-    mov w9, #CLI_SNL
-    add x1, x27, x9
-    bl _dprintf
+    mov w1, #CLI_SNL
+    bl _pm_dprintf_id
 Lcli_oscl:
     cbz x24, Lcli_clag
     mov x0, x24
