@@ -1830,20 +1830,28 @@ Lpst_isdef:
     ldp x0, x1, [sp, #32]
     mov w9, #0
     cmp x1, #3
-    b.lo Lpst_addp
+    b.lo Lpst_chk_compat
     sub x10, x1, #3
     ldrb w11, [x0, x10]
     cmp w11, #0x2f
-    b.ne Lpst_addp
+    b.ne Lpst_chk_compat
     add x10, x10, #1
     ldrb w11, [x0, x10]
     cmp w11, #0x76
-    b.ne Lpst_addp
+    b.ne Lpst_chk_compat
     add x10, x10, #1
     ldrb w11, [x0, x10]
     sub w11, w11, #0x30
     cmp w11, #10
     cset w9, lo
+    cbnz w9, Lpst_addp
+Lpst_chk_compat:
+    mov w0, #PS_P_COMPAT
+    bl l_sp
+    mov x2, x0
+    ldp x0, x1, [sp, #32]
+    bl l_ends_with
+    mov w9, w0
 Lpst_addp:
     cmp w9, #0
     csel w1, w28, w27, ne
@@ -1861,6 +1869,8 @@ Lpst_key:
     b Lpst_model
 Lpst_key_fb:
     ldr x9, [x23, #OFF_PCFG_KEYENV]
+    cbnz x9, Lpst_key_empty
+    ldr x9, [x23, #OFF_PCFG_PNAME]
     cbnz x9, Lpst_key_empty
     ldrb w9, [x23, #OFF_PCFG_ASRC]
     cbnz w9, Lpst_key_empty
@@ -1994,6 +2004,17 @@ Lpst_hdr_key:
     mov w2, #PS_HDR_AUTH
     cmp w24, #1
     csel w1, w1, w2, eq
+    cbz x23, Lpst_hdr_ksel
+    ldrb w9, [x23, #OFF_PCFG_AFLAGS]
+    tst w9, #PM_AFLAG_CF_AIG_V
+    b.eq Lpst_hdr_kbr
+    mov w1, #PS_HDR_CFAIG
+    b Lpst_hdr_ksel
+Lpst_hdr_kbr:
+    tst w9, #PM_AFLAG_BEARER_V
+    b.eq Lpst_hdr_ksel
+    mov w1, #PS_HDR_AUTH
+Lpst_hdr_ksel:
     add x0, sp, #80
     bl l_bcs
     add x0, sp, #80

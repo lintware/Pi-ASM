@@ -2091,6 +2091,426 @@ static int test_catalog_grok_opencode_pi_and_model_switch(void) {
     return 0;
 }
 
+typedef struct {
+    char provider[32];
+    pm_auth_cred_t cred;
+    int rc;
+} auth_lock_writer_t;
+
+static void *auth_lock_writer_fn(void *arg) {
+    auth_lock_writer_t *w = (auth_lock_writer_t *)arg;
+    w->rc = pm_auth_write(w->provider, &w->cred);
+    return NULL;
+}
+
+static int test_auth_storage_lock_and_resolution(void) {
+    char tmpl[] = "/tmp/pm_auth_home_XXXXXX";
+    char *home = mkdtemp(tmpl);
+    PM_ASSERT(home != NULL, "mkdtemp auth home");
+
+    const char *orig_home = getenv("HOME");
+    const char *orig_dir = getenv("PI_CODING_AGENT_DIR");
+    char saved_home[512], saved_dir[512];
+    saved_home[0] = '\0';
+    saved_dir[0] = '\0';
+    if (orig_home) strncpy(saved_home, orig_home, sizeof(saved_home) - 1);
+    if (orig_dir) strncpy(saved_dir, orig_dir, sizeof(saved_dir) - 1);
+    saved_home[sizeof(saved_home) - 1] = '\0';
+    saved_dir[sizeof(saved_dir) - 1] = '\0';
+
+    setenv("HOME", home, 1);
+    unsetenv("PI_CODING_AGENT_DIR");
+    unsetenv("PM_ENV_ONLY");
+    pm_auth_reset_cmd_cache();
+
+    PM_ASSERT(pm_auth_provider_count() == 43, "43 Pi 1.4.0 providers registered");
+    pm_provider_meta_t meta;
+    PM_ASSERT(pm_auth_provider_find("anthropic", &meta) >= 0 && strcmp(meta.display_name, "Anthropic") == 0, "find anthropic");
+    PM_ASSERT(pm_auth_provider_find("DeepSeek", &meta) >= 0 && strcmp(meta.id, "deepseek") == 0, "find by display name");
+
+    char apath[512], adir[512];
+    PM_ASSERT(pm_auth_path(apath, sizeof(apath)) > 0, "default auth path");
+    PM_ASSERT(strstr(apath, "/.pi/agent/auth.json") != NULL, "default path ends with .pi/agent/auth.json");
+
+    setenv("PI_CODING_AGENT_DIR", "~/custom_pi_dir", 1);
+    PM_ASSERT(pm_auth_agent_dir(adir, sizeof(adir)) > 0, "tilde agent dir");
+    char expected_dir[512];
+    snprintf(expected_dir, sizeof(expected_dir), "%s/custom_pi_dir", home);
+    PM_ASSERT(strcmp(adir, expected_dir) == 0, "PI_CODING_AGENT_DIR tilde expansion exact");
+
+    PM_ASSERT(pm_auth_path(apath, sizeof(apath)) > 0, "custom auth path");
+    pm_auth_cred_t c;
+    memset(&c, 0, sizeof(c));
+    c.type = PM_AUTH_CRED_API_KEY;
+    snprintf(c.key, sizeof(c.key), "%s", "sk-test-deepseek-001");
+    PM_ASSERT(pm_auth_write("deepseek", &c) == 0, "write deepseek cred");
+
+    struct stat st_dir, st_file;
+    PM_ASSERT(stat(adir, &st_dir) == 0 && (st_dir.st_mode & 0777) == 0700, "agent dir mode 0700");
+    PM_ASSERT(stat(apath, &st_file) == 0 && (st_file.st_mode & 0777) == 0600, "auth.json mode 0600");
+
+    write_test_file(apath,
+        "{\n"
+        "  \"custom-unknown\": {\"type\": \"api_key\", \"key\": \"keep-me\", \"customField\": 42, \"nested\": {\"x\": true}},\n"
+        "  \"deepseek\": {\"type\": \"api_key\", \"key\": \"sk-old\"}\n"
+        "}\n");
+    chmod(apath, 0600);
+    PM_ASSERT(pm_auth_write("deepseek", &c) == 0, "overwrite deepseek keeping unknown");
+
+    FILE *rf = fopen(apath, "rb");
+    PM_ASSERT(rf != NULL, "reopen auth.json");
+    char fbuf[4096];
+    size_t fn = fread(fbuf, 1, sizeof(fbuf) - 1, rf);
+    fbuf[fn] = '\0';
+    fclose(rf);
+    PM_ASSERT(strstr(fbuf, "\"custom-unknown\"") != NULL, "unknown entry preserved");
+    PM_ASSERT(strstr(fbuf, "\"customField\":42") != NULL, "unknown nested field preserved");
+    PM_ASSERT(strstr(fbuf, "\"sk-test-deepseek-001\"") != NULL, "updated key written");
+
+    pm_auth_cred_t rd;
+    PM_ASSERT(pm_auth_read("deepseek", &rd) == 1 && rd.type == PM_AUTH_CRED_API_KEY && strcmp(rd.key, "sk-test-deepseek-001") == 0, "read back deepseek");
+
+    pm_auth_cred_t oc;
+    memset(&oc, 0, sizeof(oc));
+    oc.type = PM_AUTH_CRED_OAUTH;
+    snprintf(oc.key, sizeof(oc.key), "%s", "acc_tok_123");
+    snprintf(oc.refresh, sizeof(oc.refresh), "%s", "ref_tok_456");
+    oc.expires = 1800000000000LL;
+    snprintf(oc.extra_id, sizeof(oc.extra_id), "%s", "cid_789");
+    snprintf(oc.extra_scope, sizeof(oc.extra_scope), "%s", "openid offline_access");
+    PM_ASSERT(pm_auth_write("openai", &oc) == 0, "write oauth cred");
+    PM_ASSERT(pm_auth_read("openai", &rd) == 1 && rd.type == PM_AUTH_CRED_OAUTH && strcmp(rd.key, "acc_tok_123") == 0 && strcmp(rd.refresh, "ref_tok_456") == 0 && rd.expires == 1800000000000LL && strcmp(rd.extra_id, "cid_789") == 0, "read back oauth cred");
+
+    char ids[16][48];
+    uint8_t types[16];
+    size_t lcnt = pm_auth_list(ids, types, 16);
+    PM_ASSERT(lcnt == 3, "auth_list returns 3 entries");
+
+    char lock_path[560];
+    PM_ASSERT(pm_auth_lock(apath, lock_path, sizeof(lock_path), 2000) == 0, "acquire auth lock");
+    auth_lock_writer_t lw;
+    memset(&lw, 0, sizeof(lw));
+    snprintf(lw.provider, sizeof(lw.provider), "%s", "groq");
+    lw.cred.type = PM_AUTH_CRED_API_KEY;
+    snprintf(lw.cred.key, sizeof(lw.cred.key), "%s", "gsk_locked_ok");
+    lw.rc = -99;
+    pthread_t lth;
+    pthread_create(&lth, NULL, auth_lock_writer_fn, &lw);
+    usleep(80000);
+    PM_ASSERT(lw.rc == -99, "writer waits while lock is held");
+    pm_auth_unlock(lock_path);
+    pthread_join(lth, NULL);
+    PM_ASSERT(lw.rc == 0, "writer succeeds after unlock");
+    PM_ASSERT(pm_auth_read("groq", &rd) == 1 && strcmp(rd.key, "gsk_locked_ok") == 0, "locked write persisted");
+
+    PM_ASSERT(mkdir(lock_path, 0700) == 0, "create stale lock dir");
+    struct timeval tv[2];
+    gettimeofday(&tv[0], NULL);
+    tv[0].tv_sec -= 60;
+    tv[1] = tv[0];
+    utimes(lock_path, tv);
+    PM_ASSERT(pm_auth_delete("groq") == 1, "stale lock reclaimed and groq deleted");
+    PM_ASSERT(pm_auth_read("groq", &rd) == 0, "groq gone after delete");
+
+    pm_auth_cred_t evc;
+    memset(&evc, 0, sizeof(evc));
+    evc.type = PM_AUTH_CRED_API_KEY;
+    snprintf(evc.key, sizeof(evc.key), "%s", "${MY_SUB_TOK}-$EXTRA_TOK-$$-$!");
+    evc.env_count = 1;
+    snprintf(evc.env[0].name, sizeof(evc.env[0].name), "%s", "MY_SUB_TOK");
+    snprintf(evc.env[0].value, sizeof(evc.env[0].value), "%s", "from_cred_env");
+    setenv("MY_SUB_TOK", "from_proc_env", 1);
+    setenv("EXTRA_TOK", "proc2", 1);
+    char rbuf[256];
+    PM_ASSERT(pm_auth_resolve_value(evc.key, &evc, rbuf, sizeof(rbuf)) > 0, "resolve template");
+    PM_ASSERT(strcmp(rbuf, "from_cred_env-proc2-$-!") == 0, "cred env overrides proc env + escapes work");
+
+    char cnt_file[512];
+    snprintf(cnt_file, sizeof(cnt_file), "%s/cmd_runs", home);
+    char bang_cmd[600];
+    snprintf(bang_cmd, sizeof(bang_cmd), "!sh -c 'echo x >> \"%s\"; echo bang_secret_77'", cnt_file);
+    PM_ASSERT(pm_auth_resolve_value(bang_cmd, NULL, rbuf, sizeof(rbuf)) > 0 && strcmp(rbuf, "bang_secret_77") == 0, "!command resolves stdout");
+    PM_ASSERT(pm_auth_resolve_value(bang_cmd, NULL, rbuf, sizeof(rbuf)) > 0 && strcmp(rbuf, "bang_secret_77") == 0, "!command cached");
+    FILE *cf = fopen(cnt_file, "rb");
+    PM_ASSERT(cf != NULL, "cnt file exists");
+    char cbuf[64];
+    size_t cn = fread(cbuf, 1, sizeof(cbuf) - 1, cf);
+    fclose(cf);
+    PM_ASSERT(cn == 2, "!command executed once and cached");
+    PM_ASSERT(pm_auth_resolve_value("!exit 1", NULL, rbuf, sizeof(rbuf)) == 0, "failing !command returns 0");
+
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_OPENAI;
+    pcfg.provider_name = "deepseek";
+    pcfg.api_key_env = "DEEPSEEK_API_KEY";
+    setenv("DEEPSEEK_API_KEY", "env-should-lose", 1);
+    PM_ASSERT(pm_catalog_resolve_key(&pcfg, rbuf, sizeof(rbuf)) > 0 && strcmp(rbuf, "sk-test-deepseek-001") == 0, "auth.json wins over ambient env");
+    pcfg.auth_flags = PM_AFLAG_CLI_ENV;
+    PM_ASSERT(pm_catalog_resolve_key(&pcfg, rbuf, sizeof(rbuf)) > 0 && strcmp(rbuf, "env-should-lose") == 0, "explicit CLI flag wins over auth.json");
+    pcfg.auth_flags = 0;
+
+    pm_auth_cred_t badcmd;
+    memset(&badcmd, 0, sizeof(badcmd));
+    badcmd.type = PM_AUTH_CRED_API_KEY;
+    snprintf(badcmd.key, sizeof(badcmd.key), "%s", "!exit 2");
+    PM_ASSERT(pm_auth_write("deepseek", &badcmd) == 0, "store failing bang cmd");
+    PM_ASSERT(pm_catalog_resolve_key(&pcfg, rbuf, sizeof(rbuf)) == 0, "stored cred owns provider (no silent env fallback)");
+    unsetenv("DEEPSEEK_API_KEY");
+    unsetenv("MY_SUB_TOK");
+    unsetenv("EXTRA_TOK");
+
+    pm_auth_zero_cred(&oc);
+    PM_ASSERT(oc.key[0] == '\0' && oc.refresh[0] == '\0' && oc.type == 0, "zero_cred clears all secrets");
+
+    const char *broken = "{not valid json";
+    write_test_file(apath, broken);
+    PM_ASSERT(pm_auth_read("deepseek", &rd) == -2, "broken auth.json read returns -2");
+    PM_ASSERT(pm_auth_write("deepseek", &c) == -2, "broken auth.json write returns -2");
+    PM_ASSERT(pm_auth_delete("deepseek") == -2, "broken auth.json delete returns -2");
+    rf = fopen(apath, "rb");
+    PM_ASSERT(rf != NULL, "broken auth.json still present");
+    fn = fread(fbuf, 1, sizeof(fbuf) - 1, rf);
+    fbuf[fn] = '\0';
+    fclose(rf);
+    PM_ASSERT(strcmp(fbuf, broken) == 0, "broken auth.json never overwritten");
+
+    if (saved_home[0]) setenv("HOME", saved_home, 1);
+    else unsetenv("HOME");
+    if (saved_dir[0]) setenv("PI_CODING_AGENT_DIR", saved_dir, 1);
+    else unsetenv("PI_CODING_AGENT_DIR");
+    pm_auth_reset_cmd_cache();
+    pm_catalog_reset_global();
+    rm_rf_dir(home);
+    return 0;
+}
+
+static int test_tui_login_logout_masked_and_loopback(void) {
+    char tmpl[] = "/tmp/pm_login_home_XXXXXX";
+    char *home = mkdtemp(tmpl);
+    PM_ASSERT(home != NULL, "mkdtemp login home");
+
+    const char *orig_home = getenv("HOME");
+    const char *orig_dir = getenv("PI_CODING_AGENT_DIR");
+    char saved_home[512], saved_dir[512];
+    saved_home[0] = '\0';
+    saved_dir[0] = '\0';
+    if (orig_home) strncpy(saved_home, orig_home, sizeof(saved_home) - 1);
+    if (orig_dir) strncpy(saved_dir, orig_dir, sizeof(saved_dir) - 1);
+    saved_home[sizeof(saved_home) - 1] = '\0';
+    saved_dir[sizeof(saved_dir) - 1] = '\0';
+
+    setenv("HOME", home, 1);
+    unsetenv("PI_CODING_AGENT_DIR");
+    unsetenv("DEEPSEEK_API_KEY");
+    unsetenv("CLOUDFLARE_API_KEY");
+    unsetenv("PM_ENV_ONLY");
+    pm_catalog_reset_global();
+
+    int master_fd = -1, slave_fd = -1;
+    struct winsize ws;
+    memset(&ws, 0, sizeof(ws));
+    ws.ws_col = 120;
+    ws.ws_row = 36;
+    PM_ASSERT(openpty(&master_fd, &slave_fd, NULL, NULL, &ws) == 0, "openpty login");
+
+    pid_t pid = fork();
+    PM_ASSERT(pid >= 0, "fork login pty");
+    if (pid == 0) {
+        close(master_fd);
+        setsid();
+        dup2(slave_fd, 0);
+        dup2(slave_fd, 1);
+        dup2(slave_fd, 2);
+        if (slave_fd > 2) close(slave_fd);
+        int rc = pm_tui_run_interactive_cfg("/tmp", false, tui_pty_check_stream, NULL, NULL);
+        _exit(rc);
+    }
+    close(slave_fd);
+
+    char *cap = (char *)calloc(1, 262144);
+    size_t clen = 0;
+    const char *steps[11] = {
+        NULL,
+        "/help\r\x0c",
+        "/boguscmd\r\x0c",
+        "/login github-copilot\r\x0c",
+        "/login typesafe\r\x0c",
+        "/login\r",
+        "deepseek\r",
+        "SUPER_SECRET_MASKED_KEY_9911",
+        "\r\x0c",
+        "/login deepseek\rCANCEL_SECRET_77\x1b",
+        "\x0c/login cloudflare-workers-ai\rCF_MASKED_KEY_88\rcf_acct_42\r\x0c/quit\r"
+    };
+    int wait_ms[11] = { 160, 140, 140, 140, 140, 180, 180, 140, 160, 220, 320 };
+    for (int s = 0; s < 11; s++) {
+        if (steps[s]) {
+            ssize_t w = write(master_fd, steps[s], strlen(steps[s]));
+            (void)w;
+        }
+        int elapsed = 0;
+        while (elapsed < wait_ms[s]) {
+            struct pollfd pfd;
+            pfd.fd = master_fd;
+            pfd.events = POLLIN;
+            pfd.revents = 0;
+            int pr = poll(&pfd, 1, 20);
+            if (pr > 0 && (pfd.revents & POLLIN)) {
+                char tmp[2048];
+                ssize_t nr = read(master_fd, tmp, sizeof(tmp));
+                if (nr <= 0) break;
+                if (clen + (size_t)nr < 262143) {
+                    memcpy(cap + clen, tmp, (size_t)nr);
+                    clen += (size_t)nr;
+                    cap[clen] = '\0';
+                }
+            }
+            elapsed += 20;
+        }
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    close(master_fd);
+
+    char *plain = (char *)calloc(1, 262144);
+    strip_ansi_csi(cap, plain, 262144);
+
+    PM_ASSERT(WIFEXITED(status) && WEXITSTATUS(status) == 0, "login pty exits 0");
+    PM_ASSERT(strstr(plain, "/login") != NULL && strstr(plain, "/logout") != NULL, "/help and unknown cmd name /login and /logout");
+    PM_ASSERT(strstr(plain, "Select Provider to Login") != NULL, "/login picker opened");
+    PM_ASSERT(strstr(plain, "GitHub Copilot is disabled") != NULL, "github-copilot refused plainly");
+    PM_ASSERT(strstr(plain, "classifier-only") != NULL, "typesafe refused plainly");
+    PM_ASSERT(strstr(plain, "Saved credentials for DeepSeek") != NULL, "deepseek saved notice");
+    PM_ASSERT(strstr(plain, "Login cancelled.") != NULL, "escape cancels login");
+    PM_ASSERT(strstr(plain, "Saved credentials for Cloudflare Workers AI") != NULL, "cloudflare workers saved");
+    PM_ASSERT(strstr(cap, "SUPER_SECRET_MASKED_KEY_9911") == NULL && strstr(plain, "SUPER_SECRET_MASKED_KEY_9911") == NULL, "deepseek secret NEVER in terminal output");
+    PM_ASSERT(strstr(cap, "CANCEL_SECRET_77") == NULL && strstr(plain, "CANCEL_SECRET_77") == NULL, "cancelled secret NEVER in terminal output");
+    PM_ASSERT(strstr(cap, "CF_MASKED_KEY_88") == NULL && strstr(plain, "CF_MASKED_KEY_88") == NULL, "cloudflare secret NEVER in terminal output");
+    PM_ASSERT(strstr(plain, "****") != NULL, "masked asterisks rendered");
+    free(plain);
+    free(cap);
+
+    pm_auth_cred_t rd;
+    PM_ASSERT(pm_auth_read("deepseek", &rd) == 1 && strcmp(rd.key, "SUPER_SECRET_MASKED_KEY_9911") == 0, "deepseek saved to auth.json");
+    PM_ASSERT(pm_auth_read("cloudflare-workers-ai", &rd) == 1 && strcmp(rd.key, "CF_MASKED_KEY_88") == 0 && rd.env_count == 1 && strcmp(rd.env[0].value, "cf_acct_42") == 0, "cloudflare key+account saved");
+    PM_ASSERT(pm_auth_read("github-copilot", &rd) == 0, "github-copilot not saved");
+    PM_ASSERT(pm_auth_read("typesafe", &rd) == 0, "typesafe not saved");
+
+    pm_catalog_reset_global();
+    pm_model_catalog_t *gcat = pm_catalog_global();
+    const pm_model_entry_t *cf_m = pm_catalog_find(gcat, "cloudflare-workers-ai", NULL);
+    PM_ASSERT(cf_m != NULL && strstr(cf_m->base_url, "/accounts/cf_acct_42/ai/v1") != NULL, "cloudflare catalog url expanded from auth.json env");
+
+    char fpath[256];
+    snprintf(fpath, sizeof(fpath), "%s/cf.txt", home);
+    write_file_raw(fpath, "AUTH_JSON_LOOPBACK_OK\n", 22);
+    loopback_srv_t srv;
+    PM_ASSERT(start_loopback_srv(&srv, 1, fpath) == 0, "start auth loopback");
+    atomic_store(&srv.hold_abort, false);
+    pthread_t sth;
+    pthread_create(&sth, NULL, loopback_srv_thread, &srv);
+
+    pm_auth_cred_t cfaig;
+    memset(&cfaig, 0, sizeof(cfaig));
+    cfaig.type = PM_AUTH_CRED_API_KEY;
+    snprintf(cfaig.key, sizeof(cfaig.key), "%s", "cfaig_tok_loopback");
+    PM_ASSERT(pm_auth_write("cloudflare-ai-gateway", &cfaig) == 0, "write cfaig");
+
+    char url[160];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1/acct/gw/compat", srv.port);
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_OPENAI;
+    pcfg.provider_name = "cloudflare-ai-gateway";
+    pcfg.base_url = url;
+    pcfg.model = "workers-ai/@cf/moonshotai/kimi-k2.6";
+    pcfg.auth_flags = PM_AFLAG_CF_AIG;
+    pm_message_t um = pm_msg_user("hello");
+    pm_message_t r1 = pm_provider_stream(&um, 1, NULL, NULL, NULL, &pcfg);
+    pm_msg_free(&r1);
+
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d", srv.port);
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_OPENAI;
+    pcfg.provider_name = "deepseek";
+    pcfg.base_url = url;
+    pcfg.model = "deepseek-v4-pro";
+    pm_message_t r2 = pm_provider_stream(&um, 1, NULL, NULL, NULL, &pcfg);
+    pm_msg_free(&r2);
+    pm_message_t r3 = pm_provider_stream(&um, 1, NULL, NULL, NULL, &pcfg);
+    pm_msg_free(&r3);
+    pm_msg_free(&um);
+    pthread_join(sth, NULL);
+    close(srv.listen_fd);
+
+    PM_ASSERT(strcmp(srv.req_paths[0], "/v1/acct/gw/compat/chat/completions") == 0, "cloudflare compat path without extra /v1");
+    PM_ASSERT(strcasestr(srv.req_headers[0], "cf-aig-authorization: Bearer cfaig_tok_loopback") != NULL, "cf-aig-authorization header sent");
+    PM_ASSERT(strcmp(srv.req_paths[1], "/v1/chat/completions") == 0, "deepseek path /v1/chat/completions");
+    PM_ASSERT(strcasestr(srv.req_headers[1], "Authorization: Bearer SUPER_SECRET_MASKED_KEY_9911") != NULL, "deepseek auth.json key sent over loopback");
+
+    PM_ASSERT(openpty(&master_fd, &slave_fd, NULL, NULL, &ws) == 0, "openpty logout");
+    pid = fork();
+    PM_ASSERT(pid >= 0, "fork logout pty");
+    if (pid == 0) {
+        close(master_fd);
+        setsid();
+        dup2(slave_fd, 0);
+        dup2(slave_fd, 1);
+        dup2(slave_fd, 2);
+        if (slave_fd > 2) close(slave_fd);
+        int rc = pm_tui_run_interactive_cfg("/tmp", false, tui_pty_check_stream, NULL, NULL);
+        _exit(rc);
+    }
+    close(slave_fd);
+    cap = (char *)calloc(1, 65536);
+    clen = 0;
+    const char *lsteps[4] = { NULL, "/logout\r", "deepseek\r", "/quit\r" };
+    int lwait[4] = { 160, 180, 200, 240 };
+    for (int s = 0; s < 4; s++) {
+        if (lsteps[s]) {
+            ssize_t w = write(master_fd, lsteps[s], strlen(lsteps[s]));
+            (void)w;
+        }
+        int elapsed = 0;
+        while (elapsed < lwait[s]) {
+            struct pollfd pfd;
+            pfd.fd = master_fd;
+            pfd.events = POLLIN;
+            pfd.revents = 0;
+            int pr = poll(&pfd, 1, 20);
+            if (pr > 0 && (pfd.revents & POLLIN)) {
+                char tmp[2048];
+                ssize_t nr = read(master_fd, tmp, sizeof(tmp));
+                if (nr <= 0) break;
+                if (clen + (size_t)nr < 65535) {
+                    memcpy(cap + clen, tmp, (size_t)nr);
+                    clen += (size_t)nr;
+                    cap[clen] = '\0';
+                }
+            }
+            elapsed += 20;
+        }
+    }
+    waitpid(pid, &status, 0);
+    close(master_fd);
+    PM_ASSERT(WIFEXITED(status) && WEXITSTATUS(status) == 0, "logout pty exits 0");
+    PM_ASSERT(strstr(cap, "Select Provider to Logout") != NULL, "/logout picker opened");
+    PM_ASSERT(strstr(cap, "Removed stored credentials for deepseek") != NULL, "deepseek removed via /logout");
+    free(cap);
+
+    PM_ASSERT(pm_auth_read("deepseek", &rd) == 0, "deepseek gone from auth.json after /logout");
+    PM_ASSERT(pm_auth_read("cloudflare-workers-ai", &rd) == 1, "other logins kept after /logout");
+
+    if (saved_home[0]) setenv("HOME", saved_home, 1);
+    else unsetenv("HOME");
+    if (saved_dir[0]) setenv("PI_CODING_AGENT_DIR", saved_dir, 1);
+    else unsetenv("PI_CODING_AGENT_DIR");
+    pm_catalog_reset_global();
+    rm_rf_dir(home);
+    return 0;
+}
+
 int pm_run_all_tests(void) {
     g_tests_run = 0;
     g_tests_failed = 0;
@@ -2118,6 +2538,8 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_provider_openai_loopback);
     RUN_TEST(test_provider_opencode_session_header);
     RUN_TEST(test_fast_tool_dispatch_parity);
+    RUN_TEST(test_auth_storage_lock_and_resolution);
+    RUN_TEST(test_tui_login_logout_masked_and_loopback);
     printf("pi-metal tests: %d passed, %d failed\n", g_tests_run - g_tests_failed, g_tests_failed);
     return g_tests_failed == 0 ? 0 : 1;
 }

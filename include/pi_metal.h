@@ -766,7 +766,14 @@ size_t pm_tui_diff_and_emit(pm_tui_screen_t *s);
 typedef enum {
     PM_PROV_AUTO = 0,
     PM_PROV_ANTHROPIC = 1,
-    PM_PROV_OPENAI = 2
+    PM_PROV_OPENAI = 2,
+    PM_PROV_OPENAI_RESPONSES = 3,
+    PM_PROV_AZURE_RESPONSES = 4,
+    PM_PROV_GOOGLE = 5,
+    PM_PROV_VERTEX = 6,
+    PM_PROV_MISTRAL = 7,
+    PM_PROV_BEDROCK = 8,
+    PM_PROV_PI_MESSAGES = 9
 } pm_provider_kind_t;
 
 typedef enum {
@@ -776,6 +783,10 @@ typedef enum {
     PM_AUTH_GROK_CMD = 3,
     PM_AUTH_PI_MODELS = 4
 } pm_auth_src_t;
+
+#define PM_AFLAG_CLI_ENV 0x01u
+#define PM_AFLAG_CF_AIG  0x02u
+#define PM_AFLAG_BEARER  0x04u
 
 typedef struct {
     pm_provider_kind_t kind;
@@ -789,7 +800,8 @@ typedef struct {
     const char *auth_cmd;
     uint32_t context_window;
     uint8_t auth_src;
-    uint8_t pad[3];
+    uint8_t auth_flags;
+    uint8_t pad[2];
 } pm_provider_config_t;
 
 typedef struct {
@@ -804,8 +816,67 @@ typedef struct {
     uint32_t context_window;
     uint8_t auth_src;
     uint8_t is_default;
-    uint8_t pad[6];
+    uint8_t prov_flags;
+    uint8_t pad[5];
 } pm_model_entry_t;
+
+#define PM_AUTH_CRED_NONE 0u
+#define PM_AUTH_CRED_API_KEY 1u
+#define PM_AUTH_CRED_OAUTH 2u
+#define PM_AUTH_MAX_ENV 6
+
+#define PM_PFLAG_API_KEY       0x01u
+#define PM_PFLAG_OAUTH         0x02u
+#define PM_PFLAG_CF_ACCT       0x04u
+#define PM_PFLAG_CF_GW         0x08u
+#define PM_PFLAG_CLOUD_AMBIENT 0x10u
+#define PM_PFLAG_EXTRA_URL     0x20u
+#define PM_PFLAG_HONESTY_OFF   0x40u
+#define PM_PFLAG_UNSUPPORTED   0x80u
+
+typedef struct {
+    char id[32];
+    char display_name[40];
+    char default_model[64];
+    char base_url[128];
+    char env_key[40];
+    uint32_t kind;
+    uint32_t context_window;
+    uint32_t flags;
+    uint32_t pad;
+} pm_provider_meta_t;
+
+typedef struct {
+    char name[48];
+    char value[208];
+} pm_auth_env_kv_t;
+
+typedef struct {
+    uint32_t type;
+    uint32_t env_count;
+    int64_t expires;
+    char key[512];
+    char refresh[512];
+    char extra_id[128];
+    char extra_scope[128];
+    pm_auth_env_kv_t env[PM_AUTH_MAX_ENV];
+} pm_auth_cred_t;
+
+size_t pm_auth_provider_count(void);
+int pm_auth_provider_get(size_t index, pm_provider_meta_t *out);
+int pm_auth_provider_find(const char *id_or_name, pm_provider_meta_t *out);
+int pm_auth_agent_dir(char *out, size_t cap);
+int pm_auth_path(char *out, size_t cap);
+int pm_auth_lock(const char *auth_path, char *lock_path_out, size_t lock_cap, int timeout_ms);
+void pm_auth_unlock(const char *lock_path);
+int pm_auth_read(const char *provider_id, pm_auth_cred_t *out);
+int pm_auth_write(const char *provider_id, const pm_auth_cred_t *cred);
+int pm_auth_delete(const char *provider_id);
+size_t pm_auth_list(char (*out_ids)[48], uint8_t *out_types, size_t max_items);
+int pm_auth_resolve_value(const char *raw, const pm_auth_cred_t *cred_opt, char *out, size_t out_cap);
+int pm_auth_get_env(const char *provider_id, const char *var_name, char *out, size_t out_cap);
+void pm_auth_zero_cred(pm_auth_cred_t *cred);
+void pm_auth_reset_cmd_cache(void);
 
 typedef struct {
     pm_model_entry_t *entries;

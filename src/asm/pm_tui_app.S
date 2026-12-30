@@ -41,8 +41,21 @@
 .equ TS_PICK_CNT, 3564
 .equ TS_PICK_QLEN, 3568
 .equ TS_PICK_Q, 3572
-.equ TS_PICK_IDX, 3640
+.equ TS_LOGIN_PTR, 3640
+.equ TS_PICK_IDX, 3648
 .equ SZ_TUI_ST, 4672
+
+.equ TL_PROV, 0
+.equ TL_STEP, 320
+.equ TL_MASK, 324
+.equ TL_METH, 328
+.equ TL_MCNT, 332
+.equ TL_LO_CNT, 336
+.equ TL_PROMPT, 344
+.equ TL_LO_TYPES, 472
+.equ TL_CRED, 544
+.equ TL_LO_IDS, 3376
+.equ SZ_TUI_LOGIN, 6448
 
 .equ VL_TEXT, 0
 .equ VL_LEN, 8
@@ -544,10 +557,447 @@ Lpo_ret:
     b _pm_ep_24
 
 .p2align 2
+l_login_ensure:
+    ldr x0, [x19, #TS_LOGIN_PTR]
+    cbnz x0, Lle_ret
+    stp x29, x30, [sp, #-16]!
+    mov x0, #1
+    mov w1, #SZ_TUI_LOGIN
+    bl _calloc
+    str x0, [x19, #TS_LOGIN_PTR]
+    ldp x29, x30, [sp], #16
+Lle_ret:
+    ret
+
+.p2align 2
+l_login_cancel:
+    mov x9, x30
+    bl _pm_pro_20m
+    add x0, x19, #TS_INBUF
+    mov w1, #1024
+    bl _pm_zero
+    stp xzr, xzr, [x19, #TS_INLEN]
+    str wzr, [x19, #TS_PICK_ON]
+    ldr x20, [x19, #TS_LOGIN_PTR]
+    cbz x20, Llc_ret
+    add x0, x20, #TL_CRED
+    bl _pm_auth_zero_cred
+    str wzr, [x20, #TL_MASK]
+    str wzr, [x20, #TL_STEP]
+Llc_ret:
+    b _pm_ep_20
+
+.p2align 2
+l_login_refilter:
+    mov x9, x30
+    bl _pm_pro_26m
+    sub sp, sp, #336
+    ldr w20, [x19, #TS_PICK_ON]
+    mov w23, #0
+    add x25, x19, #TS_PICK_Q
+    cmp w20, #3
+    b.eq Llr_logout
+    bl _pm_auth_provider_count
+    mov x22, x0
+    mov x24, #0
+Llr_ll:
+    cmp x24, x22
+    b.hs Llr_done
+    cmp w23, #512
+    b.hs Llr_done
+    mov x0, x24
+    mov x1, sp
+    bl _pm_auth_provider_get
+    cbz w0, Llr_lnx
+    ldrb w9, [x25]
+    cbz w9, Llr_lhit
+    add x0, sp, #OFF_PM_ID
+    mov x1, x25
+    bl l_ci_contains
+    cbnz w0, Llr_lhit
+    add x0, sp, #OFF_PM_NAME
+    mov x1, x25
+    bl l_ci_contains
+    cbz w0, Llr_lnx
+Llr_lhit:
+    add x9, x19, #TS_PICK_IDX
+    strh w24, [x9, w23, uxtw #1]
+    add w23, w23, #1
+Llr_lnx:
+    add x24, x24, #1
+    b Llr_ll
+Llr_logout:
+    bl l_login_ensure
+    mov x21, x0
+    ldr w22, [x21, #TL_LO_CNT]
+    mov w24, #0
+Llr_ol:
+    cmp w24, w22
+    b.hs Llr_done
+    mov w9, #48
+    add x26, x21, #TL_LO_IDS
+    madd x26, x24, x9, x26
+    ldrb w9, [x25]
+    cbz w9, Llr_ohit
+    mov x0, x26
+    mov x1, x25
+    bl l_ci_contains
+    cbz w0, Llr_onx
+Llr_ohit:
+    add x9, x19, #TS_PICK_IDX
+    strh w24, [x9, w23, uxtw #1]
+    add w23, w23, #1
+Llr_onx:
+    add w24, w24, #1
+    b Llr_ol
+Llr_done:
+    str w23, [x19, #TS_PICK_CNT]
+    ldr w9, [x19, #TS_PICK_SEL]
+    cbz w23, Llr_zs
+    cmp w9, w23
+    b.lo Llr_sc
+    sub w9, w23, #1
+    b Llr_sc
+Llr_zs:
+    mov w9, #0
+Llr_sc:
+    str w9, [x19, #TS_PICK_SEL]
+    ldr w10, [x19, #TS_PICK_SCROLL]
+    cmp w9, w10
+    csel w10, w9, w10, lo
+    str w10, [x19, #TS_PICK_SCROLL]
+    b _pm_ep_26
+
+.p2align 2
+l_login_open:
+    mov x9, x30
+    bl _pm_pro_22m
+    bl l_login_ensure
+    mov x21, x0
+    add x0, x21, #TL_LO_IDS
+    add x1, x21, #TL_LO_TYPES
+    mov w2, #64
+    bl _pm_auth_list
+    str w0, [x21, #TL_LO_CNT]
+    mov w9, #2
+    str w9, [x19, #TS_PICK_ON]
+    str wzr, [x19, #TS_PICK_SEL]
+    str wzr, [x19, #TS_PICK_SCROLL]
+    strb wzr, [x19, #TS_PICK_Q]
+    str wzr, [x19, #TS_PICK_QLEN]
+    cbz x20, Llo_ref
+    ldrb w9, [x20]
+    cbz w9, Llo_ref
+    add x0, x19, #TS_PICK_Q
+    mov x1, x20
+    mov w2, #62
+    bl _strncpy
+    strb wzr, [x19, #(TS_PICK_Q + 62)]
+    add x0, x19, #TS_PICK_Q
+    bl _strlen
+    str w0, [x19, #TS_PICK_QLEN]
+Llo_ref:
+    mov x0, x19
+    bl l_login_refilter
+    b _pm_ep_22
+
+.p2align 2
+l_logout_open:
+    mov x9, x30
+    bl _pm_pro_22m
+    bl l_login_ensure
+    mov x20, x0
+    add x0, x20, #TL_LO_IDS
+    add x1, x20, #TL_LO_TYPES
+    mov w2, #64
+    bl _pm_auth_list
+    str w0, [x20, #TL_LO_CNT]
+    cbnz w0, Lloo_show
+    mov x0, x19
+    mov w1, #1
+    adrp x2, Ls_lo_none@PAGE
+    add x2, x2, Ls_lo_none@PAGEOFF
+    bl l_set_notice
+    b _pm_ep_22
+Lloo_show:
+    mov w9, #3
+    str w9, [x19, #TS_PICK_ON]
+    str wzr, [x19, #TS_PICK_SEL]
+    str wzr, [x19, #TS_PICK_SCROLL]
+    strb wzr, [x19, #TS_PICK_Q]
+    str wzr, [x19, #TS_PICK_QLEN]
+    mov x0, x19
+    bl l_login_refilter
+    b _pm_ep_22
+
+.p2align 2
+l_login_start_prov:
+    mov x9, x30
+    bl _pm_pro_24m
+    sub sp, sp, #32
+    bl l_login_ensure
+    mov x21, x0
+    mov w0, w20
+    add x1, x21, #TL_PROV
+    bl _pm_auth_provider_get
+    cbz w0, Llsp_ret
+    add x0, x21, #TL_CRED
+    bl _pm_auth_zero_cred
+    str wzr, [x21, #TL_STEP]
+    str wzr, [x21, #TL_METH]
+    ldr w22, [x21, #(TL_PROV + OFF_PM_FLAGS)]
+    ldr w23, [x21, #(TL_PROV + OFF_PM_KIND)]
+    tst w22, #PM_PFLAG_HONESTY_V
+    b.eq Llsp_chk_unsup
+    str wzr, [x19, #TS_PICK_ON]
+    add x9, x21, #(TL_PROV + OFF_PM_NAME)
+    str x9, [sp, #0]
+    add x0, x19, #TS_NOTICE
+    mov w1, #511
+    adrp x2, Ls_lg_hon@PAGE
+    add x2, x2, Ls_lg_hon@PAGEOFF
+    bl _snprintf
+    mov w9, #3
+    str w9, [x19, #TS_NKIND]
+    b Llsp_ret
+Llsp_chk_unsup:
+    tst w22, #PM_PFLAG_UNSUP_V
+    b.eq Llsp_enter
+    str wzr, [x19, #TS_PICK_ON]
+    add x9, x21, #(TL_PROV + OFF_PM_NAME)
+    str x9, [sp, #0]
+    adrp x2, Ls_lg_unsup@PAGE
+    add x2, x2, Ls_lg_unsup@PAGEOFF
+    adrp x3, Ls_lg_cls@PAGE
+    add x3, x3, Ls_lg_cls@PAGEOFF
+    cmp w23, #0
+    csel x2, x3, x2, eq
+    add x0, x19, #TS_NOTICE
+    mov w1, #511
+    bl _snprintf
+    mov w9, #3
+    str w9, [x19, #TS_NKIND]
+    b Llsp_ret
+Llsp_enter:
+    add x0, x19, #TS_INBUF
+    mov w1, #1024
+    bl _pm_zero
+    stp xzr, xzr, [x19, #TS_INLEN]
+    mov w9, #1
+    str w9, [x21, #(TL_CRED + OFF_AC_TYPE)]
+    mov w9, #5
+    str w9, [x19, #TS_PICK_ON]
+    add x9, x21, #(TL_PROV + OFF_PM_NAME)
+    str x9, [sp, #0]
+    tst w22, #PM_PFLAG_EXTRA_URL_V
+    b.eq Llsp_ask_key
+    str wzr, [x21, #TL_MASK]
+    add x0, x21, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_url@PAGE
+    add x2, x2, Ls_lg_p_url@PAGEOFF
+    bl _snprintf
+    b Llsp_ret
+Llsp_ask_key:
+    mov w9, #1
+    str w9, [x21, #TL_MASK]
+    add x0, x21, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_key@PAGE
+    add x2, x2, Ls_lg_p_key@PAGEOFF
+    bl _snprintf
+Llsp_ret:
+    b _pm_ep_24
+
+.p2align 2
+l_login_on_input:
+    mov x9, x30
+    bl _pm_pro_26m
+    sub sp, sp, #560
+    bl l_login_ensure
+    mov x20, x0
+    ldr x21, [x19, #TS_INLEN]
+    cmp x21, #511
+    mov x9, #511
+    csel x21, x9, x21, hi
+    add x0, sp, #32
+    add x1, x19, #TS_INBUF
+    mov x2, x21
+    bl _memcpy
+    add x9, sp, #32
+    strb wzr, [x9, x21]
+    add x0, x19, #TS_INBUF
+    mov w1, #1024
+    bl _pm_zero
+    stp xzr, xzr, [x19, #TS_INLEN]
+    ldr w22, [x20, #(TL_PROV + OFF_PM_FLAGS)]
+    ldr w23, [x20, #TL_STEP]
+    tst w22, #PM_PFLAG_EXTRA_URL_V
+    b.ne Lloi_llama
+    cbnz w23, Lloi_step_gt0
+    cbz x21, Lloi_empty_err
+    add x0, x20, #(TL_CRED + OFF_AC_KEY)
+    add x1, sp, #32
+    mov w2, #511
+    bl _strncpy
+    strb wzr, [x20, #(TL_CRED + OFF_AC_KEY + 511)]
+    tst w22, #(PM_PFLAG_CF_ACCT_V | PM_PFLAG_CF_GW_V)
+    b.eq Lloi_save
+    mov w9, #1
+    str w9, [x20, #TL_STEP]
+    str wzr, [x20, #TL_MASK]
+    add x9, x20, #(TL_PROV + OFF_PM_NAME)
+    str x9, [sp, #0]
+    add x0, x20, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_cfac@PAGE
+    add x2, x2, Ls_lg_p_cfac@PAGEOFF
+    bl _snprintf
+    b Lloi_zret
+Lloi_step_gt0:
+    cmp w23, #1
+    b.ne Lloi_step2
+    cbz x21, Lloi_empty_err
+    add x24, x20, #(TL_CRED + OFF_AC_ENV)
+    add x0, x24, #OFF_AE_NAME
+    adrp x1, Ls_env_cfac@PAGE
+    add x1, x1, Ls_env_cfac@PAGEOFF
+    mov w2, #47
+    bl _strncpy
+    add x0, x24, #OFF_AE_VAL
+    add x1, sp, #32
+    mov w2, #207
+    bl _strncpy
+    mov w9, #1
+    str w9, [x20, #(TL_CRED + OFF_AC_ENV_CNT)]
+    tst w22, #PM_PFLAG_CF_GW_V
+    b.eq Lloi_save
+    mov w9, #2
+    str w9, [x20, #TL_STEP]
+    str wzr, [x20, #TL_MASK]
+    add x9, x20, #(TL_PROV + OFF_PM_NAME)
+    str x9, [sp, #0]
+    add x0, x20, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_cfgw@PAGE
+    add x2, x2, Ls_lg_p_cfgw@PAGEOFF
+    bl _snprintf
+    b Lloi_zret
+Lloi_step2:
+    cbz x21, Lloi_empty_err
+    add x24, x20, #(TL_CRED + OFF_AC_ENV + SZ_PM_AUTH_ENV)
+    add x0, x24, #OFF_AE_NAME
+    adrp x1, Ls_env_cfgw@PAGE
+    add x1, x1, Ls_env_cfgw@PAGEOFF
+    mov w2, #47
+    bl _strncpy
+    add x0, x24, #OFF_AE_VAL
+    add x1, sp, #32
+    mov w2, #207
+    bl _strncpy
+    mov w9, #2
+    str w9, [x20, #(TL_CRED + OFF_AC_ENV_CNT)]
+    b Lloi_save
+Lloi_llama:
+    cbnz w23, Lloi_ll_s1
+    add x24, x20, #(TL_CRED + OFF_AC_ENV)
+    add x0, x24, #OFF_AE_NAME
+    adrp x1, Ls_env_llurl@PAGE
+    add x1, x1, Ls_env_llurl@PAGEOFF
+    mov w2, #47
+    bl _strncpy
+    adrp x1, Ls_ll_defurl@PAGE
+    add x1, x1, Ls_ll_defurl@PAGEOFF
+    add x9, sp, #32
+    cmp x21, #0
+    csel x1, x9, x1, ne
+    add x0, x24, #OFF_AE_VAL
+    mov w2, #207
+    bl _strncpy
+    mov w9, #1
+    str w9, [x20, #(TL_CRED + OFF_AC_ENV_CNT)]
+    mov w9, #1
+    str w9, [x20, #TL_STEP]
+    str w9, [x20, #TL_MASK]
+    add x9, x20, #(TL_PROV + OFF_PM_NAME)
+    str x9, [sp, #0]
+    add x0, x20, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_optk@PAGE
+    add x2, x2, Ls_lg_p_optk@PAGEOFF
+    bl _snprintf
+    b Lloi_zret
+Lloi_ll_s1:
+    adrp x1, Ls_ll_defk@PAGE
+    add x1, x1, Ls_ll_defk@PAGEOFF
+    add x9, sp, #32
+    cmp x21, #0
+    csel x1, x9, x1, ne
+    add x0, x20, #(TL_CRED + OFF_AC_KEY)
+    mov w2, #511
+    bl _strncpy
+Lloi_save:
+    add x0, sp, #32
+    mov w1, #512
+    bl _pm_zero
+    add x0, x20, #(TL_PROV + OFF_PM_ID)
+    add x1, x20, #TL_CRED
+    bl _pm_auth_write
+    mov w24, w0
+    add x0, x20, #TL_CRED
+    bl _pm_auth_zero_cred
+    str wzr, [x19, #TS_PICK_ON]
+    str wzr, [x20, #TL_MASK]
+    str wzr, [x20, #TL_STEP]
+    cmp w24, #-2
+    b.eq Lloi_broken
+    cbnz w24, Lloi_fail
+    bl _pm_catalog_reset_global
+    bl _pm_catalog_global
+    str x0, [x19, #TS_CAT]
+    add x9, x20, #(TL_PROV + OFF_PM_NAME)
+    str x9, [sp, #0]
+    add x0, x19, #TS_NOTICE
+    mov w1, #511
+    adrp x2, Ls_lg_saved@PAGE
+    add x2, x2, Ls_lg_saved@PAGEOFF
+    bl _snprintf
+    mov w9, #2
+    str w9, [x19, #TS_NKIND]
+    b _pm_ep_26
+Lloi_broken:
+    mov x0, x19
+    mov w1, #3
+    adrp x2, Ls_lg_brok@PAGE
+    add x2, x2, Ls_lg_brok@PAGEOFF
+    bl l_set_notice
+    b _pm_ep_26
+Lloi_fail:
+    mov x0, x19
+    mov w1, #3
+    adrp x2, Ls_lg_fail@PAGE
+    add x2, x2, Ls_lg_fail@PAGEOFF
+    bl l_set_notice
+    b _pm_ep_26
+Lloi_empty_err:
+    mov x0, x19
+    bl l_login_cancel
+    mov x0, x19
+    mov w1, #3
+    adrp x2, Ls_lg_empty@PAGE
+    add x2, x2, Ls_lg_empty@PAGEOFF
+    bl l_set_notice
+Lloi_zret:
+    add x0, sp, #32
+    mov w1, #512
+    bl _pm_zero
+    b _pm_ep_26
+
+.p2align 2
 l_draw_picker:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #256
+    sub sp, sp, #624
     mov w23, w4
     mov w0, #PAL_BMUTED
     bl l_pal
@@ -569,10 +1019,22 @@ l_draw_picker:
     cmp w11, #0
     csel x10, x10, x12, ne
     stp x10, x9, [sp, #0]
-    add x0, sp, #32
-    mov w1, #192
+    ldr w13, [x19, #TS_PICK_ON]
     adrp x2, Ls_pk_hdr@PAGE
     add x2, x2, Ls_pk_hdr@PAGEOFF
+    cmp w13, #2
+    b.ne Ldp_chk_h3
+    adrp x2, Ls_lg_hdr@PAGE
+    add x2, x2, Ls_lg_hdr@PAGEOFF
+    b Ldp_hdr_fmt
+Ldp_chk_h3:
+    cmp w13, #3
+    b.ne Ldp_hdr_fmt
+    adrp x2, Ls_lo_hdr@PAGE
+    add x2, x2, Ls_lo_hdr@PAGEOFF
+Ldp_hdr_fmt:
+    add x0, sp, #32
+    mov w1, #192
     bl _snprintf
     mov x0, x20
     mov w1, #1
@@ -595,10 +1057,15 @@ l_draw_picker:
     add w25, w25, #1
 Ldp_sc_ok:
     str w25, [x19, #TS_PICK_SCROLL]
-    ldr x27, [x19, #TS_CAT]
-    ldr x27, [x27, #OFF_CAT_ENT]
     ldr w9, [x19, #TS_PICK_CNT]
     str w9, [sp, #232]
+    ldr w9, [x19, #TS_PICK_ON]
+    str w9, [sp, #252]
+    cmp w9, #1
+    b.ne Ldp_l_init
+    ldr x27, [x19, #TS_CAT]
+    ldr x27, [x27, #OFF_CAT_ENT]
+Ldp_l_init:
     mov w28, #0
 Ldp_l:
     cmp w28, w23
@@ -610,25 +1077,30 @@ Ldp_l:
     add w24, w22, #2
     add w24, w24, w28
     str w9, [sp, #236]
-    add x11, x19, #TS_PICK_IDX
-    ldrh w12, [x11, w9, uxtw #1]
-    mov w13, #SZ_PM_ME
-    madd x14, x12, x13, x27
-    str x14, [sp, #240]
     cmp w9, w26
     mov w15, #PAL_USER_BG
     mov w16, #PAL_DEF
     csel w15, w15, w16, eq
     str w15, [sp, #248]
-    cbz w15, Ldp_fmt
+    cbz w15, Ldp_dispatch
     mov w0, w15
     bl l_pal
     mov w2, w0
     mov x0, x20
     mov w1, w24
     bl _pm_tui_fill_row
-Ldp_fmt:
-    ldr x14, [sp, #240]
+Ldp_dispatch:
+    ldr w9, [sp, #236]
+    add x11, x19, #TS_PICK_IDX
+    ldrh w12, [x11, w9, uxtw #1]
+    ldr w10, [sp, #252]
+    cmp w10, #2
+    b.eq Ldp_row_login
+    cmp w10, #3
+    b.eq Ldp_row_logout
+    mov w13, #SZ_PM_ME
+    madd x14, x12, x13, x27
+    str x14, [sp, #240]
     add x0, sp, #216
     ldr w1, [x14, #OFF_ME_CTXW]
     bl l_fmt_ctxw
@@ -652,6 +1124,112 @@ Ldp_fmt:
     adrp x2, Ls_pk_row@PAGE
     add x2, x2, Ls_pk_row@PAGEOFF
     bl _snprintf
+    b Ldp_draw_row
+Ldp_row_login:
+    mov w0, w12
+    add x1, sp, #272
+    bl _pm_auth_provider_get
+    ldr w13, [sp, #(272 + OFF_PM_FLAGS)]
+    adrp x14, Ls_st_api@PAGE
+    add x14, x14, Ls_st_api@PAGEOFF
+    str x14, [sp, #264]
+    tst w13, #PM_PFLAG_HONESTY_V
+    b.eq Ldp_rl_u
+    adrp x14, Ls_st_dis@PAGE
+    add x14, x14, Ls_st_dis@PAGEOFF
+    str x14, [sp, #264]
+    b Ldp_rl_fmt
+Ldp_rl_u:
+    tst w13, #PM_PFLAG_UNSUP_V
+    b.eq Ldp_rl_env
+    adrp x14, Ls_st_uns@PAGE
+    add x14, x14, Ls_st_uns@PAGEOFF
+    str x14, [sp, #264]
+    b Ldp_rl_fmt
+Ldp_rl_env:
+    ldr x15, [x19, #TS_LOGIN_PTR]
+    cbz x15, Ldp_rl_env2
+    ldr w9, [x15, #TL_LO_CNT]
+    mov w10, #0
+Ldp_rl_sl:
+    cmp w10, w9
+    b.hs Ldp_rl_env2
+    str w9, [sp, #256]
+    str w10, [sp, #260]
+    mov w11, #48
+    add x12, x15, #TL_LO_IDS
+    madd x0, x10, x11, x12
+    add x1, sp, #(272 + OFF_PM_ID)
+    bl _strcasecmp
+    ldr w9, [sp, #256]
+    ldr w10, [sp, #260]
+    ldr x15, [x19, #TS_LOGIN_PTR]
+    cbnz w0, Ldp_rl_snx
+    adrp x14, Ls_st_sto@PAGE
+    add x14, x14, Ls_st_sto@PAGEOFF
+    str x14, [sp, #264]
+    b Ldp_rl_fmt
+Ldp_rl_snx:
+    add w10, w10, #1
+    b Ldp_rl_sl
+Ldp_rl_env2:
+    ldrb w9, [sp, #(272 + OFF_PM_ENVK)]
+    cbz w9, Ldp_rl_fmt
+    add x0, sp, #(272 + OFF_PM_ENVK)
+    bl _getenv
+    cbz x0, Ldp_rl_fmt
+    ldrb w9, [x0]
+    cbz w9, Ldp_rl_fmt
+    adrp x14, Ls_st_env@PAGE
+    add x14, x14, Ls_st_env@PAGEOFF
+    str x14, [sp, #264]
+Ldp_rl_fmt:
+    ldr x14, [sp, #264]
+    ldr w9, [sp, #236]
+    adrp x10, Ls_pk_arw@PAGE
+    add x10, x10, Ls_pk_arw@PAGEOFF
+    adrp x11, Ls_pk_sp@PAGE
+    add x11, x11, Ls_pk_sp@PAGEOFF
+    cmp w9, w26
+    csel x10, x10, x11, eq
+    add x11, sp, #(272 + OFF_PM_NAME)
+    add x12, sp, #(272 + OFF_PM_ID)
+    stp x10, x11, [sp, #0]
+    stp x12, x14, [sp, #16]
+    add x0, sp, #48
+    mov w1, #160
+    adrp x2, Ls_lg_row@PAGE
+    add x2, x2, Ls_lg_row@PAGEOFF
+    bl _snprintf
+    b Ldp_draw_row
+Ldp_row_logout:
+    ldr x13, [x19, #TS_LOGIN_PTR]
+    mov w14, #48
+    add x15, x13, #TL_LO_IDS
+    madd x11, x12, x14, x15
+    add x15, x13, #TL_LO_TYPES
+    ldrb w14, [x15, w12, uxtw]
+    adrp x12, Ls_st_api@PAGE
+    add x12, x12, Ls_st_api@PAGEOFF
+    adrp x15, Ls_st_oa@PAGE
+    add x15, x15, Ls_st_oa@PAGEOFF
+    cmp w14, #2
+    csel x12, x15, x12, eq
+    ldr w9, [sp, #236]
+    adrp x10, Ls_pk_arw@PAGE
+    add x10, x10, Ls_pk_arw@PAGEOFF
+    adrp x14, Ls_pk_sp@PAGE
+    add x14, x14, Ls_pk_sp@PAGEOFF
+    cmp w9, w26
+    csel x10, x10, x14, eq
+    stp x10, x11, [sp, #0]
+    str x12, [sp, #16]
+    add x0, sp, #48
+    mov w1, #160
+    adrp x2, Ls_lo_row@PAGE
+    add x2, x2, Ls_lo_row@PAGEOFF
+    bl _snprintf
+Ldp_draw_row:
     ldr w9, [sp, #236]
     cmp w9, w26
     mov w5, #PAL_ACCENT
@@ -1390,6 +1968,8 @@ l_render_state:
     str wzr, [sp, #396]
     ldr w9, [x19, #TS_PICK_ON]
     cbz w9, Lrs_bld
+    cmp w9, #4
+    b.hs Lrs_bld
     cmp w22, #12
     b.lo Lrs_bld
     sub w10, w22, #7
@@ -1569,6 +2149,22 @@ Lrs_top_sc:
     bl l_draw_cstr
     b Lrs_input
 Lrs_top_sl:
+    ldr w9, [x19, #TS_PICK_ON]
+    cmp w9, #5
+    b.ne Lrs_top_sl2
+    ldr x10, [x19, #TS_LOGIN_PTR]
+    cbz x10, Lrs_input
+    mov x0, x20
+    mov w1, #2
+    mov w2, w26
+    sub w3, w21, #4
+    add x4, x10, #TL_PROMPT
+    mov w5, #PAL_ACCENT
+    mov w6, #PAL_DEF
+    mov w7, #PM_ATTR_BOLD
+    bl l_draw_cstr
+    b Lrs_input
+Lrs_top_sl2:
     ldr x9, [x19, #TS_INLEN]
     cbz x9, Lrs_input
     ldrb w10, [x19, #TS_INBUF]
@@ -1599,6 +2195,56 @@ Lrs_input:
     add x10, x10, #1
 Lrs_in_draw:
     str x10, [sp, #16]
+    ldr w9, [x19, #TS_PICK_ON]
+    cmp w9, #5
+    b.ne Lrs_in_plain
+    ldr x11, [x19, #TS_LOGIN_PTR]
+    cbz x11, Lrs_in_plain
+    ldr w9, [x11, #TL_MASK]
+    cbz w9, Lrs_in_plain
+    cmp x27, x10
+    b.ls Lrs_cur_masked
+    sub x12, x27, x10
+    sub w13, w21, #2
+    uxtw x13, w13
+    cmp x12, x13
+    csel x12, x13, x12, hi
+    str x12, [sp, #24]
+    mov w0, #PAL_TEXT
+    bl l_pal
+    str w0, [sp, #32]
+    mov w0, #PAL_DEF
+    bl l_pal
+    str w0, [sp, #36]
+    mov w14, #0
+Lrs_mask_l:
+    ldr x12, [sp, #24]
+    cmp w14, w12
+    b.hs Lrs_cur_masked
+    str w14, [sp, #40]
+    mov x0, x20
+    add w1, w14, #1
+    mov w2, w26
+    mov w3, #0x2a
+    ldr w4, [sp, #32]
+    ldr w5, [sp, #36]
+    mov w6, #0
+    bl _pm_tui_put_cell
+    ldr w14, [sp, #40]
+    add w14, w14, #1
+    b Lrs_mask_l
+Lrs_cur_masked:
+    ldr x10, [sp, #16]
+    sub x11, x28, x10
+    add w1, w11, #1
+    cmp w1, w21
+    b.hs Lrs_botrule
+    mov w3, #0x20
+    cmp x28, x27
+    mov w9, #0x2a
+    csel w3, w9, w3, lo
+    b Lrs_cur_put
+Lrs_in_plain:
     cmp x27, x10
     b.ls Lrs_cur
     sub x5, x27, x10
@@ -1998,11 +2644,60 @@ Lhs_slash:
     mov w2, #10
     bl _strncmp
     cbz w0, Lhs_sub
+    mov x0, x22
+    adrp x1, Ls_cmd_login0@PAGE
+    add x1, x1, Ls_cmd_login0@PAGEOFF
+    bl _strcmp
+    cbz w0, Lhs_login_pick
+    mov x0, x22
+    adrp x1, Ls_cmd_login@PAGE
+    add x1, x1, Ls_cmd_login@PAGEOFF
+    mov w2, #7
+    bl _strncmp
+    cbz w0, Lhs_login_arg
+    mov x0, x22
+    adrp x1, Ls_cmd_logout@PAGE
+    add x1, x1, Ls_cmd_logout@PAGEOFF
+    bl _strcmp
+    cbz w0, Lhs_logout_pick
     mov x0, x19
     mov w1, #1
     adrp x2, Ls_unkcmd@PAGE
     add x2, x2, Ls_unkcmd@PAGEOFF
     bl l_set_notice
+    b Lhs_done
+Lhs_login_pick:
+    mov x0, x19
+    mov x1, #0
+    bl l_login_open
+    b Lhs_done
+Lhs_login_arg:
+    add x23, x22, #7
+Lhs_lga_ws:
+    ldrb w9, [x23]
+    cmp w9, #0x20
+    b.ne Lhs_lga_go
+    add x23, x23, #1
+    b Lhs_lga_ws
+Lhs_lga_go:
+    ldrb w9, [x23]
+    cbz w9, Lhs_login_pick
+    mov x0, x23
+    mov x1, #0
+    bl _pm_auth_provider_find
+    tbnz w0, #31, Lhs_lga_filt
+    mov w1, w0
+    mov x0, x19
+    bl l_login_start_prov
+    b Lhs_done
+Lhs_lga_filt:
+    mov x0, x19
+    mov x1, x23
+    bl l_login_open
+    b Lhs_done
+Lhs_logout_pick:
+    mov x0, x19
+    bl l_logout_open
     b Lhs_done
 Lhs_quit:
     mov w9, #1
@@ -2220,7 +2915,10 @@ l_handle_byte:
     b.eq Lhb_ret
 Lhb_norm:
     ldr w9, [x19, #TS_PICK_ON]
-    cbnz w9, Lhb_pick_key
+    cbz w9, Lhb_norm_ed
+    cmp w9, #4
+    b.lo Lhb_pick_key
+Lhb_norm_ed:
     cmp w20, #0x1b
     b.eq Lhb_got_esc
     cmp w20, #0x03
@@ -2298,6 +2996,12 @@ Lhb_pick_key:
     strb wzr, [x10, w9, uxtw]
     str w9, [x19, #TS_PICK_QLEN]
     mov x0, x19
+    ldr w10, [x19, #TS_PICK_ON]
+    cmp w10, #1
+    b.eq Lhb_pk_rm
+    bl l_login_refilter
+    b Lhb_ret
+Lhb_pk_rm:
     bl l_picker_refilter
     b Lhb_ret
 Lhb_pk_bs:
@@ -2308,7 +3012,10 @@ Lhb_pk_bs:
     strb wzr, [x10, w9, uxtw]
     str w9, [x19, #TS_PICK_QLEN]
     mov x0, x19
-    bl l_picker_refilter
+    ldr w10, [x19, #TS_PICK_ON]
+    cmp w10, #1
+    b.eq Lhb_pk_rm
+    bl l_login_refilter
     b Lhb_ret
 Lhb_pk_up:
     ldr w9, [x19, #TS_PICK_SEL]
@@ -2328,6 +3035,7 @@ Lhb_pk_cr:
     mov w9, #1
     str w9, [x19, #TS_LASTCR]
 Lhb_pk_ent:
+    ldr w21, [x19, #TS_PICK_ON]
     str wzr, [x19, #TS_PICK_ON]
     ldr w9, [x19, #TS_PICK_CNT]
     cbz w9, Lhb_ret
@@ -2336,12 +3044,42 @@ Lhb_pk_ent:
     b.hs Lhb_ret
     add x11, x19, #TS_PICK_IDX
     ldrh w12, [x11, w10, uxtw #1]
+    cmp w21, #2
+    b.eq Lhb_pk_ent_lg
+    cmp w21, #3
+    b.eq Lhb_pk_ent_lo
     ldr x13, [x19, #TS_CAT]
     ldr x13, [x13, #OFF_CAT_ENT]
     mov w14, #SZ_PM_ME
     madd x1, x12, x14, x13
     mov x0, x19
     bl l_apply_entry
+    b Lhb_ret
+Lhb_pk_ent_lg:
+    mov x0, x19
+    mov w1, w12
+    bl l_login_start_prov
+    b Lhb_ret
+Lhb_pk_ent_lo:
+    ldr x13, [x19, #TS_LOGIN_PTR]
+    mov w14, #48
+    add x15, x13, #TL_LO_IDS
+    madd x22, x12, x14, x15
+    mov x0, x22
+    bl _pm_auth_delete
+    bl _pm_catalog_reset_global
+    bl _pm_catalog_global
+    str x0, [x19, #TS_CAT]
+    sub sp, sp, #16
+    str x22, [sp, #0]
+    add x0, x19, #TS_NOTICE
+    mov w1, #511
+    adrp x2, Ls_lo_done@PAGE
+    add x2, x2, Ls_lo_done@PAGEOFF
+    bl _snprintf
+    add sp, sp, #16
+    mov w9, #2
+    str w9, [x19, #TS_NKIND]
     b Lhb_ret
 Lhb_pk_close:
     str wzr, [x19, #TS_PICK_ON]
@@ -2352,6 +3090,18 @@ Lhb_got_esc:
     str wzr, [x19, #TS_CSIP]
     b Lhb_ret
 Lhb_ctrlc:
+    ldr w9, [x19, #TS_PICK_ON]
+    cmp w9, #5
+    b.ne Lhb_cc_norm
+    mov x0, x19
+    bl l_login_cancel
+    mov x0, x19
+    mov w1, #1
+    adrp x2, Ls_lg_canc@PAGE
+    add x2, x2, Ls_lg_canc@PAGEOFF
+    bl l_set_notice
+    b Lhb_ret
+Lhb_cc_norm:
     ldr x9, [x19, #TS_INLEN]
     cbz x9, Lhb_cc_empty
     stp xzr, xzr, [x19, #TS_INLEN]
@@ -2465,9 +3215,15 @@ Lhb_cr:
     str w9, [x19, #TS_LASTCR]
 Lhb_enter:
     ldr w9, [x19, #TS_PICK_ON]
+    cmp w9, #5
+    b.eq Lhb_ent_lg
     cbnz w9, Lhb_pk_ent
     mov x0, x19
     bl l_handle_submit
+    b Lhb_ret
+Lhb_ent_lg:
+    mov x0, x19
+    bl l_login_on_input
     b Lhb_ret
 Lhb_esc:
     cmp w21, #1
@@ -2554,7 +3310,11 @@ Lhb_right:
     b Lhb_ret
 Lhb_up:
     ldr w9, [x19, #TS_PICK_ON]
-    cbnz w9, Lhb_pk_up
+    cbz w9, Lhb_up_ed
+    cmp w9, #4
+    b.lo Lhb_pk_up
+    b Lhb_ret
+Lhb_up_ed:
     ldr x9, [x19, #TS_INLEN]
     cbnz x9, Lhb_sc_up
     ldrb w10, [x19, #TS_LASTP]
@@ -2575,7 +3335,11 @@ Lhb_sc_up:
     b Lhb_ret
 Lhb_down:
     ldr w9, [x19, #TS_PICK_ON]
-    cbnz w9, Lhb_pk_dn
+    cbz w9, Lhb_dn_ed
+    cmp w9, #4
+    b.lo Lhb_pk_dn
+    b Lhb_ret
+Lhb_dn_ed:
     ldr w9, [x19, #TS_SCROLL]
     cbz w9, Lhb_ret
     sub w9, w9, #1
@@ -2858,6 +3622,18 @@ Lta_in_done:
     cmp w0, #0
     b.gt Lta_loop
     str wzr, [x24, #TS_ESCST]
+    ldr w9, [x24, #TS_PICK_ON]
+    cmp w9, #5
+    b.ne Lta_esc_clr
+    mov x0, x24
+    bl l_login_cancel
+    mov x0, x24
+    mov w1, #1
+    adrp x2, Ls_lg_canc@PAGE
+    add x2, x2, Ls_lg_canc@PAGEOFF
+    bl l_set_notice
+    b Lta_loop
+Lta_esc_clr:
     str wzr, [x24, #TS_NKIND]
     str wzr, [x24, #TS_PICK_ON]
     b Lta_loop
@@ -2866,8 +3642,16 @@ Lta_idle:
     cmp w9, #1
     b.ne Lta_loop
     str wzr, [x24, #TS_ESCST]
-    str wzr, [x24, #TS_NKIND]
-    str wzr, [x24, #TS_PICK_ON]
+    ldr w9, [x24, #TS_PICK_ON]
+    cmp w9, #5
+    b.ne Lta_esc_clr
+    mov x0, x24
+    bl l_login_cancel
+    mov x0, x24
+    mov w1, #1
+    adrp x2, Ls_lg_canc@PAGE
+    add x2, x2, Ls_lg_canc@PAGEOFF
+    bl l_set_notice
     b Lta_loop
 Lta_cleanup:
     mov w0, #1
@@ -2894,6 +3678,16 @@ Lta_des_res:
     bl _pm_arena_destroy
     ldr x0, [x24, #TS_VLPTR]
     bl _free
+    ldr x0, [x24, #TS_LOGIN_PTR]
+    cbz x0, Lta_fr_st
+    mov w1, #SZ_TUI_LOGIN
+    bl _pm_zero
+    ldr x0, [x24, #TS_LOGIN_PTR]
+    bl _free
+Lta_fr_st:
+    add x0, x24, #TS_INBUF
+    mov w1, #1024
+    bl _pm_zero
     mov x0, x24
     bl _free
     mov x0, x25
@@ -2958,7 +3752,7 @@ Ls_hdr_onb:
 Ls_exp1:
     .asciz "esc interrupt \xc2\xb7 ctrl+c clear / 2x exit \xc2\xb7 ctrl+d exit \xc2\xb7 ctrl+o collapse \xc2\xb7 PgUp/PgDn scroll"
 Ls_exp2:
-    .asciz "/help  /model <id>  /provider <anthropic|openai>  /compact  /clear  /settings  /subagents [N]  /quit"
+    .asciz "/help  /login [provider]  /logout  /model <id>  /provider <name>  /compact  /clear  /settings  /subagents [N]  /quit"
 Ls_exp3:
     .asciz "!cmd run bash  \xc2\xb7  Tools: read, write, edit, bash, grep, find, ls, subagent"
 Ls_errfmt:
@@ -2989,7 +3783,7 @@ Ls_work:
 Ls_scrolled:
     .asciz " \xe2\x86\x91 scrolled (PgDn/Down) "
 Ls_slhint:
-    .asciz " /help \xc2\xb7 /model \xc2\xb7 /provider \xc2\xb7 /compact \xc2\xb7 /clear \xc2\xb7 /settings \xc2\xb7 /subagents \xc2\xb7 /quit "
+    .asciz " /help \xc2\xb7 /login \xc2\xb7 /logout \xc2\xb7 /model \xc2\xb7 /provider \xc2\xb7 /compact \xc2\xb7 /clear \xc2\xb7 /settings \xc2\xb7 /subagents \xc2\xb7 /quit "
 Ls_cc2:
     .asciz "Press Ctrl+C again to exit"
 Ls_st_io:
@@ -3034,10 +3828,76 @@ Ls_cmd_prov:
     .asciz "/provider "
 Ls_cmd_sub:
     .asciz "/subagents"
+Ls_cmd_login0:
+    .asciz "/login"
+Ls_cmd_login:
+    .asciz "/login "
+Ls_cmd_logout:
+    .asciz "/logout"
 Ls_unkcmd:
-    .asciz "Unknown command. Try /help, /model <id>, /provider <anthropic|openai>, /compact, /clear, /settings, /subagents [N], /quit"
+    .asciz "Unknown command. Try /help, /login [provider], /logout, /model <id>, /provider <name>, /compact, /clear, /settings, /subagents [N], /quit"
 Ls_helptxt:
-    .asciz "Commands: /help  /model <id>  /provider <anthropic|openai>  /compact  /clear  /settings  /subagents [N]  /quit\nKeys: esc interrupt, ctrl+c clear (2x exit), ctrl+d exit, ctrl+o expand, !cmd bash, PgUp/PgDn scroll"
+    .asciz "Commands: /help  /login [provider]  /logout  /model <id>  /provider <name>  /compact  /clear  /settings  /subagents [N]  /quit\nKeys: esc interrupt, ctrl+c clear (2x exit), ctrl+d exit, ctrl+o expand, !cmd bash, PgUp/PgDn scroll"
+Ls_lg_hdr:
+    .asciz "Select Provider to Login  filter: %s  (%u matches \xc2\xb7 \xe2\x86\x91/\xe2\x86\x93 \xc2\xb7 enter \xc2\xb7 esc)"
+Ls_lo_hdr:
+    .asciz "Select Provider to Logout  filter: %s  (%u stored \xc2\xb7 \xe2\x86\x91/\xe2\x86\x93 \xc2\xb7 enter \xc2\xb7 esc)"
+Ls_lg_row:
+    .asciz "%s%-24s (%s)  [%s]"
+Ls_lo_row:
+    .asciz "%s%-28s [%s]"
+Ls_st_api:
+    .asciz "api key"
+Ls_st_oa:
+    .asciz "oauth"
+Ls_st_env:
+    .asciz "env"
+Ls_st_sto:
+    .asciz "stored"
+Ls_st_dis:
+    .asciz "disabled"
+Ls_st_uns:
+    .asciz "unsupported"
+Ls_lo_none:
+    .asciz "No stored credentials to remove. Use /login first."
+Ls_lo_done:
+    .asciz "Removed stored credentials for %s."
+Ls_lg_hon:
+    .asciz "%s is disabled: Pi's sign-in uses another app's client ID or headers."
+Ls_lg_unsup:
+    .asciz "%s protocol is not supported yet; login refused."
+Ls_lg_cls:
+    .asciz "%s has no chat models (classifier-only, out of scope)."
+Ls_lg_p_key:
+    .asciz " Login to %s \xc2\xb7 Enter API key (masked \xc2\xb7 enter \xc2\xb7 esc) "
+Ls_lg_p_url:
+    .asciz " Login to %s \xc2\xb7 Enter server URL (blank for default \xc2\xb7 enter \xc2\xb7 esc) "
+Ls_lg_p_optk:
+    .asciz " Login to %s \xc2\xb7 Enter API key (optional, masked \xc2\xb7 enter \xc2\xb7 esc) "
+Ls_lg_p_cfac:
+    .asciz " Login to %s \xc2\xb7 Enter Cloudflare account ID (enter \xc2\xb7 esc) "
+Ls_lg_p_cfgw:
+    .asciz " Login to %s \xc2\xb7 Enter Cloudflare AI Gateway ID (enter \xc2\xb7 esc) "
+Ls_env_cfac:
+    .asciz "CLOUDFLARE_ACCOUNT_ID"
+Ls_env_cfgw:
+    .asciz "CLOUDFLARE_GATEWAY_ID"
+Ls_env_llurl:
+    .asciz "LLAMA_BASE_URL"
+Ls_ll_defurl:
+    .asciz "http://127.0.0.1:8080/v1"
+Ls_ll_defk:
+    .asciz "local"
+Ls_lg_saved:
+    .asciz "Saved credentials for %s. Models ready in /model."
+Ls_lg_brok:
+    .asciz "Cannot save: auth.json is malformed and was not overwritten."
+Ls_lg_fail:
+    .asciz "Failed to save credentials to auth.json."
+Ls_lg_empty:
+    .asciz "Input cannot be empty. Login cancelled."
+Ls_lg_canc:
+    .asciz "Login cancelled."
 Ls_def:
     .asciz "default"
 Ls_setfmt:

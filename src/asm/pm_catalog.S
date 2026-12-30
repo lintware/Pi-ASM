@@ -103,6 +103,15 @@ l_read_home_file:
     cbz x20, Lrhf_no_len0
     str xzr, [x20]
 Lrhf_no_len0:
+    ldrb w9, [x19]
+    cmp w9, #0x2f
+    b.ne Lrhf_rel
+    add x0, sp, #16
+    mov x1, x19
+    mov w2, #512
+    bl l_scpy
+    b Lrhf_open
+Lrhf_rel:
     adrp x0, Lcs_home@PAGE
     add x0, x0, Lcs_home@PAGEOFF
     bl _getenv
@@ -115,9 +124,10 @@ Lrhf_no_len0:
     adrp x2, Lcs_slash_fmt@PAGE
     add x2, x2, Lcs_slash_fmt@PAGEOFF
     bl _snprintf
+Lrhf_open:
     add x0, sp, #16
     mov w1, #SYS_O_RDONLY
-    mov w2, #0
+    str xzr, [sp]
     bl _open
     cmp w0, #0
     b.lt Lrhf_null
@@ -496,6 +506,130 @@ Llb_s4:
     bl l_cat_upsert
     b Llb_l
 Llb_done:
+    mov x0, x19
+    bl l_load_pi_providers
+    b _pm_ep_24
+
+.p2align 2
+l_load_pi_providers:
+    mov x9, x30
+    bl _pm_pro_24m
+    sub sp, sp, #1216
+    bl _pm_auth_provider_count
+    mov x20, x0
+    mov x21, #0
+Llpp_l:
+    cmp x21, x20
+    b.hs Llpp_done
+    mov x0, x21
+    add x1, sp, #640
+    bl _pm_auth_provider_get
+    cbz w0, Llpp_nx
+    ldr w22, [sp, #(640 + OFF_PM_KIND)]
+    cbz w22, Llpp_nx
+    ldr w23, [sp, #(640 + OFF_PM_FLAGS)]
+    tst w23, #(PM_PFLAG_HONESTY_V | PM_PFLAG_UNSUP_V)
+    b.ne Llpp_nx
+    add x0, sp, #32
+    mov w1, #SZ_PM_ME
+    bl _pm_zero
+    str w22, [sp, #(32 + OFF_ME_KIND)]
+    ldr w9, [sp, #(640 + OFF_PM_CTXW)]
+    str w9, [sp, #(32 + OFF_ME_CTXW)]
+    add x0, sp, #(32 + OFF_ME_SRC)
+    adrp x1, Lcs_src_bi@PAGE
+    add x1, x1, Lcs_src_bi@PAGEOFF
+    mov w2, #16
+    bl l_scpy
+    add x0, sp, #(32 + OFF_ME_PROV)
+    add x1, sp, #(640 + OFF_PM_ID)
+    mov w2, #48
+    bl l_scpy
+    add x0, sp, #(32 + OFF_ME_ID)
+    add x1, sp, #(640 + OFF_PM_MODEL)
+    mov w2, #80
+    bl l_scpy
+    add x0, sp, #(32 + OFF_ME_WIRE)
+    add x1, sp, #(640 + OFF_PM_MODEL)
+    mov w2, #80
+    bl l_scpy
+    add x0, sp, #(32 + OFF_ME_ENVK)
+    add x1, sp, #(640 + OFF_PM_ENVK)
+    mov w2, #48
+    bl l_scpy
+    tst w23, #PM_PFLAG_CF_GW_V
+    b.eq Llpp_chk_cfa
+    mov w9, #PM_AFLAG_CF_AIG_V
+    strb w9, [sp, #(32 + OFF_ME_PFLAGS)]
+    add x0, sp, #(640 + OFF_PM_ID)
+    adrp x1, Lcs_env_cfacct@PAGE
+    add x1, x1, Lcs_env_cfacct@PAGEOFF
+    add x2, sp, #960
+    mov w3, #128
+    bl _pm_auth_get_env
+    cbz w0, Llpp_defurl
+    add x0, sp, #(640 + OFF_PM_ID)
+    adrp x1, Lcs_env_cfgw@PAGE
+    add x1, x1, Lcs_env_cfgw@PAGEOFF
+    add x2, sp, #1088
+    mov w3, #128
+    bl _pm_auth_get_env
+    cbz w0, Llpp_defurl
+    add x9, sp, #960
+    add x10, sp, #1088
+    stp x9, x10, [sp, #0]
+    add x0, sp, #(32 + OFF_ME_URL)
+    mov w1, #160
+    adrp x2, Lcs_cfgw_fmt@PAGE
+    add x2, x2, Lcs_cfgw_fmt@PAGEOFF
+    bl _snprintf
+    b Llpp_up
+Llpp_chk_cfa:
+    tst w23, #PM_PFLAG_CF_ACCT_V
+    b.eq Llpp_chk_exu
+    add x0, sp, #(640 + OFF_PM_ID)
+    adrp x1, Lcs_env_cfacct@PAGE
+    add x1, x1, Lcs_env_cfacct@PAGEOFF
+    add x2, sp, #960
+    mov w3, #128
+    bl _pm_auth_get_env
+    cbz w0, Llpp_defurl
+    add x9, sp, #960
+    str x9, [sp, #0]
+    add x0, sp, #(32 + OFF_ME_URL)
+    mov w1, #160
+    adrp x2, Lcs_cfw_fmt@PAGE
+    add x2, x2, Lcs_cfw_fmt@PAGEOFF
+    bl _snprintf
+    b Llpp_up
+Llpp_chk_exu:
+    tst w23, #PM_PFLAG_EXTRA_URL_V
+    b.eq Llpp_defurl
+    add x0, sp, #(640 + OFF_PM_ID)
+    adrp x1, Lcs_env_llurl@PAGE
+    add x1, x1, Lcs_env_llurl@PAGEOFF
+    add x2, sp, #960
+    mov w3, #128
+    bl _pm_auth_get_env
+    cbz w0, Llpp_defurl
+    add x0, sp, #(32 + OFF_ME_URL)
+    add x1, sp, #960
+    mov w2, #160
+    bl l_scpy
+    b Llpp_up
+Llpp_defurl:
+    add x0, sp, #(32 + OFF_ME_URL)
+    add x1, sp, #(640 + OFF_PM_URL)
+    mov w2, #160
+    bl l_scpy
+Llpp_up:
+    mov x0, x19
+    add x1, sp, #32
+    bl l_cat_upsert
+Llpp_nx:
+    add x21, x21, #1
+    b Llpp_l
+Llpp_done:
     b _pm_ep_24
 
 .p2align 2
@@ -1605,9 +1739,19 @@ Llo_done:
 l_load_pi_models:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #752
-    adrp x0, Lcs_pi_mods@PAGE
-    add x0, x0, Lcs_pi_mods@PAGEOFF
+    sub sp, sp, #1280
+    add x0, sp, #768
+    mov w1, #480
+    bl _pm_auth_agent_dir
+    cbz w0, Llpm_ret
+    mov x20, x0
+    add x0, sp, #768
+    add x0, x0, x20
+    adrp x1, Lcs_pi_mods_rel@PAGE
+    add x1, x1, Lcs_pi_mods_rel@PAGEOFF
+    mov w2, #32
+    bl l_scpy
+    add x0, sp, #768
     add x1, sp, #0
     bl l_read_home_file
     cbz x0, Llpm_ret
@@ -2060,6 +2204,11 @@ Lcac_ctx:
     str w9, [x20, #OFF_PCFG_CTXW]
     ldrb w9, [x23, #OFF_ME_ASRC]
     strb w9, [x20, #OFF_PCFG_ASRC]
+    ldrb w9, [x20, #OFF_PCFG_AFLAGS]
+    and w9, w9, #PM_AFLAG_CLI_ENV_V
+    ldrb w10, [x23, #OFF_ME_PFLAGS]
+    orr w9, w9, w10
+    strb w9, [x20, #OFF_PCFG_AFLAGS]
     mov w0, #1
     b _pm_ep_24
 Lcac_no:
@@ -2264,15 +2413,125 @@ Lrgtk_0:
 _pm_catalog_resolve_key:
     mov x9, x30
     bl _pm_pro_26m
-    sub sp, sp, #112
+    sub sp, sp, #624
     cbz x20, Lrk_0
     cbz x21, Lrk_0
     strb wzr, [x20]
     cbz x19, Lrk_0
+    ldrb w9, [x19, #OFF_PCFG_AFLAGS]
+    tst w9, #PM_AFLAG_CLI_ENV_V
+    b.eq Lrk_chk_authjson
+    ldr x22, [x19, #OFF_PCFG_KEYENV]
+    cbz x22, Lrk_chk_authjson
+    ldrb w9, [x22]
+    cbz w9, Lrk_chk_authjson
+    mov x0, x22
+    bl _getenv
+    cbz x0, Lrk_chk_authjson
+    ldrb w9, [x0]
+    cbnz w9, Lrk_copy_ret
+Lrk_chk_authjson:
+    adrp x0, Lcs_env_only@PAGE
+    add x0, x0, Lcs_env_only@PAGEOFF
+    bl _getenv
+    cbz x0, Lrk_do_aj
+    ldrb w9, [x0]
+    cbnz w9, Lrk_env_step
+Lrk_do_aj:
+    ldr x22, [x19, #OFF_PCFG_PNAME]
+    cbnz x22, Lrk_aj_havep
+    ldr w9, [x19, #OFF_PCFG_KIND]
+    cmp w9, #1
+    b.ne Lrk_aj_k2
+    adrp x22, Lcs_anth@PAGE
+    add x22, x22, Lcs_anth@PAGEOFF
+    b Lrk_aj_havep
+Lrk_aj_k2:
+    cmp w9, #2
+    b.ne Lrk_env_step
+    adrp x22, Lcs_oai@PAGE
+    add x22, x22, Lcs_oai@PAGEOFF
+Lrk_aj_havep:
+    ldrb w9, [x22]
+    cbz w9, Lrk_env_step
+    mov x0, #1
+    mov x1, #SZ_PM_AUTH_CRED
+    bl _calloc
+    mov x24, x0
+    cbz x24, Lrk_env_step
+    mov x0, x22
+    mov x1, x24
+    bl _pm_auth_read
+    cmp w0, #1
+    b.ne Lrk_aj_miss
+    ldr w9, [x24, #OFF_AC_TYPE]
+    cmp w9, #2
+    b.eq Lrk_aj_oauth
+    ldrb w9, [x24, #OFF_AC_KEY]
+    cbz w9, Lrk_aj_empty
+    add x0, x24, #OFF_AC_KEY
+    mov x1, x24
+    mov x2, x20
+    mov x3, x21
+    bl _pm_auth_resolve_value
+    mov w25, w0
+    mov x0, x24
+    bl _pm_auth_zero_cred
+    mov x0, x24
+    bl _free
+    mov w0, w25
+    b _pm_ep_26
+Lrk_aj_oauth:
+    mov x0, x20
+    add x1, x24, #OFF_AC_KEY
+    mov x2, x21
+    bl l_scpy
+    mov x0, x24
+    bl _pm_auth_zero_cred
+    mov x0, x24
+    bl _free
+    mov x0, x20
+    bl _strlen
+    b _pm_ep_26
+Lrk_aj_empty:
+    mov x0, x24
+    bl _pm_auth_zero_cred
+    mov x0, x24
+    bl _free
+    b Lrk_0
+Lrk_aj_miss:
+    mov x0, x24
+    bl _pm_auth_zero_cred
+    mov x0, x24
+    bl _free
+Lrk_env_step:
     ldr x22, [x19, #OFF_PCFG_KEYENV]
     cbz x22, Lrk_std_env
     ldrb w9, [x22]
     cbz w9, Lrk_std_env
+    mov x0, x22
+    adrp x1, Lcs_env_anth@PAGE
+    add x1, x1, Lcs_env_anth@PAGEOFF
+    bl _strcmp
+    cbnz w0, Lrk_env_direct
+    adrp x0, Lcs_env_atoken@PAGE
+    add x0, x0, Lcs_env_atoken@PAGEOFF
+    bl _getenv
+    cbz x0, Lrk_anth_oa
+    ldrb w9, [x0]
+    cbz w9, Lrk_anth_oa
+    ldrb w9, [x19, #OFF_PCFG_AFLAGS]
+    orr w9, w9, #PM_AFLAG_BEARER_V
+    strb w9, [x19, #OFF_PCFG_AFLAGS]
+    b Lrk_copy_ret
+Lrk_anth_oa:
+    adrp x0, Lcs_env_aoauth@PAGE
+    add x0, x0, Lcs_env_aoauth@PAGEOFF
+    bl _getenv
+    cbz x0, Lrk_env_direct
+    ldrb w9, [x0]
+    cbnz w9, Lrk_copy_ret
+Lrk_env_direct:
     mov x0, x22
     bl _getenv
     cbz x0, Lrk_chk_eo
@@ -2281,12 +2540,33 @@ _pm_catalog_resolve_key:
     b Lrk_copy_ret
 Lrk_std_env:
     ldr w9, [x19, #OFF_PCFG_KIND]
+    cmp w9, #1
+    b.ne Lrk_std_oai
+    adrp x0, Lcs_env_atoken@PAGE
+    add x0, x0, Lcs_env_atoken@PAGEOFF
+    bl _getenv
+    cbz x0, Lrk_std_aoa
+    ldrb w9, [x0]
+    cbz w9, Lrk_std_aoa
+    ldrb w9, [x19, #OFF_PCFG_AFLAGS]
+    orr w9, w9, #PM_AFLAG_BEARER_V
+    strb w9, [x19, #OFF_PCFG_AFLAGS]
+    b Lrk_copy_ret
+Lrk_std_aoa:
+    adrp x0, Lcs_env_aoauth@PAGE
+    add x0, x0, Lcs_env_aoauth@PAGEOFF
+    bl _getenv
+    cbz x0, Lrk_std_akey
+    ldrb w9, [x0]
+    cbnz w9, Lrk_copy_ret
+Lrk_std_akey:
     adrp x0, Lcs_env_anth@PAGE
     add x0, x0, Lcs_env_anth@PAGEOFF
-    adrp x1, Lcs_env_oai@PAGE
-    add x1, x1, Lcs_env_oai@PAGEOFF
-    cmp w9, #1
-    csel x0, x0, x1, eq
+    b Lrk_std_get
+Lrk_std_oai:
+    adrp x0, Lcs_env_oai@PAGE
+    add x0, x0, Lcs_env_oai@PAGEOFF
+Lrk_std_get:
     bl _getenv
     cbz x0, Lrk_chk_eo
     ldrb w9, [x0]
@@ -2367,8 +2647,18 @@ Lrk_oc_cl:
     bl _strlen
     b _pm_ep_26
 Lrk_pi:
-    adrp x0, Lcs_pi_mods@PAGE
-    add x0, x0, Lcs_pi_mods@PAGEOFF
+    add x0, sp, #112
+    mov w1, #480
+    bl _pm_auth_agent_dir
+    cbz w0, Lrk_0
+    mov x24, x0
+    add x0, sp, #112
+    add x0, x0, x24
+    adrp x1, Lcs_pi_mods_rel@PAGE
+    add x1, x1, Lcs_pi_mods_rel@PAGEOFF
+    mov w2, #32
+    bl l_scpy
+    add x0, sp, #112
     add x1, sp, #0
     bl l_read_home_file
     cbz x0, Lrk_0
@@ -2616,6 +2906,22 @@ Lcs_oc_auth:
     .asciz ".local/share/opencode/auth.json"
 Lcs_pi_mods:
     .asciz ".pi/agent/models.json"
+Lcs_pi_mods_rel:
+    .asciz "/models.json"
+Lcs_env_cfacct:
+    .asciz "CLOUDFLARE_ACCOUNT_ID"
+Lcs_env_cfgw:
+    .asciz "CLOUDFLARE_GATEWAY_ID"
+Lcs_env_llurl:
+    .asciz "LLAMA_BASE_URL"
+Lcs_cfw_fmt:
+    .asciz "https://api.cloudflare.com/client/v4/accounts/%s/ai/v1"
+Lcs_cfgw_fmt:
+    .asciz "https://gateway.ai.cloudflare.com/v1/%s/%s/compat"
+Lcs_env_atoken:
+    .asciz "ANTHROPIC_AUTH_TOKEN"
+Lcs_env_aoauth:
+    .asciz "ANTHROPIC_OAUTH_TOKEN"
 Lcs_sl_oc:
     .asciz "\"opencode\":{"
 Lcs_sl_ocgo:
