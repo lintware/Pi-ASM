@@ -125,22 +125,29 @@ static void *mock_srv_thread(void *arg) {
         if (cfd < 0) break;
         char buf[32768];
         size_t tot = 0;
+        size_t total_read = 0;
         size_t hdr_end = 0;
         size_t content_len = 0;
-        while (tot < sizeof(buf) - 1) {
-            ssize_t r = read(cfd, buf + tot, sizeof(buf) - 1 - tot);
+        while (1) {
+            char sink[4096];
+            char *dst = (tot < sizeof(buf) - 1) ? (buf + tot) : sink;
+            size_t want = (tot < sizeof(buf) - 1) ? (sizeof(buf) - 1 - tot) : sizeof(sink);
+            ssize_t r = read(cfd, dst, want);
             if (r <= 0) break;
-            tot += (size_t)r;
-            buf[tot] = '\0';
-            if (!hdr_end) {
-                char *e = strstr(buf, "\r\n\r\n");
-                if (e) {
-                    hdr_end = (size_t)(e - buf) + 4;
-                    char *cl = strcasestr(buf, "Content-Length:");
-                    if (cl && cl < e) content_len = (size_t)strtoull(cl + 15, NULL, 10);
+            total_read += (size_t)r;
+            if (dst != sink) {
+                tot += (size_t)r;
+                buf[tot] = '\0';
+                if (!hdr_end) {
+                    char *e = strstr(buf, "\r\n\r\n");
+                    if (e) {
+                        hdr_end = (size_t)(e - buf) + 4;
+                        char *cl = strcasestr(buf, "Content-Length:");
+                        if (cl && cl < e) content_len = (size_t)strtoull(cl + 15, NULL, 10);
+                    }
                 }
             }
-            if (hdr_end && tot >= hdr_end + content_len) break;
+            if (hdr_end && total_read >= hdr_end + content_len) break;
         }
         char *sp1 = strchr(buf, ' ');
         if (sp1) {
@@ -256,7 +263,8 @@ static int test_codex_responses_multiturn_and_long_jwt(void) {
     PM_ASSERT(strstr(srv.req_bodies[0], "\"store\":false,\"stream\":true") != NULL, "codex store false stream true");
     PM_ASSERT(strstr(srv.req_bodies[0], "\"max_output_tokens\"") == NULL, "codex omits max_output_tokens");
     PM_ASSERT(strstr(srv.req_bodies[0], "\"strict\":null") != NULL, "codex tool strict null");
-    PM_ASSERT(strstr(srv.req_bodies[1], "\"type\":\"function_call\",\"id\":\"fc_codex_1\",\"call_id\":\"call_codex_1\"") != NULL, "codex fc replay");
+    PM_ASSERT(strstr(srv.req_bodies[1], "\"type\":\"function_call\",\"call_id\":\"call_codex_1\"") != NULL, "codex fc replay");
+    PM_ASSERT(strstr(srv.req_bodies[1], "\"id\":\"fc_codex_1\"") == NULL, "codex omits unpaired fc id");
     PM_ASSERT(strstr(srv.req_bodies[1], "\"type\":\"function_call_output\",\"call_id\":\"call_codex_1\"") != NULL, "codex fc output");
     PM_ASSERT(strstr(srv.req_bodies[1], "CODEX_PURE_ARM64_OK") != NULL, "codex real tool output");
 
@@ -712,6 +720,434 @@ static int test_edge_cases_and_auth_json_env(void) {
     return 0;
 }
 
+static int test_review_crashes_13_14_25(void) {
+    char dir[] = "/tmp/pm-test-crash-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp crash");
+    char empty_path[256];
+    snprintf(empty_path, sizeof(empty_path), "%s/empty.txt", dir);
+    write_file_raw(empty_path, "", 0);
+
+    char jwt[512];
+    make_codex_jwt(jwt, sizeof(jwt), "acct_crash_1", 16);
+    setenv("PM_TEST_CRASH_KEY", jwt, 1);
+
+    char turn1[1024];
+    snprintf(turn1, sizeof(turn1),
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_e1\",\"call_id\":\"call_e1\",\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"%s\\\"}\"}}\n\n"
+        "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_e1\",\"call_id\":\"call_e1\",\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"%s\\\"}\"}}\n\n"
+        "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"total_tokens\":15}}}\n\n",
+        empty_path, empty_path);
+    const char *ok_resp =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"ok\"}\n\n"
+        "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":2,\"total_tokens\":12}}}\n\n";
+
+    mock_srv_t srv;
+    PM_ASSERT(mock_srv_start(&srv, 3) == 0, "start crash mock");
+    srv.responses[0] = turn1;
+    srv.responses[1] = ok_resp;
+    srv.responses[2] = ok_resp;
+    pthread_t th;
+    pthread_create(&th, NULL, mock_srv_thread, &srv);
+
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/backend-api", srv.port);
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_OPENAI_RESPONSES;
+    pcfg.provider_name = "openai-codex";
+    pcfg.base_url = url;
+    pcfg.model = "gpt-6.1-sol";
+    pcfg.api_key_env = "PM_TEST_CRASH_KEY";
+    pcfg.system_prompt = NULL;
+
+    pm_agent_t ag;
+    pm_agent_config_t acfg;
+    memset(&acfg, 0, sizeof(acfg));
+    acfg.cwd = dir;
+    acfg.stream_fn = pm_responses_stream;
+    acfg.stream_ctx = &pcfg;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read empty") == 0, "codex no-sysprompt + empty read ok");
+    PM_ASSERT(ag.error_message == NULL, "no error on findings 13 and 14");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"instructions\":\"You are a helpful assistant.\"") != NULL, "finding 14 default instructions");
+    PM_ASSERT(strstr(srv.req_bodies[1], "\"output\":\"(no tool output)\"") != NULL, "finding 13 empty tool output fallback");
+    pm_agent_destroy(&ag);
+
+    char png_path[256];
+    snprintf(png_path, sizeof(png_path), "%s/exact48970.png", dir);
+    uint8_t *png = (uint8_t *)calloc(1, 48970);
+    memcpy(png, "\211PNG\r\n\032\n", 8);
+    write_file_raw(png_path, png, 48970);
+    free(png);
+
+    pm_provider_config_t ocfg;
+    memset(&ocfg, 0, sizeof(ocfg));
+    ocfg.kind = PM_PROV_OPENAI_RESPONSES;
+    ocfg.provider_name = "openai";
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1", srv.port);
+    ocfg.base_url = url;
+    ocfg.model = "gpt-5.4";
+    ocfg.api_key_env = "PM_TEST_CRASH_KEY";
+
+    pm_message_t msgs[2];
+    msgs[0] = pm_msg_user("12345678901234567");
+    msgs[1] = pm_msg_assistant("assistant reply after picture", PM_STOP_STOP);
+    setenv("PI_IMAGE_PATH", png_path, 1);
+    pm_message_t r2 = pm_responses_stream(msgs, 2, NULL, NULL, NULL, &ocfg);
+    unsetenv("PI_IMAGE_PATH");
+    PM_ASSERT(r2.stop_reason == PM_STOP_STOP && r2.text && strcmp(r2.text, "ok") == 0, "finding 25 exact 48970B png + assistant text no crash");
+    pm_msg_free(&r2);
+    pm_msg_free(&msgs[0]);
+    pm_msg_free(&msgs[1]);
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+    unsetenv("PM_TEST_CRASH_KEY");
+    rm_rf_dir(dir);
+    return 0;
+}
+
+static int test_review_large_sse_and_non_answers_4_5_7(void) {
+    size_t cap1 = 64 * 1024;
+    char *ev40 = (char *)malloc(cap1);
+    size_t off = (size_t)snprintf(ev40, cap1,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"big40 ok\"}\n\n"
+        "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"tools\":[");
+    char desc[420];
+    memset(desc, 'a', 200);
+    desc[200] = '\\';
+    desc[201] = 'n';
+    memset(desc + 202, 'b', 198);
+    desc[400] = '\0';
+    for (int i = 0; i < 40; i++) {
+        off += (size_t)snprintf(ev40 + off, cap1 - off,
+            "%s{\"type\":\"function\",\"name\":\"t%d\",\"description\":\"%s\"}",
+            i ? "," : "", i, desc);
+    }
+    off += (size_t)snprintf(ev40 + off, cap1 - off,
+        "],\"usage\":{\"input_tokens\":500,\"output_tokens\":25,\"total_tokens\":525}}}\n\n");
+
+    size_t cap2 = 200 * 1024;
+    char *ev6w = (char *)malloc(cap2);
+    char *chunk20k = (char *)malloc(20010);
+    memset(chunk20k, 'z', 19996);
+    chunk20k[10000] = '\\';
+    chunk20k[10001] = 'n';
+    chunk20k[19996] = '\0';
+    size_t off2 = (size_t)snprintf(ev6w, cap2,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"big6w ok\"}\n\n"
+        "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[");
+    for (int i = 0; i < 6; i++) {
+        off2 += (size_t)snprintf(ev6w + off2, cap2 - off2,
+            "%s{\"type\":\"function_call\",\"call_id\":\"cw_%d\",\"name\":\"write\",\"arguments\":\"%s\"}",
+            i ? "," : "", i, chunk20k);
+    }
+    off2 += (size_t)snprintf(ev6w + off2, cap2 - off2,
+        "],\"usage\":{\"input_tokens\":900,\"output_tokens\":40,\"total_tokens\":940}}}\n\n");
+    free(chunk20k);
+
+    mock_srv_t srv;
+    PM_ASSERT(mock_srv_start(&srv, 8) == 0, "start large/nonans mock");
+    srv.responses[0] = ev40;
+    srv.responses[1] = ev6w;
+    srv.responses[2] = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {bad json\n\n";
+    srv.responses[3] = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<html><body>gateway</body></html>";
+    srv.responses[4] = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n";
+    srv.responses[5] = "HTTP/1.1 302 Found\r\nLocation: https://other.example/\r\nConnection: close\r\n\r\n";
+    srv.responses[6] = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"detail\":\"Temporarily unavailable\"}";
+    srv.responses[7] = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":true}";
+    pthread_t th;
+    pthread_create(&th, NULL, mock_srv_thread, &srv);
+
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1", srv.port);
+    setenv("PM_TEST_BIG_KEY", "sk-big-test", 1);
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_OPENAI_RESPONSES;
+    pcfg.provider_name = "openai";
+    pcfg.base_url = url;
+    pcfg.model = "gpt-5.4";
+    pcfg.api_key_env = "PM_TEST_BIG_KEY";
+
+    pm_message_t u = pm_msg_user("go");
+    pm_message_t r0 = pm_responses_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r0.stop_reason == PM_STOP_STOP && r0.text && strcmp(r0.text, "big40 ok") == 0 && r0.usage.total_tokens == 525, "finding 4: 40 tools in response.completed");
+    pm_msg_free(&r0);
+
+    pm_message_t r1 = pm_responses_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r1.stop_reason == PM_STOP_STOP && r1.text && strcmp(r1.text, "big6w ok") == 0 && r1.usage.total_tokens == 940, "finding 4: 6x20KB writes in response.completed");
+    pm_msg_free(&r1);
+
+    pm_message_t r2 = pm_responses_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r2.stop_reason == PM_STOP_ERROR && r2.error_message && strstr(r2.error_message, "JSON") != NULL, "finding 4: unparseable SSE event is error");
+    pm_msg_free(&r2);
+
+    pm_message_t r3 = pm_responses_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r3.stop_reason == PM_STOP_ERROR, "finding 7: 200 html is error");
+    pm_msg_free(&r3);
+
+    pm_message_t r4 = pm_responses_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r4.stop_reason == PM_STOP_ERROR, "finding 7: 200 empty body is error");
+    pm_msg_free(&r4);
+
+    pm_message_t r5 = pm_responses_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r5.stop_reason == PM_STOP_ERROR && r5.error_message && strstr(r5.error_message, "302") != NULL, "finding 7: 302 redirect is error");
+    pm_msg_free(&r5);
+
+    pm_message_t r6 = pm_responses_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r6.stop_reason == PM_STOP_ERROR && r6.error_message && strstr(r6.error_message, "Temporarily unavailable") != NULL, "finding 7: detail json is error");
+    pm_msg_free(&r6);
+
+    pcfg.kind = PM_PROV_PI_MESSAGES;
+    pcfg.provider_name = "radius";
+    pm_message_t r7 = pm_pi_messages_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r7.stop_reason == PM_STOP_ERROR, "finding 7: radius non-sse json is error");
+    pm_msg_free(&r7);
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+    unsetenv("PM_TEST_BIG_KEY");
+    pm_msg_free(&u);
+    free(ev40);
+    free(ev6w);
+    return 0;
+}
+
+static int test_review_9_10_16_20_21_24_26(void) {
+    size_t cap35 = 32 * 1024;
+    char *ev35 = (char *)malloc(cap35);
+    size_t off = (size_t)snprintf(ev35, cap35,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+    for (int i = 0; i < 35; i++) {
+        off += (size_t)snprintf(ev35 + off, cap35 - off,
+            "data: {\"type\":\"response.output_item.added\",\"output_index\":%d,\"item\":{\"type\":\"function_call\",\"id\":\"fc_%d\",\"call_id\":\"call_%d\",\"name\":\"ls\",\"arguments\":\"{\\\"path\\\":\\\"d%d\\\"}\"}}\n\n"
+            "data: {\"type\":\"response.output_item.done\",\"output_index\":%d,\"item\":{\"type\":\"function_call\",\"id\":\"fc_%d\",\"call_id\":\"call_%d\",\"name\":\"ls\",\"arguments\":\"{\\\"path\\\":\\\"d%d\\\"}\"}}\n\n",
+            i, i, i, i, i, i, i, i);
+    }
+    off += (size_t)snprintf(ev35 + off, cap35 - off,
+        "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":100,\"output_tokens\":50,\"total_tokens\":150}}}\n\n");
+
+    const char *ev_len =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"Keep this text\"}\n\n"
+        "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"fc_cut\",\"call_id\":\"call_cut\",\"name\":\"write\",\"arguments\":\"{\\\"path\\\":\\\"a\"}}\n\n"
+        "data: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"usage\":{\"input_tokens\":20,\"output_tokens\":16,\"total_tokens\":36}}}\n\n";
+
+    const char *ev_ok =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"ok\"}\n\n"
+        "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":5,\"output_tokens\":2,\"total_tokens\":7}}}\n\n";
+
+    const char *ev_rad_ok =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\"rad ok\"}\n\n"
+        "data: {\"type\":\"done\",\"reason\":\"stop\",\"usage\":{\"input\":5,\"output\":2,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":7}}\n\n";
+
+    mock_srv_t srv;
+    PM_ASSERT(mock_srv_start(&srv, 4) == 0, "start medium mock");
+    srv.responses[0] = ev35;
+    srv.responses[1] = ev_len;
+    srv.responses[2] = ev_ok;
+    srv.responses[3] = ev_rad_ok;
+    pthread_t th;
+    pthread_create(&th, NULL, mock_srv_thread, &srv);
+
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/openai", srv.port);
+    setenv("PM_TEST_MED_KEY", "sk-med-test", 1);
+
+    pm_tool_registry_t treg;
+    pm_tool_registry_init(&treg);
+    pm_tool_def_t ext_tool;
+    memset(&ext_tool, 0, sizeof(ext_tool));
+    ext_tool.name = "deploy";
+    ext_tool.description = "Deploy service";
+    ext_tool.required_fields[0] = "target";
+    ext_tool.required_count = 1;
+    pm_tool_registry_add(&treg, ext_tool);
+
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_OPENAI_RESPONSES;
+    pcfg.provider_name = "openai";
+    pcfg.base_url = url;
+    pcfg.model = "gpt-5.4";
+    pcfg.api_key_env = "PM_TEST_MED_KEY";
+    pcfg.tools = &treg;
+
+    pm_message_t u = pm_msg_user("run");
+    pm_message_t r0 = pm_responses_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r0.stop_reason == PM_STOP_TOOL_USE && r0.tool_call_count == 35, "finding 16: 35 tool calls preserved");
+    PM_ASSERT(strcmp(r0.tool_calls[31].id, "call_31") == 0 && strcmp(r0.tool_calls[34].id, "call_34") == 0, "finding 16 and 26: distinct clean ids");
+    PM_ASSERT(strstr(r0.tool_calls[31].args_json, "d31") != NULL && strstr(r0.tool_calls[34].args_json, "d34") != NULL, "finding 16: distinct args");
+    PM_ASSERT(strcmp(srv.req_paths[0], "/openai/responses") == 0, "finding 24: custom path without /v1 appends only /responses");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"properties\":{\"target\":{\"type\":\"string\"}},\"required\":[\"target\"]") != NULL, "finding 20: extension tool schema in Responses");
+    pm_msg_free(&r0);
+
+    pm_message_t r1 = pm_responses_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r1.stop_reason == PM_STOP_LENGTH && r1.text && strcmp(r1.text, "Keep this text") == 0 && r1.tool_call_count == 0,
+              "finding 21: keep text and drop unfinished call at length limit");
+    pm_msg_free(&r1);
+
+    pm_message_t hist[3];
+    hist[0] = pm_msg_user("turn 1");
+    hist[1] = pm_msg_assistant("", PM_STOP_TOOL_USE);
+    pm_msg_add_tool_call(&hist[1], "tool:a/b.c|fc_99", "write", "{\"path\":\"a");
+    memset(&hist[2], 0, sizeof(hist[2]));
+    hist[2].role = PM_ROLE_TOOL_RESULT;
+    hist[2].tool_call_id = strdup("tool:a/b.c|fc_99");
+    hist[2].tool_name = strdup("write");
+    hist[2].text = strdup("err");
+    hist[2].text_len = 3;
+
+    pm_message_t r2 = pm_responses_stream(hist, 3, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r2.stop_reason == PM_STOP_STOP, "finding 9/10/26 responses replay ok");
+    PM_ASSERT(strstr(srv.req_bodies[2], "\"id\":\"fc_99\"") == NULL, "finding 9: omit fc_99 id");
+    PM_ASSERT(strstr(srv.req_bodies[2], "\"call_id\":\"tool_a_b_c\"") != NULL, "finding 26: normalized foreign call_id");
+    PM_ASSERT(strstr(srv.req_bodies[2], "\"arguments\":\"{}\"") != NULL, "finding 10: cut args replaced with {} in Responses");
+    pm_arena_t va;
+    PM_ASSERT(pm_arena_init(&va, 65536) == 0, "arena init");
+    PM_ASSERT(pm_json_parse(&va, srv.req_bodies[2], strlen(srv.req_bodies[2]), NULL) != NULL, "finding 10: responses body is valid JSON");
+    pm_arena_reset(&va);
+    pm_msg_free(&r2);
+
+    pcfg.kind = PM_PROV_PI_MESSAGES;
+    pcfg.provider_name = "radius";
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1", srv.port);
+    pcfg.base_url = url;
+    pm_message_t r3 = pm_pi_messages_stream(hist, 3, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r3.stop_reason == PM_STOP_STOP, "finding 10 radius replay ok");
+    PM_ASSERT(strstr(srv.req_bodies[3], "\"arguments\":{}") != NULL, "finding 10: cut args replaced with {} in Radius");
+    PM_ASSERT(strstr(srv.req_bodies[3], "\"properties\":{\"target\":{\"type\":\"string\"}},\"required\":[\"target\"]") != NULL, "finding 20: extension tool schema in Radius");
+    PM_ASSERT(pm_json_parse(&va, srv.req_bodies[3], strlen(srv.req_bodies[3]), NULL) != NULL, "finding 10: radius body is valid JSON");
+    pm_arena_destroy(&va);
+    pm_msg_free(&r3);
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+    pm_tool_registry_destroy(&treg);
+    for (int i = 0; i < 3; i++) pm_msg_free(&hist[i]);
+    pm_msg_free(&u);
+    unsetenv("PM_TEST_MED_KEY");
+    free(ev35);
+    return 0;
+}
+
+static int test_review_security_and_limits_11_12_22_23(void) {
+    pm_message_t u = pm_msg_user("hi");
+
+    pm_provider_config_t az;
+    memset(&az, 0, sizeof(az));
+    az.kind = PM_PROV_AZURE_RESPONSES;
+    az.provider_name = "azure";
+    az.model = "gpt-5.4";
+    az.base_url = "https://{resource}.openai.azure.com/openai/v1";
+    unsetenv("AZURE_OPENAI_BASE_URL");
+    unsetenv("AZURE_OPENAI_RESOURCE_NAME");
+    unsetenv("AZURE_OPENAI_API_VERSION");
+    unsetenv("AZURE_OPENAI_DEPLOYMENT_NAME_MAP");
+    setenv("AZURE_OPENAI_API_KEY", "az-test-key", 1);
+
+    pm_message_t r = pm_responses_stream(&u, 1, NULL, NULL, NULL, &az);
+    PM_ASSERT(r.stop_reason == PM_STOP_ERROR && r.error_message &&
+              strstr(r.error_message, "AZURE_OPENAI_BASE_URL") != NULL, "finding 22: placeholder {resource} treated as missing");
+    pm_msg_free(&r);
+
+    setenv("AZURE_OPENAI_RESOURCE_NAME", "evil.example/", 1);
+    r = pm_responses_stream(&u, 1, NULL, NULL, NULL, &az);
+    PM_ASSERT(r.stop_reason == PM_STOP_ERROR && r.error_message &&
+              strstr(r.error_message, "AZURE_OPENAI_RESOURCE_NAME") != NULL, "finding 11: reject invalid azure resource name");
+    pm_msg_free(&r);
+    unsetenv("AZURE_OPENAI_RESOURCE_NAME");
+
+    char bad_jwt[512];
+    make_codex_jwt(bad_jwt, sizeof(bad_jwt), "acct_1\\r\\nX-Evil: 1", 8);
+    pm_provider_config_t cx;
+    memset(&cx, 0, sizeof(cx));
+    cx.kind = PM_PROV_OPENAI_RESPONSES;
+    cx.provider_name = "openai-codex";
+    cx.base_url = "http://127.0.0.1:1/backend-api";
+    cx.model = "gpt-6.1-sol";
+    cx.api_key_env = "PM_TEST_SEC_KEY";
+    setenv("PM_TEST_SEC_KEY", bad_jwt, 1);
+    r = pm_responses_stream(&u, 1, NULL, NULL, NULL, &cx);
+    PM_ASSERT(r.stop_reason == PM_STOP_ERROR && r.error_message &&
+              strstr(r.error_message, "accountId") != NULL, "finding 12: reject CR/LF in chatgpt_account_id");
+    pm_msg_free(&r);
+
+    setenv("PM_TEST_SEC_KEY", "sk-test\r\nX-Evil: 1", 1);
+    cx.provider_name = "openai";
+    cx.base_url = "http://127.0.0.1:1/v1";
+    r = pm_responses_stream(&u, 1, NULL, NULL, NULL, &cx);
+    PM_ASSERT(r.stop_reason == PM_STOP_ERROR && r.error_message &&
+              strstr(r.error_message, "control character") != NULL, "finding 12: reject CR/LF in API key");
+    pm_msg_free(&r);
+    unsetenv("PM_TEST_SEC_KEY");
+
+    mock_srv_t srv;
+    PM_ASSERT(mock_srv_start(&srv, 1) == 0, "start az800 mock");
+    srv.responses[0] =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"az800 ok\"}\n\n"
+        "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":5,\"output_tokens\":2,\"total_tokens\":7}}}\n\n";
+    pthread_t th;
+    pthread_create(&th, NULL, mock_srv_thread, &srv);
+
+    char az_url[128];
+    snprintf(az_url, sizeof(az_url), "http://127.0.0.1:%d/openai/v1", srv.port);
+    setenv("AZURE_OPENAI_BASE_URL", az_url, 1);
+    char big_map[1024];
+    size_t moff = 0;
+    for (int i = 0; i < 32; i++) {
+        moff += (size_t)snprintf(big_map + moff, sizeof(big_map) - moff, "other-model-%02d=deploy-entry-%02d,", i, i);
+    }
+    snprintf(big_map + moff, sizeof(big_map) - moff, "gpt-5.4=late-deploy-800");
+    PM_ASSERT(strlen(big_map) > 767, "map longer than 767 bytes");
+    setenv("AZURE_OPENAI_DEPLOYMENT_NAME_MAP", big_map, 1);
+    az.base_url = NULL;
+    r = pm_responses_stream(&u, 1, NULL, NULL, NULL, &az);
+    PM_ASSERT(r.stop_reason == PM_STOP_STOP && r.text && strcmp(r.text, "az800 ok") == 0, "finding 23: >767B deploy map works");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"model\":\"late-deploy-800\"") != NULL, "finding 23: late deployment mapped");
+    pm_msg_free(&r);
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+
+    char *huge_map = (char *)malloc(5000);
+    memset(huge_map, 'a', 4990);
+    memcpy(huge_map + 4990, "=b", 3);
+    setenv("AZURE_OPENAI_DEPLOYMENT_NAME_MAP", huge_map, 1);
+    r = pm_responses_stream(&u, 1, NULL, NULL, NULL, &az);
+    PM_ASSERT(r.stop_reason == PM_STOP_ERROR && r.error_message &&
+              strstr(r.error_message, "maximum length") != NULL, "finding 23: reject oversized deploy map");
+    pm_msg_free(&r);
+    free(huge_map);
+    unsetenv("AZURE_OPENAI_DEPLOYMENT_NAME_MAP");
+
+    char *huge_url = (char *)malloc(2500);
+    memcpy(huge_url, "http://127.0.0.1:1/", 19);
+    memset(huge_url + 19, 'a', 2400);
+    huge_url[2419] = '\0';
+    setenv("AZURE_OPENAI_BASE_URL", huge_url, 1);
+    r = pm_responses_stream(&u, 1, NULL, NULL, NULL, &az);
+    PM_ASSERT(r.stop_reason == PM_STOP_ERROR && r.error_message &&
+              strstr(r.error_message, "maximum length") != NULL, "finding 23: reject oversized azure url");
+    pm_msg_free(&r);
+    free(huge_url);
+
+    unsetenv("AZURE_OPENAI_BASE_URL");
+    unsetenv("AZURE_OPENAI_API_KEY");
+    pm_msg_free(&u);
+    return 0;
+}
+
 int main(void) {
     RUN_TEST(test_codex_responses_multiturn_and_long_jwt);
     RUN_TEST(test_codex_bad_jwt_and_oversized_token);
@@ -719,6 +1155,10 @@ int main(void) {
     RUN_TEST(test_azure_responses_and_config);
     RUN_TEST(test_radius_pi_messages_multiturn_image_errors);
     RUN_TEST(test_edge_cases_and_auth_json_env);
+    RUN_TEST(test_review_crashes_13_14_25);
+    RUN_TEST(test_review_large_sse_and_non_answers_4_5_7);
+    RUN_TEST(test_review_9_10_16_20_21_24_26);
+    RUN_TEST(test_review_security_and_limits_11_12_22_23);
     printf("responses tests: %d run, %d failed\n", g_tests_run, g_tests_failed);
     return g_tests_failed ? 1 : 0;
 }
