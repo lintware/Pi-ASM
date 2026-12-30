@@ -949,7 +949,7 @@ def build_bench_gpu(fonts, data, theme):
     c.rect(bar_x, by3, w_gpu, bh, c.t["asm_bar"])
     c.text(hrow["gpu_display"], bar_x + w_gpu + 12, by3 + 17.5, "mono-600", 21, c.t["high"])
 
-    c.footer("Shared UMA buffers, 7 runs. CPU wins <= 1 MB.", h - 56)
+    c.footer("Shared UMA buffers, 7 runs. CPU wins grep <= 1 MB.", h - 56)
     return c.render()
 
 

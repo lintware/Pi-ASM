@@ -2,9 +2,9 @@
   "meta": {
     "machine": "Apple M3 Ultra",
     "machine_detail": "Apple M3 Ultra, median of 7 alternating runs, Pi 1.4.0 on Node 25.7",
-    "measured_binary_bytes_m3u": 87800,
+    "measured_binary_bytes_m3u": 104312,
     "measured_binary_bytes_m5": 87736,
-    "current_binary_bytes_m3u": 104248,
+    "current_binary_bytes_m3u": 104312,
     "current_binary_bytes_m5": 104200,
     "current_binary_kb": "101.8",
     "pi_install_mb": "156",
@@ -23,11 +23,11 @@
     "tagline": "A native macOS Apple Silicon port of Pi in pure ARM64 assembly and Metal."
   },
   "readme_startup": {
-    "pi_ms": 202.45,
-    "pi_display": "202.45 ms",
-    "asm_ms": 4.39,
-    "asm_display": "4.39 ms",
-    "speedup": "46.2x"
+    "pi_ms": 189.48,
+    "pi_display": "189.48 ms",
+    "asm_ms": 4.51,
+    "asm_display": "4.51 ms",
+    "speedup": "42.0x"
   },
   "readme_memory": {
     "max_mb": 270,
@@ -35,50 +35,50 @@
     "rows": [
       {
         "label": "Cold start (--help)",
-        "pi_mb": 119.9,
-        "pi_display": "119.9 MB",
+        "pi_mb": 119.5,
+        "pi_display": "119.5 MB",
         "asm_mb": 2.7,
         "asm_display": "2.7 MB",
         "ratio": ""
       },
       {
         "label": "Local Anthropic SSE (20 turns)",
-        "pi_mb": 176.8,
-        "pi_display": "176.8 MB",
-        "asm_mb": 5.6,
-        "asm_display": "5.6 MB",
-        "ratio": "31.6x less"
+        "pi_mb": 170.9,
+        "pi_display": "170.9 MB",
+        "asm_mb": 5.4,
+        "asm_display": "5.4 MB",
+        "ratio": "31.4x less"
       },
       {
         "label": "TUI 10k-line scroll",
-        "pi_mb": 269.9,
-        "pi_display": "269.9 MB",
+        "pi_mb": 176.3,
+        "pi_display": "176.3 MB",
         "asm_mb": 3.8,
         "asm_display": "3.8 MB",
-        "ratio": "71.0x less"
+        "ratio": "45.9x less"
       }
     ]
   },
   "readme_subagents": {
-    "time_pi_ms": 59.95,
-    "time_pi_display": "59.95 ms",
-    "time_asm_ms": 2.400,
-    "time_asm_display": "2.400 ms",
-    "time_speedup": "25.0",
-    "mem_pi_mb": 211.2,
-    "mem_pi_display": "211.2 MB",
-    "mem_asm_mb": 6.4,
-    "mem_asm_display": "6.4 MB",
-    "mem_ratio": "33.0"
+    "time_pi_ms": 51.89,
+    "time_pi_display": "51.89 ms",
+    "time_asm_ms": 2.457,
+    "time_asm_display": "2.457 ms",
+    "time_speedup": "21.1",
+    "mem_pi_mb": 219.0,
+    "mem_pi_display": "219.0 MB",
+    "mem_asm_mb": 6.5,
+    "mem_asm_display": "6.5 MB",
+    "mem_ratio": "33.6"
   },
   "readme_honest": {
     "max_x": 8.0,
     "ticks_x": [0, 1, 4, 8],
     "rows": [
-      { "label": "Bash commands", "val": 1.30, "display": "1.30x" },
-      { "label": "Transcript (100,000 msgs)", "val": 1.84, "display": "1.84x" },
-      { "label": "Local test server stream", "val": 4.73, "display": "4.73x" },
-      { "label": "Multi-file edits", "val": 7.3, "display": "7.3x" }
+      { "label": "Bash commands", "val": 1.4, "display": "1.40x" },
+      { "label": "Transcript (100,000 msgs)", "val": 1.88, "display": "1.88x" },
+      { "label": "Local test server stream", "val": 4.91, "display": "4.91x" },
+      { "label": "Multi-file edits", "val": 5.47, "display": "5.47x" }
     ]
   },
   "bench_startup": {
@@ -87,27 +87,27 @@
     "rows": [
       {
         "label": "RPC JSONL boot (ready)",
-        "pi": 213.42,
-        "pi_display": "213.42 ms",
-        "asm": 3.65,
-        "asm_display": "3.65 ms",
-        "speedup": "58.5x"
+        "pi": 189.08,
+        "pi_display": "189.08 ms",
+        "asm": 3.18,
+        "asm_display": "3.18 ms",
+        "speedup": "59.4x"
       },
       {
         "label": "Cold start (--help)",
-        "pi": 202.45,
-        "pi_display": "202.45 ms",
-        "asm": 4.39,
-        "asm_display": "4.39 ms",
-        "speedup": "46.2x"
+        "pi": 189.48,
+        "pi_display": "189.48 ms",
+        "asm": 4.51,
+        "asm_display": "4.51 ms",
+        "speedup": "42.0x"
       },
       {
         "label": "Cold start (--version)",
-        "pi": 164.84,
-        "pi_display": "164.84 ms",
-        "asm": 4.60,
-        "asm_display": "4.60 ms",
-        "speedup": "35.9x"
+        "pi": 164.68,
+        "pi_display": "164.68 ms",
+        "asm": 4.49,
+        "asm_display": "4.49 ms",
+        "speedup": "36.6x"
       }
     ]
   },
@@ -117,51 +117,51 @@
     "rows": [
       {
         "label": "Tool dispatch (100k ops)",
-        "pi": 278.69,
-        "pi_display": "278.69 ms",
-        "asm": 8.332,
-        "asm_display": "8.332 ms",
-        "speedup": "33.5x"
+        "pi": 255.88,
+        "pi_display": "255.88 ms",
+        "asm": 7.968,
+        "asm_display": "7.968 ms",
+        "speedup": "32.1x"
       },
       {
         "label": "Event stream + JSONL (10k)",
-        "pi": 229.95,
-        "pi_display": "229.95 ms",
-        "asm": 23.35,
-        "asm_display": "23.35 ms",
-        "speedup": "9.9x"
+        "pi": 211.55,
+        "pi_display": "211.55 ms",
+        "asm": 22.58,
+        "asm_display": "22.58 ms",
+        "speedup": "9.4x"
       },
       {
         "label": "Transcript (100,000 msgs)",
-        "pi": 107.64,
-        "pi_display": "107.64 ms",
-        "asm": 58.50,
-        "asm_display": "58.50 ms",
-        "speedup": "1.84x"
+        "pi": 101.44,
+        "pi_display": "101.44 ms",
+        "asm": 54.1,
+        "asm_display": "54.10 ms",
+        "speedup": "1.88x"
       },
       {
         "label": "File tools (50r + grep + 40e)",
-        "pi": 41.91,
-        "pi_display": "41.91 ms",
-        "asm": 4.556,
-        "asm_display": "4.556 ms",
-        "speedup": "9.2x"
+        "pi": 34.59,
+        "pi_display": "34.59 ms",
+        "asm": 4.099,
+        "asm_display": "4.099 ms",
+        "speedup": "8.4x"
       },
       {
         "label": "Bash subprocess (20 execs)",
-        "pi": 36.91,
-        "pi_display": "36.91 ms",
-        "asm": 28.35,
-        "asm_display": "28.35 ms",
-        "speedup": "1.30x"
+        "pi": 31.75,
+        "pi_display": "31.75 ms",
+        "asm": 22.74,
+        "asm_display": "22.74 ms",
+        "speedup": "1.40x"
       },
       {
         "label": "Multi-file edit (180 hunks)",
-        "pi": 29.59,
-        "pi_display": "29.59 ms",
-        "asm": 4.053,
-        "asm_display": "4.053 ms",
-        "speedup": "7.3x"
+        "pi": 28.27,
+        "pi_display": "28.27 ms",
+        "asm": 5.167,
+        "asm_display": "5.167 ms",
+        "speedup": "5.47x"
       }
     ]
   },
@@ -171,97 +171,97 @@
     "rows": [
       {
         "label": "Skewed work-steal (256, 10x)",
-        "pi": 159.60,
-        "pi_display": "159.60 ms",
-        "asm": 0.867,
-        "asm_display": "0.867 ms",
-        "speedup": "184.1x"
+        "pi": 157.63,
+        "pi_display": "157.63 ms",
+        "asm": 0.894,
+        "asm_display": "0.894 ms",
+        "speedup": "176.3x"
       },
       {
         "label": "Concurrent subagents (4,096)",
-        "pi": 59.95,
-        "pi_display": "59.95 ms",
-        "asm": 2.400,
-        "asm_display": "2.400 ms",
-        "speedup": "25.0x"
+        "pi": 51.89,
+        "pi_display": "51.89 ms",
+        "asm": 2.457,
+        "asm_display": "2.457 ms",
+        "speedup": "21.1x"
       },
       {
         "label": "Agent loop (1,000 turns)",
-        "pi": 34.40,
-        "pi_display": "34.40 ms",
-        "asm": 1.515,
-        "asm_display": "1.515 ms",
-        "speedup": "22.7x"
+        "pi": 32.13,
+        "pi_display": "32.13 ms",
+        "asm": 0.978,
+        "asm_display": "0.978 ms",
+        "speedup": "32.9x"
       },
       {
         "label": "Concurrent subagents (1,024)",
-        "pi": 15.79,
-        "pi_display": "15.79 ms",
-        "asm": 0.664,
-        "asm_display": "0.664 ms",
-        "speedup": "23.8x"
+        "pi": 14.79,
+        "pi_display": "14.79 ms",
+        "asm": 0.64,
+        "asm_display": "0.640 ms",
+        "speedup": "23.1x"
       },
       {
         "label": "Backpressure (1,024, max=32)",
-        "pi": 11.31,
-        "pi_display": "11.31 ms",
-        "asm": 0.668,
-        "asm_display": "0.668 ms",
-        "speedup": "16.9x"
+        "pi": 8.961,
+        "pi_display": "8.961 ms",
+        "asm": 0.625,
+        "asm_display": "0.625 ms",
+        "speedup": "14.3x"
       }
     ]
   },
   "bench_tui": {
-    "max_ms": 0.20,
+    "max_ms": 0.2,
     "ticks_ms": [0, 0.1, 0.2],
     "rows": [
       {
         "label": "10k-line scroll (100x30)",
-        "pi": 0.1983,
-        "pi_display": "0.1983 ms/f",
-        "asm": 0.0062,
-        "asm_display": "0.0062 ms/f",
-        "speedup": "32.0x"
+        "pi": 0.1748,
+        "pi_display": "0.1748 ms/f",
+        "asm": 0.006,
+        "asm_display": "0.0060 ms/f",
+        "speedup": "29.0x"
       },
       {
         "label": "Markdown + code styling",
-        "pi": 0.1981,
-        "pi_display": "0.1981 ms/f",
-        "asm": 0.0059,
-        "asm_display": "0.0059 ms/f",
-        "speedup": "33.8x"
+        "pi": 0.1916,
+        "pi_display": "0.1916 ms/f",
+        "asm": 0.0058,
+        "asm_display": "0.0058 ms/f",
+        "speedup": "32.8x"
       },
       {
         "label": "Full screen resize sweep",
-        "pi": 0.1439,
-        "pi_display": "0.1439 ms/f",
-        "asm": 0.0443,
-        "asm_display": "0.0443 ms/f",
-        "speedup": "3.3x"
+        "pi": 0.1742,
+        "pi_display": "0.1742 ms/f",
+        "asm": 0.0435,
+        "asm_display": "0.0435 ms/f",
+        "speedup": "4.0x"
       },
       {
         "label": "64-subagent live dashboard",
-        "pi": 0.1025,
-        "pi_display": "0.1025 ms/f",
-        "asm": 0.0066,
-        "asm_display": "0.0066 ms/f",
-        "speedup": "15.5x"
+        "pi": 0.0974,
+        "pi_display": "0.0974 ms/f",
+        "asm": 0.0067,
+        "asm_display": "0.0067 ms/f",
+        "speedup": "14.5x"
       },
       {
         "label": "Rapid token streaming",
-        "pi": 0.0645,
-        "pi_display": "0.0645 ms/f",
+        "pi": 0.0636,
+        "pi_display": "0.0636 ms/f",
         "asm": 0.0033,
         "asm_display": "0.0033 ms/f",
-        "speedup": "19.6x"
+        "speedup": "19.3x"
       },
       {
         "label": "Editor 1-char update",
-        "pi": 0.0368,
-        "pi_display": "0.0368 ms/f",
+        "pi": 0.0365,
+        "pi_display": "0.0365 ms/f",
         "asm": 0.0006,
         "asm_display": "0.0006 ms/f",
-        "speedup": "58.1x"
+        "speedup": "57.7x"
       }
     ]
   },
@@ -271,29 +271,29 @@
     "rows": [
       {
         "label": "OpenAI SSE + tool_call (20 turns)",
-        "pi_ms": 47.15,
-        "pi_ms_display": "47.15 ms",
-        "asm_ms": 9.958,
-        "asm_ms_display": "9.958 ms",
-        "speedup": "4.73x",
-        "pi_mb": 174.6,
-        "pi_mb_display": "174.6 MB",
-        "asm_mb": 6.6,
-        "asm_mb_display": "6.6 MB",
-        "mem_ratio": "26.5x"
+        "pi_ms": 40.57,
+        "pi_ms_display": "40.57 ms",
+        "asm_ms": 8.265,
+        "asm_ms_display": "8.265 ms",
+        "speedup": "4.91x",
+        "pi_mb": 171.1,
+        "pi_mb_display": "171.1 MB",
+        "asm_mb": 5.4,
+        "asm_mb_display": "5.4 MB",
+        "mem_ratio": "31.8x"
       },
       {
         "label": "Anthropic SSE + tool_use (20 turns)",
-        "pi_ms": 44.35,
-        "pi_ms_display": "44.35 ms",
-        "asm_ms": 9.597,
-        "asm_ms_display": "9.597 ms",
-        "speedup": "4.62x",
-        "pi_mb": 176.8,
-        "pi_mb_display": "176.8 MB",
-        "asm_mb": 5.6,
-        "asm_mb_display": "5.6 MB",
-        "mem_ratio": "31.6x"
+        "pi_ms": 37.41,
+        "pi_ms_display": "37.41 ms",
+        "asm_ms": 9.214,
+        "asm_ms_display": "9.214 ms",
+        "speedup": "4.06x",
+        "pi_mb": 170.9,
+        "pi_mb_display": "170.9 MB",
+        "asm_mb": 5.4,
+        "asm_mb_display": "5.4 MB",
+        "mem_ratio": "31.4x"
       }
     ]
   },
@@ -302,45 +302,45 @@
     "scan_rows": [
       {
         "label": "8-pattern scan (64 MB)",
-        "js_ms": 8.6003,
-        "js_display": "8.60 ms",
-        "cpu_ms": 9.3165,
-        "cpu_display": "9.32 ms",
-        "gpu_ms": 0.420,
-        "gpu_display": "0.420 ms",
-        "speedup_vs_js": "20.5x vs JS"
+        "js_ms": 8.5917,
+        "js_display": "8.59 ms",
+        "cpu_ms": 9.3145,
+        "cpu_display": "9.31 ms",
+        "gpu_ms": 0.4113,
+        "gpu_display": "0.411 ms",
+        "speedup_vs_js": "20.9x vs JS"
       },
       {
         "label": "Literal grep (256 MB)",
-        "js_ms": 4.4918,
-        "js_display": "4.49 ms",
-        "cpu_ms": 4.7209,
+        "js_ms": 4.6345,
+        "js_display": "4.63 ms",
+        "cpu_ms": 4.7166,
         "cpu_display": "4.72 ms",
-        "gpu_ms": 0.541,
-        "gpu_display": "0.541 ms",
-        "speedup_vs_js": "8.3x vs JS"
+        "gpu_ms": 0.5453,
+        "gpu_display": "0.545 ms",
+        "speedup_vs_js": "8.5x vs JS"
       },
       {
         "label": "Case-insensitive grep (64 MB)",
-        "js_ms": 3.4376,
+        "js_ms": 3.439,
         "js_display": "3.44 ms",
-        "cpu_ms": 2.5410,
-        "cpu_display": "2.54 ms",
-        "gpu_ms": 0.327,
-        "gpu_display": "0.327 ms",
+        "cpu_ms": 2.5315,
+        "cpu_display": "2.53 ms",
+        "gpu_ms": 0.3282,
+        "gpu_display": "0.328 ms",
         "speedup_vs_js": "10.5x vs JS"
       }
     ],
     "hash_max_ms": 1200.0,
     "hash_row": {
       "label": "Batch FNV-1a + score (65,536 docs, 64 MB)",
-      "js_ms": 1191.75,
-      "js_display": "1,191.75 ms",
-      "cpu_ms": 65.85,
-      "cpu_display": "65.85 ms",
-      "gpu_ms": 2.591,
-      "gpu_display": "2.591 ms",
-      "speedup_vs_js": "460.0x vs JS"
+      "js_ms": 1179.1155,
+      "js_display": "1,179.12 ms",
+      "cpu_ms": 65.8166,
+      "cpu_display": "65.82 ms",
+      "gpu_ms": 2.5857,
+      "gpu_display": "2.586 ms",
+      "speedup_vs_js": "456.0x vs JS"
     }
   }
 }

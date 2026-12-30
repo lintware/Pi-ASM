@@ -35,13 +35,13 @@ make check-pure-asm
 
 ## Benchmarks
 
-Measured on Apple M3 Ultra against real Pi 1.4.0 on Node 25.7 ([method and hardware](BENCHMARKS.md#method-and-conditions)). Timings come from the 87,800 B pure-ASM build; the current binary is 101.8 KB after adding catalog discovery and the interactive TUI.
+Measured on Apple M3 Ultra against real Pi 1.4.0 on Node 25.7 ([method and hardware](BENCHMARKS.md#method-and-conditions)). All Apple M3 Ultra timings and memory figures come from a fresh run of the current code. The Apple M5 was not measured again, so its figures still come from an older build.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-startup-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-startup-light.svg">
-    <img alt="Cold start (--help) on Apple M3 Ultra: Pi 1.4.0 takes 202.45 ms vs Pi-ASM 4.39 ms (46.2x faster), linear scale from 0 ms." src="bench/charts/readme-startup-light.svg">
+    <img alt="Cold start (--help) on Apple M3 Ultra: Pi 1.4.0 takes 189.48 ms vs Pi-ASM 4.51 ms (42.0x faster), linear scale from 0 ms." src="bench/charts/readme-startup-light.svg">
   </picture>
 </p>
 
@@ -49,7 +49,7 @@ Measured on Apple M3 Ultra against real Pi 1.4.0 on Node 25.7 ([method and hardw
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-memory-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-memory-light.svg">
-    <img alt="Peak memory (RSS) on Apple M3 Ultra: cold start 119.9 MB vs 2.7 MB, local Anthropic SSE 20 turns 176.8 MB vs 5.6 MB (31.6x less), TUI 10k-line scroll 269.9 MB vs 3.8 MB (71.0x less)." src="bench/charts/readme-memory-light.svg">
+    <img alt="Peak memory (RSS) on Apple M3 Ultra: cold start 119.5 MB vs 2.7 MB, local Anthropic SSE 20 turns 170.9 MB vs 5.4 MB (31.4x less), TUI 10k-line scroll 176.3 MB vs 3.8 MB (45.9x less)." src="bench/charts/readme-memory-light.svg">
   </picture>
 </p>
 
@@ -57,7 +57,7 @@ Measured on Apple M3 Ultra against real Pi 1.4.0 on Node 25.7 ([method and hardw
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-subagents-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-subagents-light.svg">
-    <img alt="4,096 subagents (scripted answers, no model involved) on Apple M3 Ultra: total time 59.95 ms vs 2.400 ms (25.0x faster), peak memory 211.2 MB vs 6.4 MB (33.0x less)." src="bench/charts/readme-subagents-light.svg">
+    <img alt="4,096 subagents (scripted answers, no model involved) on Apple M3 Ultra: total time 51.89 ms vs 2.457 ms (21.1x faster), peak memory 219.0 MB vs 6.5 MB (33.6x less)." src="bench/charts/readme-subagents-light.svg">
   </picture>
 </p>
 
@@ -67,18 +67,18 @@ Where the work is bound by the macOS kernel (`posix_spawn` for `bash`), APFS and
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="bench/charts/readme-honest-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="bench/charts/readme-honest-light.svg">
-    <img alt="Where the speedup is smaller over Pi 1.4.0 on Apple M3 Ultra: bash commands 1.30x, transcript 100,000 messages 1.84x, local test server stream 4.73x, multi-file edits 7.3x." src="bench/charts/readme-honest-light.svg">
+    <img alt="Where the speedup is smaller over Pi 1.4.0 on Apple M3 Ultra: bash commands 1.40x, transcript 100,000 messages 1.88x, local test server stream 4.91x, multi-file edits 5.47x." src="bench/charts/readme-honest-light.svg">
   </picture>
 </p>
 
 | Workload | Pi 1.4.0 | Pi-ASM | Result |
 |---|---:|---:|---:|
 | Install size | 156 MB | 101.8 KB | about 1,500x smaller |
-| Cold start (--help) | 202.45 ms | 4.39 ms | 46.2x faster |
-| Tool dispatch (100k ops) | 278.69 ms | 8.332 ms | 33.5x faster |
-| Local OpenAI SSE (20 turns) | 47.15 ms | 9.958 ms | 4.73x faster |
-| 4,096 subagents (scripted) | 59.95 ms | 2.400 ms | 25.0x faster |
-| TUI 10k-line scroll | 0.1983 ms/f | 0.0062 ms/f | 32.0x faster |
+| Cold start (--help) | 189.48 ms | 4.51 ms | 42.0x faster |
+| Tool dispatch (100k ops) | 255.88 ms | 7.968 ms | 32.1x faster |
+| Local OpenAI SSE (20 turns) | 40.57 ms | 8.265 ms | 4.91x faster |
+| 4,096 subagents (scripted) | 51.89 ms | 2.457 ms | 21.1x faster |
+| TUI 10k-line scroll | 0.1748 ms/f | 0.0060 ms/f | 29.0x faster |
 
 See [BENCHMARKS.md](BENCHMARKS.md) for all 37 workloads on Apple M3 Ultra and Apple M5, hardware counter micro-ops, Metal 3/4 CPU-vs-GPU crossover sweeps, binary size audit, and roofline analysis.
 
@@ -141,7 +141,7 @@ Inside `--tui`, type `/model` to open the live-filtered model switcher (`Up`/`Do
 
 ## Architecture and Tests
 
-Twenty `.S` modules (22,262 lines) using ARM64 assembly, NEON SIMD, and 5 Metal 3/4 compute kernels compile with zero `.c` or `.m` files in `src/` (enforced by `make check-pure-asm`). The `101.8 KB` Mach-O production binary (`47.2 KB` gzip-9) links only 4 system dylibs (`libSystem`, `libobjc`, `libz`, `Metal`), fits inside 5 `__TEXT` pages with `0 B` of on-disk `__DATA` and `10 B` of `__cstring`, and persists transcripts in v3 JSONL sessions.
+Twenty `.S` modules (22,262 lines) using ARM64 assembly, NEON SIMD, and 5 Metal 3/4 compute kernels compile with zero `.c` or `.m` files in `src/` (enforced by `make check-pure-asm`). The `101.8 KB` Mach-O production binary (`47.4 KB` gzip-9) links only 4 system dylibs (`libSystem`, `libobjc`, `libz`, `Metal`), fits inside 5 `__TEXT` pages with `0 B` of on-disk `__DATA` and `10 B` of `__cstring`, and persists transcripts in v3 JSONL sessions.
 
 <details>
 <summary>Build outputs, module layout, and subagent tool architecture</summary>
@@ -154,7 +154,7 @@ Twenty `.S` modules (22,262 lines) using ARM64 assembly, NEON SIMD, and 5 Metal 
 
 | Layer | Modules (`src/asm/*.S`, `src/metal/*`) | Responsibility |
 |---|---|---|
-| Hot-Path Primitives | `pm_clock_arena.S`, `pm_hash_str.S`, `pm_ring.S`, `pm_json_sse.S`, `pm_dispatch.S`, `pm_tui_diff.S` | `cntvct_el0` timing, bump arena, LSE `casal` ABA slab, SPSC/MPMC/Chase-Lev queues, 64-byte NEON string/JSON/SSE scanners, `1.24-1.79 ns` minimal-hash tool lookup, 16-byte cell NEON TUI diff |
+| Hot-Path Primitives | `pm_clock_arena.S`, `pm_hash_str.S`, `pm_ring.S`, `pm_json_sse.S`, `pm_dispatch.S`, `pm_tui_diff.S` | `cntvct_el0` timing, bump arena, LSE `casal` ABA slab, SPSC/MPMC/Chase-Lev queues, 64-byte NEON string/JSON/SSE scanners, `1.24-1.77 ns` minimal-hash tool lookup, 16-byte cell NEON TUI diff |
 | Providers & Catalog | `pm_provider.S`, `pm_catalog.S`, `pack_prov.py` | Lazy `libcurl` HTTPS streaming for Anthropic + OpenAI (`/v1` & `/v4`), `x-opencode-session` routing, zlib-9 packed schemas, Grok Build / OpenCode / Pi catalog discovery, env-first key resolver |
 | Agent, Tools & Subagents | `pm_agent.S`, `pm_tools.S`, `pm_subagent.S`, `pm_session.S`, `pm_json.S`, `pm_stream.S`, `pm_runtime.S`, `pack_tools.py` | Pi agent loop, parallel tool execution, hooks, steering/follow-up queues, 7 core tools (`read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`) + 8th model-callable `subagent` tool, v3 JSONL sessions + compaction |
 | Metal 3 & Metal 4 GPU | `pm_metal.S`, `pm_kernels.metal`, `pack_metal.py` | Direct `objc_msgSend` Metal host (zero ObjC metadata, zero CoreFoundation), 5 shared-UMA compute kernels across Metal 3 and native Metal 4 (`MTL4CommandQueue`, `MTLResidencySet`, `MTLSharedEvent`) |
