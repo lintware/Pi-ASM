@@ -160,14 +160,14 @@ Ljs_done:
 _pm_neon_sse_scan_line:
     mov w2, #0x0a
     mov w3, #0x0d
-    b Lscan_pair
+    b l_scan_pair
 
 .globl _pm_neon_json_str_end
 .p2align 2
 _pm_neon_json_str_end:
     mov w2, #0x22
     mov w3, #0x5c
-Lscan_pair:
+l_scan_pair:
     mov x4, #0
     dup v0.16b, w2
     dup v1.16b, w3

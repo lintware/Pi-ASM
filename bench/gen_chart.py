@@ -30,10 +30,20 @@ def med_metal_hash64k(samples_pi, samples_pm):
     return pi_v, pm_v, round(pi_v / pm_v, 1) if pm_v > 0 else 0.0
 
 
+def med_micro(samples, name):
+    vals = []
+    for s in samples:
+        for r in s["results"]:
+            if r["name"] == name:
+                vals.append(r["ns_per_op"])
+    return statistics.median(vals)
+
+
 def render_svg(studio, m5, out_path):
     m8_pi, m8_pm, m8_sp = med_metal_multi(studio["metal_pi"], studio["metal_pm"])
     h64_pi, h64_pm, h64_sp = med_metal_hash64k(studio["metal_pi"], studio["metal_pm"])
     m5_h64_pi, m5_h64_pm, m5_h64_sp = med_metal_hash64k(m5["metal_pi"], m5["metal_pm"])
+    studio_lk = med_micro(studio["pm_micro"], "tool_table_lookup_asm")
 
     rows = [
         ("Cold CLI startup (--version)", studio["cold_version"]["pi_ms"]["median"], studio["cold_version"]["pm_ms"]["median"], "ms", studio["cold_version"]["speedup"]),
@@ -67,11 +77,11 @@ def render_svg(studio, m5, out_path):
         f'<rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="20" fill="#17181a" stroke="#30333a" stroke-width="1.5"/>',
         f'<text x="32" y="38" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="1.2">PI-ASM VS REAL PI 1.4.0  |  APPLE M3 ULTRA (MACOS {esc(studio["macos"])}, METAL 3)</text>',
         f'<text x="32" y="64" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Display, Inter, sans-serif" font-size="22" font-weight="700">Expanded Interleaved Latency Suite (Lower Is Better)</text>',
-        f'<text x="32" y="85" fill="#b6bac1" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12">Median of {studio["trials"]} strictly alternating trials on same machine (Node {esc(studio["node_version"])} vs {bin_kb:.1f} KB ARM64 ASM + Metal)</text>',
+        f'<text x="32" y="85" fill="#b6bac1" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12">Median of {studio["trials"]} strictly alternating trials on same machine (Node {esc(studio["node_version"])} vs {bin_kb:.1f} KB pure ARM64 ASM + Metal)</text>',
         f'<rect x="{bar_x}" y="95" width="12" height="8" rx="2" fill="#6f757e"/>',
         f'<text x="{bar_x + 18}" y="103" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">Real Pi 1.4.0 (Node)</text>',
         f'<rect x="{bar_x + 190}" y="95" width="12" height="8" rx="2" fill="#ff8a3d"/>',
-        f'<text x="{bar_x + 208}" y="103" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11" font-weight="600">Pi-ASM (ARM64 ASM + Metal)</text>',
+        f'<text x="{bar_x + 208}" y="103" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11" font-weight="600">Pi-ASM (Pure ARM64 ASM + Metal)</text>',
     ]
 
     for idx, (label, pi_v, pm_v, unit, sp) in enumerate(rows):
@@ -95,12 +105,12 @@ def render_svg(studio, m5, out_path):
     m5_note = (
         f'Apple M5 (macOS {esc(m5["macos"])}, Metal 4): cold {m5["cold_version"]["speedup"]:.1f}x, '
         f'1k turns {m5["multi_turn_1000"]["speedup"]:.1f}x, 4,096 subagents {m5["subagents_4096"]["speedup"]:.1f}x, '
-        f'64k batch hash {m5_h64_sp:.0f}x'
+        f'64k hash {m5_h64_sp:.0f}x'
     )
     parts.append(f'<text x="32" y="{fy + 8}" fill="#b6bac1" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">{m5_note}</text>')
     parts.append(
         f'<text x="32" y="{fy + 29}" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">'
-        f'Binary: {bin_kb:.1f} KB Mach-O ({gz_kb:.1f} KB gzip-9) vs 156 MB npm  |  Shrunk 3.0x from 211 KB  |  17/17 ported test suites passing</text>'
+        f'Binary: {bin_kb:.1f} KB Mach-O ({gz_kb:.1f} KB gzip-9) vs 156 MB npm  |  0 C/ObjC in src/  |  {studio_lk:.2f} ns lookup  |  21/21 tests</text>'
     )
     parts.append('</svg>')
 

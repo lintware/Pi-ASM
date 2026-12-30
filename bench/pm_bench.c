@@ -62,17 +62,17 @@ static void bench_micro(void) {
     pm_tool_registry_t reg;
     pm_tool_registry_init(&reg);
     pm_register_builtin_tools(&reg);
-    const char *names[7] = { "read", "write", "edit", "ls", "find", "grep", "bash" };
-    size_t lens[7];
-    uint64_t hashes[7];
-    for (int i = 0; i < 7; i++) {
+    const char *names[8] = { "read", "write", "edit", "ls", "find", "grep", "bash", "subagent" };
+    size_t lens[8];
+    uint64_t hashes[8];
+    for (int i = 0; i < 8; i++) {
         lens[i] = strlen(names[i]);
         hashes[i] = pm_fnv1a64(names[i], lens[i]);
     }
     const size_t n_disp = 1000000;
     t0 = pm_cntvct();
     for (size_t i = 0; i < n_disp; i++) {
-        size_t k = i % 7;
+        size_t k = i & 7u;
         sink += (uint64_t)pm_tool_dispatch_asm(&reg.table, hashes[k], names[k], (uint32_t)lens[k]);
     }
     t1 = pm_cntvct();

@@ -763,7 +763,49 @@ void pm_tui_draw_box(pm_tui_screen_t *s, uint32_t x, uint32_t y, uint32_t w, uin
 void pm_tui_draw_markdown_line(pm_tui_screen_t *s, uint32_t x, uint32_t y, uint32_t max_w, const char *line, size_t len, bool in_code_block, uint32_t bg);
 void pm_tui_draw_subagent_grid(pm_tui_screen_t *s, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint8_t *states, size_t count);
 size_t pm_tui_diff_and_emit(pm_tui_screen_t *s);
+typedef enum {
+    PM_PROV_AUTO = 0,
+    PM_PROV_ANTHROPIC = 1,
+    PM_PROV_OPENAI = 2
+} pm_provider_kind_t;
+
+typedef struct {
+    pm_provider_kind_t kind;
+    const char *base_url;
+    const char *model;
+    const char *api_key_env;
+    const char *system_prompt;
+    uint32_t max_tokens;
+    const pm_tool_registry_t *tools;
+} pm_provider_config_t;
+
+typedef struct {
+    pm_subagent_pool_t *pool;
+    pm_stream_fn stream_fn;
+    void *stream_ctx;
+    const pm_provider_config_t *provider_cfg;
+} pm_subagent_tool_ctx_t;
+
+pm_provider_kind_t pm_provider_detect(const pm_provider_config_t *cfg);
+pm_message_t pm_provider_stream(
+    const pm_message_t *messages,
+    size_t msg_count,
+    pm_abort_signal_t *sig,
+    void (*on_delta)(const char *delta, size_t len, void *dctx),
+    void *dctx,
+    void *stream_ctx);
+pm_tool_result_t pm_exec_subagent_tool(
+    const char *tool_call_id,
+    const pm_json_val_t *args,
+    const char *cwd,
+    pm_abort_signal_t *signal,
+    pm_tool_update_cb on_update,
+    void *update_ctx,
+    void *user_data);
+void pm_agent_bind_subagent_tool(pm_agent_t *agent, pm_subagent_tool_ctx_t *ctx);
+
 int pm_tui_run_interactive(const char *cwd, bool demo_subagents);
+int pm_tui_run_interactive_cfg(const char *cwd, bool demo_subagents, pm_stream_fn stream_fn, void *stream_ctx, pm_subagent_tool_ctx_t *sub_ctx);
 pm_message_t pm_default_mock_stream(const pm_message_t *msgs, size_t cnt, pm_abort_signal_t *sig, void (*on_delta)(const char *, size_t, void *), void *dctx, void *ctx);
 
 int pm_run_cli(int argc, char **argv);

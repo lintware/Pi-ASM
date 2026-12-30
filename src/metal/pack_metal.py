@@ -59,20 +59,40 @@ RENAME = {
     "hashes": "hs", "pats": "ps", "qlen": "qn", "score": "sc", "base": "bs",
 }
 
+def minify_msl(chunk):
+    bd = " ".join(l.strip() for l in chunk.splitlines() if l.strip())
+    bd = re.sub(r"\b(" + "|".join(RENAME.keys()) + r")\b", lambda m: RENAME[m.group(1)], bd)
+    bd = re.sub(r"\s*([{}();,=+\-*/&|<>?:!])\s*", r"\1", bd)
+    return bd
+
 src = open(sys.argv[1]).read()
 ls = src.splitlines()
 hd = ls[0] + "\n"
-bd = " ".join(l.strip() for l in ls[1:] if l.strip())
-bd = re.sub(r"\b(" + "|".join(RENAME.keys()) + r")\b", lambda m: RENAME[m.group(1)], bd)
-bd = re.sub(r"\s*([{}();,=+\-*/&|<>?:!])\s*", r"\1", bd)
-msl = hd + bd + "\n"
+h_idx = src.index("struct HashScoreParams")
+k_idx = src.index("kernel void pm_gpu_grep_scan")
+hdr_common = "\n".join(ls[1:src[:k_idx].count("\n")])
+grep_src = "\n".join(ls[1:src[:h_idx].count("\n")])
+extra_src = hdr_common + "\n" + src[h_idx:]
 
-blob = ("\0".join(SELS) + "\0" + "\0".join(CLASSES) + "\0" + "\0".join(KERNS) + "\0" + msl + "\0").encode()
-z = zlib.compress(blob, 9)
+msl_base = hd + minify_msl(grep_src) + "\n"
+msl_extra = hd + minify_msl(extra_src) + "\n"
+
+base_blob = ("\0".join(SELS) + "\0" + "\0".join(CLASSES) + "\0" + KERNS[0] + "\0" + msl_base + "\0").encode()
+extra_blob = ("\0".join(KERNS[1:]) + "\0" + msl_extra + "\0").encode()
+zb = zlib.compress(base_blob, 9)
+ze = zlib.compress(extra_blob, 9)
 
 with open(sys.argv[2], "w") as out:
-    out.write(f"static const unsigned int pm_metal_blob_raw_len={len(blob)}u;\n")
-    out.write("static const unsigned char pm_metal_blob_z[]={\n")
-    for i in range(0, len(z), 24):
-        out.write(",".join(str(b) for b in z[i:i + 24]) + ",\n")
-    out.write("};\n")
+    out.write(f".equ PM_METAL_BLOB_RAW_LEN, {len(base_blob)}\n")
+    out.write(f".equ PM_METAL_BLOB_Z_LEN, {len(zb)}\n")
+    out.write(f".equ PM_METAL_EXTRA_RAW_LEN, {len(extra_blob)}\n")
+    out.write(f".equ PM_METAL_EXTRA_Z_LEN, {len(ze)}\n")
+    out.write(".section __TEXT,__const\n")
+    out.write(".p2align 2\n")
+    out.write("l_pm_metal_blob_z:\n")
+    for i in range(0, len(zb), 24):
+        out.write("    .byte " + ",".join(str(b) for b in zb[i:i + 24]) + "\n")
+    out.write(".p2align 2\n")
+    out.write("l_pm_metal_extra_z:\n")
+    for i in range(0, len(ze), 24):
+        out.write("    .byte " + ",".join(str(b) for b in ze[i:i + 24]) + "\n")

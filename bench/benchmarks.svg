@@ -2,96 +2,96 @@
 <rect x="1" y="1" width="958" height="836" rx="20" fill="#17181a" stroke="#30333a" stroke-width="1.5"/>
 <text x="32" y="38" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="1.2">PI-ASM VS REAL PI 1.4.0  |  APPLE M3 ULTRA (MACOS 15.6, METAL 3)</text>
 <text x="32" y="64" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Display, Inter, sans-serif" font-size="22" font-weight="700">Expanded Interleaved Latency Suite (Lower Is Better)</text>
-<text x="32" y="85" fill="#b6bac1" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12">Median of 7 strictly alternating trials on same machine (Node v25.7.0 vs 69.4 KB ARM64 ASM + Metal)</text>
+<text x="32" y="85" fill="#b6bac1" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12">Median of 7 strictly alternating trials on same machine (Node v25.7.0 vs 85.7 KB pure ARM64 ASM + Metal)</text>
 <rect x="356" y="95" width="12" height="8" rx="2" fill="#6f757e"/>
 <text x="374" y="103" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">Real Pi 1.4.0 (Node)</text>
 <rect x="546" y="95" width="12" height="8" rx="2" fill="#ff8a3d"/>
-<text x="564" y="103" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11" font-weight="600">Pi-ASM (ARM64 ASM + Metal)</text>
+<text x="564" y="103" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11" font-weight="600">Pi-ASM (Pure ARM64 ASM + Metal)</text>
 <line x1="32" y1="114" x2="928" y2="114" stroke="#30333a" stroke-width="1"/>
 <text x="32" y="137" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12.5" font-weight="500">Cold CLI startup (--version)</text>
-<text x="32" y="154" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">37.4x faster</text>
+<text x="32" y="154" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">39.7x faster</text>
 <rect x="356" y="126" width="396.0" height="11" rx="3" fill="#6f757e"/>
-<rect x="356" y="141" width="10.6" height="11" rx="3" fill="#ff8a3d"/>
-<text x="768" y="136" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">164.0 ms</text>
-<text x="768" y="151" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">4.388 ms</text>
+<rect x="356" y="141" width="10.0" height="11" rx="3" fill="#ff8a3d"/>
+<text x="768" y="136" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">172.6 ms</text>
+<text x="768" y="151" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">4.350 ms</text>
 <line x1="32" y1="168" x2="928" y2="168" stroke="#30333a" stroke-width="1"/>
 <text x="32" y="191" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12.5" font-weight="500">Tool parse + validate + dispatch (100k)</text>
-<text x="32" y="208" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">24.4x faster</text>
+<text x="32" y="208" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">32.5x faster</text>
 <rect x="356" y="180" width="396.0" height="11" rx="3" fill="#6f757e"/>
-<rect x="356" y="195" width="16.2" height="11" rx="3" fill="#ff8a3d"/>
-<text x="768" y="190" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">256.7 ms</text>
-<text x="768" y="205" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">10.52 ms</text>
+<rect x="356" y="195" width="12.2" height="11" rx="3" fill="#ff8a3d"/>
+<text x="768" y="190" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">275.9 ms</text>
+<text x="768" y="205" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">8.481 ms</text>
 <line x1="32" y1="222" x2="928" y2="222" stroke="#30333a" stroke-width="1"/>
 <text x="32" y="245" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12.5" font-weight="500">Directory walk ls + find (2,000 files)</text>
-<text x="32" y="262" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">8.2x faster</text>
+<text x="32" y="262" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">7.7x faster</text>
 <rect x="356" y="234" width="396.0" height="11" rx="3" fill="#6f757e"/>
-<rect x="356" y="249" width="48.3" height="11" rx="3" fill="#ff8a3d"/>
-<text x="768" y="244" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">32.41 ms</text>
-<text x="768" y="259" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">3.951 ms</text>
+<rect x="356" y="249" width="51.2" height="11" rx="3" fill="#ff8a3d"/>
+<text x="768" y="244" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">32.04 ms</text>
+<text x="768" y="259" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">4.141 ms</text>
 <line x1="32" y1="276" x2="928" y2="276" stroke="#30333a" stroke-width="1"/>
 <text x="32" y="299" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12.5" font-weight="500">Multi-file edit + diff + revert (180 hunks)</text>
-<text x="32" y="316" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">7.4x faster</text>
+<text x="32" y="316" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">6.9x faster</text>
 <rect x="356" y="288" width="396.0" height="11" rx="3" fill="#6f757e"/>
-<rect x="356" y="303" width="53.8" height="11" rx="3" fill="#ff8a3d"/>
-<text x="768" y="298" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">26.48 ms</text>
-<text x="768" y="313" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">3.594 ms</text>
+<rect x="356" y="303" width="57.5" height="11" rx="3" fill="#ff8a3d"/>
+<text x="768" y="298" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">26.39 ms</text>
+<text x="768" y="313" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">3.831 ms</text>
 <line x1="32" y1="330" x2="928" y2="330" stroke="#30333a" stroke-width="1"/>
 <text x="32" y="353" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12.5" font-weight="500">Subprocess bash round-trip (20 execs)</text>
 <text x="32" y="370" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">1.4x faster</text>
 <rect x="356" y="342" width="396.0" height="11" rx="3" fill="#6f757e"/>
-<rect x="356" y="357" width="290.3" height="11" rx="3" fill="#ff8a3d"/>
-<text x="768" y="352" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">31.22 ms</text>
-<text x="768" y="367" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">22.89 ms</text>
+<rect x="356" y="357" width="281.3" height="11" rx="3" fill="#ff8a3d"/>
+<text x="768" y="352" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">31.71 ms</text>
+<text x="768" y="367" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">22.53 ms</text>
 <line x1="32" y1="384" x2="928" y2="384" stroke="#30333a" stroke-width="1"/>
 <text x="32" y="407" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12.5" font-weight="500">Live RPC JSONL pipe round-trip (50 msgs)</text>
-<text x="32" y="424" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">7.4x faster</text>
+<text x="32" y="424" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">7.7x faster</text>
 <rect x="356" y="396" width="396.0" height="11" rx="3" fill="#6f757e"/>
-<rect x="356" y="411" width="53.7" height="11" rx="3" fill="#ff8a3d"/>
-<text x="768" y="406" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">3.314 ms</text>
-<text x="768" y="421" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">0.4491 ms</text>
+<rect x="356" y="411" width="51.4" height="11" rx="3" fill="#ff8a3d"/>
+<text x="768" y="406" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">3.253 ms</text>
+<text x="768" y="421" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">0.4225 ms</text>
 <line x1="32" y1="438" x2="928" y2="438" stroke="#30333a" stroke-width="1"/>
 <text x="32" y="461" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12.5" font-weight="500">Session reload + branch + compact (500)</text>
-<text x="32" y="478" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">7.4x faster</text>
+<text x="32" y="478" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">7.0x faster</text>
 <rect x="356" y="450" width="396.0" height="11" rx="3" fill="#6f757e"/>
-<rect x="356" y="465" width="53.6" height="11" rx="3" fill="#ff8a3d"/>
-<text x="768" y="460" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">17.10 ms</text>
-<text x="768" y="475" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">2.316 ms</text>
+<rect x="356" y="465" width="56.6" height="11" rx="3" fill="#ff8a3d"/>
+<text x="768" y="460" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">17.26 ms</text>
+<text x="768" y="475" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">2.466 ms</text>
 <line x1="32" y1="492" x2="928" y2="492" stroke="#30333a" stroke-width="1"/>
 <text x="32" y="515" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12.5" font-weight="500">Sustained agent loop (1,000 turns)</text>
-<text x="32" y="532" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">41.2x faster</text>
+<text x="32" y="532" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">23.2x faster</text>
 <rect x="356" y="504" width="396.0" height="11" rx="3" fill="#6f757e"/>
-<rect x="356" y="519" width="9.6" height="11" rx="3" fill="#ff8a3d"/>
-<text x="768" y="514" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">31.66 ms</text>
-<text x="768" y="529" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">0.7690 ms</text>
+<rect x="356" y="519" width="17.1" height="11" rx="3" fill="#ff8a3d"/>
+<text x="768" y="514" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">33.21 ms</text>
+<text x="768" y="529" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">1.431 ms</text>
 <line x1="32" y1="546" x2="928" y2="546" stroke="#30333a" stroke-width="1"/>
 <text x="32" y="569" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12.5" font-weight="500">Concurrent subagents fan-out (4,096)</text>
-<text x="32" y="586" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">23.2x faster</text>
+<text x="32" y="586" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">26.1x faster</text>
 <rect x="356" y="558" width="396.0" height="11" rx="3" fill="#6f757e"/>
-<rect x="356" y="573" width="17.1" height="11" rx="3" fill="#ff8a3d"/>
-<text x="768" y="568" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">56.05 ms</text>
-<text x="768" y="583" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">2.415 ms</text>
+<rect x="356" y="573" width="15.2" height="11" rx="3" fill="#ff8a3d"/>
+<text x="768" y="568" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">63.11 ms</text>
+<text x="768" y="583" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">2.422 ms</text>
 <line x1="32" y1="600" x2="928" y2="600" stroke="#30333a" stroke-width="1"/>
 <text x="32" y="623" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12.5" font-weight="500">TUI 10k-line scroll (300 frames, 100x30)</text>
-<text x="32" y="640" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">27.4x faster</text>
+<text x="32" y="640" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">36.1x faster</text>
 <rect x="356" y="612" width="396.0" height="11" rx="3" fill="#6f757e"/>
-<rect x="356" y="627" width="14.5" height="11" rx="3" fill="#ff8a3d"/>
-<text x="768" y="622" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">0.1998 ms/f</text>
-<text x="768" y="637" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">0.0073 ms/f</text>
+<rect x="356" y="627" width="10.9" height="11" rx="3" fill="#ff8a3d"/>
+<text x="768" y="622" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">0.2244 ms/f</text>
+<text x="768" y="637" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">0.0062 ms/f</text>
 <line x1="32" y1="654" x2="928" y2="654" stroke="#30333a" stroke-width="1"/>
 <text x="32" y="677" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12.5" font-weight="500">Metal 3 GPU 8-pattern grep (64 MB UMA)</text>
-<text x="32" y="694" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">21.5x faster</text>
+<text x="32" y="694" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">22.7x faster</text>
 <rect x="356" y="666" width="396.0" height="11" rx="3" fill="#6f757e"/>
-<rect x="356" y="681" width="18.4" height="11" rx="3" fill="#ff8a3d"/>
-<text x="768" y="676" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">8.588 ms</text>
-<text x="768" y="691" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">0.3996 ms</text>
+<rect x="356" y="681" width="17.5" height="11" rx="3" fill="#ff8a3d"/>
+<text x="768" y="676" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">9.199 ms</text>
+<text x="768" y="691" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">0.4059 ms</text>
 <line x1="32" y1="708" x2="928" y2="708" stroke="#30333a" stroke-width="1"/>
 <text x="32" y="731" fill="#f2f3f5" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, Inter, sans-serif" font-size="12.5" font-weight="500">Metal 3 GPU batch FNV-1a + score (64k docs)</text>
-<text x="32" y="748" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">478.0x faster</text>
+<text x="32" y="748" fill="#ff8a3d" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">603.5x faster</text>
 <rect x="356" y="720" width="396.0" height="11" rx="3" fill="#6f757e"/>
 <rect x="356" y="735" width="4.0" height="11" rx="3" fill="#ff8a3d"/>
-<text x="768" y="730" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">1178.9 ms</text>
-<text x="768" y="745" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">2.466 ms</text>
+<text x="768" y="730" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5">1261.7 ms</text>
+<text x="768" y="745" fill="#f2f3f5" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">2.091 ms</text>
 <line x1="32" y1="772" x2="928" y2="772" stroke="#30333a" stroke-width="1"/>
-<text x="32" y="794" fill="#b6bac1" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">Apple M5 (macOS 26.6.2, Metal 4): cold 31.0x, 1k turns 38.0x, 4,096 subagents 23.8x, 64k batch hash 142x</text>
-<text x="32" y="815" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">Binary: 69.4 KB Mach-O (33.1 KB gzip-9) vs 156 MB npm  |  Shrunk 3.0x from 211 KB  |  17/17 ported test suites passing</text>
+<text x="32" y="794" fill="#b6bac1" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">Apple M5 (macOS 26.6.2, Metal 4): cold 30.0x, 1k turns 33.5x, 4,096 subagents 121.7x, 64k hash 324x</text>
+<text x="32" y="815" fill="#8b9099" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="11">Binary: 85.7 KB Mach-O (37.8 KB gzip-9) vs 156 MB npm  |  0 C/ObjC in src/  |  1.82 ns lookup  |  21/21 tests</text>
 </svg>

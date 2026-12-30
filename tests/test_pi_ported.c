@@ -1,9 +1,12 @@
 #include "pi_metal.h"
+#include <arpa/inet.h>
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -1231,6 +1234,403 @@ static int test_session_branch_and_tui_extras(void) {
     return 0;
 }
 
+static pm_message_t subtool_parent_stream(
+    const pm_message_t *msgs, size_t cnt, pm_abort_signal_t *sig,
+    void (*on_delta)(const char *, size_t, void *), void *dctx, void *ctx)
+{
+    (void)sig; (void)on_delta; (void)dctx;
+    int *turn = (int *)ctx;
+    (*turn)++;
+    if (*turn == 1) {
+        pm_message_t m = pm_msg_assistant("spawning workers", PM_STOP_TOOL_USE);
+        pm_msg_add_tool_call(&m, "tc_sub_1", "subagent",
+            "{\"tasks\":[\"alpha\",{\"task\":\"beta\",\"name\":\"w2\"},\"gamma\"],\"max_concurrency\":2}");
+        return m;
+    }
+    const char *tr = (cnt > 0 && msgs[cnt - 1].text) ? msgs[cnt - 1].text : "";
+    char buf[512];
+    snprintf(buf, sizeof(buf), "PARENT_GOT:%.*s", 480, tr);
+    return pm_msg_assistant(buf, PM_STOP_STOP);
+}
+
+static int test_subagent_tool_ported(void) {
+    pm_subagent_pool_t *pool = pm_subagent_pool_create(4);
+    PM_ASSERT(pool != NULL, "subagent pool");
+
+    pm_agent_t ag;
+    int turn = 0;
+    pm_agent_config_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.cwd = ".";
+    cfg.stream_fn = subtool_parent_stream;
+    cfg.stream_ctx = &turn;
+    pm_agent_init(&ag, &cfg);
+    pm_register_builtin_tools(&ag.tools);
+    PM_ASSERT(pm_tool_registry_find(&ag.tools, "subagent", 8) != NULL, "subagent tool registered");
+
+    pm_subagent_tool_ctx_t sctx = { pool, pm_default_mock_stream, NULL, NULL };
+    pm_agent_bind_subagent_tool(&ag, &sctx);
+
+    PM_ASSERT(pm_agent_prompt_text(&ag, "run 3 subagents") == 0, "subagent tool prompt");
+    PM_ASSERT(turn == 2, "2 turns executed");
+    PM_ASSERT(ag.msg_count >= 4, "messages recorded");
+    const pm_message_t *trm = &ag.messages[ag.msg_count - 2];
+    PM_ASSERT(trm->role == PM_ROLE_TOOL_RESULT && !trm->is_error, "subagent tool result ok");
+    PM_ASSERT(strstr(trm->text, "ok: alpha") != NULL, "alpha result present");
+    PM_ASSERT(strstr(trm->text, "ok: beta") != NULL, "beta result present");
+    PM_ASSERT(strstr(trm->text, "ok: gamma") != NULL, "gamma result present");
+
+    pm_arena_t arena;
+    pm_arena_init(&arena, 65536);
+    const char *perr = NULL;
+    pm_json_val_t *arr = pm_json_parse(&arena, trm->text, trm->text_len, &perr);
+    PM_ASSERT(arr != NULL && arr->type == PM_JSON_ARRAY && arr->v.arr.count == 3, "structured json array of 3");
+
+    pm_json_val_t *single_args = pm_json_parse(&arena, "{\"task\":\"solo_job\"}", 19, &perr);
+    pm_tool_result_t sr = pm_exec_subagent_tool("s1", single_args, ".", NULL, NULL, NULL, &sctx);
+    PM_ASSERT(!sr.is_error && strstr(sr.text, "ok: solo_job") != NULL, "single task subagent ok");
+    pm_tool_result_free(&sr);
+
+    pm_json_val_t *bad_args = pm_json_parse(&arena, "{}", 2, &perr);
+    pm_tool_result_t br = pm_exec_subagent_tool("s2", bad_args, ".", NULL, NULL, NULL, &sctx);
+    PM_ASSERT(br.is_error, "missing task errors cleanly");
+    pm_tool_result_free(&br);
+
+    pm_arena_destroy(&arena);
+    pm_agent_destroy(&ag);
+    pm_subagent_pool_destroy(pool);
+    return 0;
+}
+
+typedef struct {
+    int listen_fd;
+    int port;
+    int mode;
+    int req_count;
+    char req_paths[4][128];
+    char req_headers[4][2048];
+    char req_bodies[4][4096];
+    char file_path[256];
+    _Atomic(bool) hold_abort;
+} loopback_srv_t;
+
+static ssize_t read_http_req(int fd, char *buf, size_t cap) {
+    size_t total = 0;
+    size_t clen = 0;
+    size_t hdr_end = 0;
+    while (total + 1 < cap) {
+        ssize_t n = read(fd, buf + total, cap - 1 - total);
+        if (n <= 0) break;
+        total += (size_t)n;
+        buf[total] = '\0';
+        if (!hdr_end) {
+            char *p = strstr(buf, "\r\n\r\n");
+            if (p) {
+                hdr_end = (size_t)(p - buf) + 4;
+                const char *cl = strcasestr(buf, "Content-Length:");
+                if (cl) clen = (size_t)strtoul(cl + 15, NULL, 10);
+            }
+        }
+        if (hdr_end && total >= hdr_end + clen) break;
+    }
+    return (ssize_t)total;
+}
+
+static void *loopback_srv_thread(void *arg) {
+    loopback_srv_t *s = (loopback_srv_t *)arg;
+    for (int r = 0; r < 3; r++) {
+        int cfd = accept(s->listen_fd, NULL, NULL);
+        if (cfd < 0) break;
+        char raw[8192];
+        ssize_t nr = read_http_req(cfd, raw, sizeof(raw));
+        if (nr > 0) {
+            int idx = s->req_count;
+            if (idx < 4) {
+                char *sp1 = strchr(raw, ' ');
+                if (sp1) {
+                    sp1++;
+                    char *sp2 = strchr(sp1, ' ');
+                    size_t pl = sp2 ? (size_t)(sp2 - sp1) : 0;
+                    if (pl >= sizeof(s->req_paths[idx])) pl = sizeof(s->req_paths[idx]) - 1;
+                    memcpy(s->req_paths[idx], sp1, pl);
+                    s->req_paths[idx][pl] = '\0';
+                }
+                char *hend = strstr(raw, "\r\n\r\n");
+                if (hend) {
+                    size_t hl = (size_t)(hend - raw);
+                    if (hl >= sizeof(s->req_headers[idx])) hl = sizeof(s->req_headers[idx]) - 1;
+                    memcpy(s->req_headers[idx], raw, hl);
+                    s->req_headers[idx][hl] = '\0';
+                    const char *body = hend + 4;
+                    size_t bl = (size_t)nr - (size_t)(body - raw);
+                    if (bl >= sizeof(s->req_bodies[idx])) bl = sizeof(s->req_bodies[idx]) - 1;
+                    memcpy(s->req_bodies[idx], body, bl);
+                    s->req_bodies[idx][bl] = '\0';
+                }
+                s->req_count++;
+            }
+        }
+        char resp[4096];
+        if (s->mode == 0) {
+            if (r == 0) {
+                snprintf(resp, sizeof(resp),
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":42,\"cache_read_input_tokens\":5}}}\n\n"
+                    "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+                    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Reading \"}}\n\n"
+                    "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+                    "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01\",\"name\":\"read\",\"input\":{}}}\n\n"
+                    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"\"}}\n\n"
+                    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"%s\\\"}\"}}\n\n"
+                    "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\n"
+                    "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":17}}\n\n"
+                    "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+                    s->file_path);
+            } else if (r == 1) {
+                snprintf(resp, sizeof(resp),
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":60}}}\n\n"
+                    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Anthropic \"}}\n\n"
+                    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"verified!\"}}\n\n"
+                    "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":9}}\n\n"
+                    "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
+            } else {
+                snprintf(resp, sizeof(resp),
+                    "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+                    "{\"type\":\"error\",\"error\":{\"message\":\"invalid x-api-key\"}}");
+            }
+            pm_write_all(cfd, resp, strlen(resp));
+        } else {
+            if (r == 0) {
+                snprintf(resp, sizeof(resp),
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Checking \"},\"finish_reason\":null}]}\n\n"
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_oai_1\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"\"}}]},\"finish_reason\":null}]}\n\n"
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"%s\\\"}\"}}]},\"finish_reason\":null}]}\n\n"
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n"
+                    "data: [DONE]\n\n",
+                    s->file_path);
+                pm_write_all(cfd, resp, strlen(resp));
+            } else if (r == 1) {
+                snprintf(resp, sizeof(resp),
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OpenAI \"},\"finish_reason\":null}]}\n\n"
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"stream ok\"},\"finish_reason\":null}]}\n\n"
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":30,\"completion_tokens\":8,\"total_tokens\":38}}\n\n"
+                    "data: [DONE]\n\n");
+                pm_write_all(cfd, resp, strlen(resp));
+            } else {
+                const char *hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"part1\"},\"finish_reason\":null}]}\n\n";
+                pm_write_all(cfd, hdr, strlen(hdr));
+                for (int w = 0; w < 50 && atomic_load(&s->hold_abort); w++) usleep(20000);
+            }
+        }
+        close(cfd);
+    }
+    return NULL;
+}
+
+static int start_loopback_srv(loopback_srv_t *s, int mode, const char *fpath) {
+    memset(s, 0, sizeof(*s));
+    s->mode = mode;
+    snprintf(s->file_path, sizeof(s->file_path), "%s", fpath);
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 8) != 0) {
+        close(fd);
+        return -1;
+    }
+    socklen_t alen = sizeof(addr);
+    getsockname(fd, (struct sockaddr *)&addr, &alen);
+    s->listen_fd = fd;
+    s->port = ntohs(addr.sin_port);
+    return 0;
+}
+
+static void on_abort_after_delta(const char *d, size_t len, void *ctx) {
+    (void)d; (void)len;
+    pm_abort_signal_t *sig = (pm_abort_signal_t *)ctx;
+    pm_abort_trigger(sig);
+}
+
+static int test_provider_anthropic_loopback(void) {
+    char dir[] = "/tmp/pm-test-ant-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp ant");
+    char fpath[256];
+    snprintf(fpath, sizeof(fpath), "%s/hello.txt", dir);
+    write_file_raw(fpath, "PURE_ARM64_SECRET_CONTENT\n", 26);
+
+    loopback_srv_t srv;
+    PM_ASSERT(start_loopback_srv(&srv, 0, fpath) == 0, "start ant loopback");
+    pthread_t th;
+    pthread_create(&th, NULL, loopback_srv_thread, &srv);
+
+    setenv("PM_TEST_ANT_KEY", "test_ant_placeholder_01", 1);
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d", srv.port);
+
+    pm_agent_t ag;
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_ANTHROPIC;
+    pcfg.base_url = url;
+    pcfg.model = "claude-test";
+    pcfg.api_key_env = "PM_TEST_ANT_KEY";
+    pcfg.system_prompt = "You are a test agent";
+    pcfg.max_tokens = 256;
+
+    pm_agent_config_t acfg;
+    memset(&acfg, 0, sizeof(acfg));
+    acfg.cwd = dir;
+    acfg.stream_fn = pm_provider_stream;
+    acfg.stream_ctx = &pcfg;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read hello.txt") == 0, "anthropic prompt");
+    PM_ASSERT(ag.error_message == NULL, "no error on anthropic 2-turn");
+    PM_ASSERT(ag.msg_count >= 4, "user + assistant(tool) + toolResult + assistant");
+    const pm_message_t *fin = &ag.messages[ag.msg_count - 1];
+    PM_ASSERT(strcmp(fin->text, "Anthropic verified!") == 0, "anthropic final streamed text");
+    PM_ASSERT(fin->usage.input == 60 && fin->usage.output == 9, "anthropic usage parsed");
+    PM_ASSERT(strcmp(srv.req_paths[0], "/v1/messages") == 0, "anthropic endpoint /v1/messages");
+    PM_ASSERT(strcasestr(srv.req_headers[0], "x-api-key: test_ant_placeholder_01") != NULL, "x-api-key header");
+    PM_ASSERT(strcasestr(srv.req_headers[0], "anthropic-version: 2023-06-01") != NULL, "anthropic-version header");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"stream\":true") != NULL, "stream:true in body");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"tools\":[") != NULL, "tools schema in body");
+    PM_ASSERT(strstr(srv.req_bodies[1], "\"type\":\"tool_result\"") != NULL, "tool_result sent on turn 2");
+    PM_ASSERT(strstr(srv.req_bodies[1], "PURE_ARM64_SECRET_CONTENT") != NULL, "real read content sent to model");
+
+    pm_agent_prompt_text(&ag, "trigger 401");
+    PM_ASSERT(ag.error_message != NULL && strstr(ag.error_message, "401") != NULL, "401 error surfaced");
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+    pm_agent_destroy(&ag);
+    unsetenv("PM_TEST_ANT_KEY");
+    rm_rf_dir(dir);
+    return 0;
+}
+
+static int test_provider_openai_loopback(void) {
+    char dir[] = "/tmp/pm-test-oai-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp oai");
+    char fpath[256];
+    snprintf(fpath, sizeof(fpath), "%s/data.txt", dir);
+    write_file_raw(fpath, "OPENAI_ASM_LOOPBACK_OK\n", 23);
+
+    pm_provider_config_t dcfg;
+    memset(&dcfg, 0, sizeof(dcfg));
+    dcfg.base_url = "http://127.0.0.1:8081/v1";
+    PM_ASSERT(pm_provider_detect(&dcfg) == PM_PROV_OPENAI, "detect openai from non-anthropic url");
+    dcfg.base_url = "https://api.anthropic.com";
+    PM_ASSERT(pm_provider_detect(&dcfg) == PM_PROV_ANTHROPIC, "detect anthropic from url");
+
+    loopback_srv_t srv;
+    PM_ASSERT(start_loopback_srv(&srv, 1, fpath) == 0, "start oai loopback");
+    atomic_store(&srv.hold_abort, true);
+    pthread_t th;
+    pthread_create(&th, NULL, loopback_srv_thread, &srv);
+
+    setenv("PM_TEST_OAI_KEY", "test_oai_placeholder_02", 1);
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1", srv.port);
+
+    pm_agent_t ag;
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_OPENAI;
+    pcfg.base_url = url;
+    pcfg.model = "gpt-test";
+    pcfg.api_key_env = "PM_TEST_OAI_KEY";
+    pcfg.max_tokens = 256;
+
+    pm_agent_config_t acfg;
+    memset(&acfg, 0, sizeof(acfg));
+    acfg.cwd = dir;
+    acfg.stream_fn = pm_provider_stream;
+    acfg.stream_ctx = &pcfg;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read data.txt") == 0, "openai prompt");
+    PM_ASSERT(ag.error_message == NULL, "no error on openai 2-turn");
+    const pm_message_t *fin = &ag.messages[ag.msg_count - 1];
+    PM_ASSERT(strcmp(fin->text, "OpenAI stream ok") == 0, "openai final streamed text");
+    PM_ASSERT(fin->usage.total_tokens == 38, "openai usage total_tokens");
+    PM_ASSERT(strcmp(srv.req_paths[0], "/v1/chat/completions") == 0, "openai endpoint /v1/chat/completions");
+    PM_ASSERT(strcasestr(srv.req_headers[0], "Authorization: Bearer test_oai_placeholder_02") != NULL, "bearer header");
+    PM_ASSERT(strstr(srv.req_bodies[1], "\"role\":\"tool\"") != NULL, "role tool sent on turn 2");
+    PM_ASSERT(strstr(srv.req_bodies[1], "OPENAI_ASM_LOOPBACK_OK") != NULL, "real read content sent to openai");
+
+    pm_abort_signal_t sig;
+    pm_abort_init(&sig);
+    pm_message_t um = pm_msg_user("cancel me");
+    pm_message_t abm = pm_provider_stream(&um, 1, &sig, on_abort_after_delta, &sig, &pcfg);
+    PM_ASSERT(abm.stop_reason == PM_STOP_ABORTED, "mid-stream abort returns PM_STOP_ABORTED");
+    atomic_store(&srv.hold_abort, false);
+    pm_msg_free(&um);
+    pm_msg_free(&abm);
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+    pm_agent_destroy(&ag);
+    unsetenv("PM_TEST_OAI_KEY");
+    rm_rf_dir(dir);
+    return 0;
+}
+
+static int test_fast_tool_dispatch_parity(void) {
+    pm_tool_registry_t reg;
+    pm_tool_registry_init(&reg);
+    pm_register_builtin_tools(&reg);
+
+    const char *builtins[8] = { "read", "write", "edit", "ls", "find", "grep", "bash", "subagent" };
+    for (int i = 0; i < 8; i++) {
+        size_t l = strlen(builtins[i]);
+        uint64_t h = pm_fnv1a64(builtins[i], l);
+        int32_t idx = pm_tool_dispatch_asm(&reg.table, h, builtins[i], (uint32_t)l);
+        PM_ASSERT(idx == i, "builtin tool fast dispatch exact index");
+        const pm_tool_def_t *td = pm_tool_registry_find(&reg, builtins[i], l);
+        PM_ASSERT(td != NULL && strcmp(td->name, builtins[i]) == 0, "registry find matches");
+    }
+
+    const char *customs[] = { "a", "xy", "cat", "abcd", "abcde", "abcdef", "abcdefg", "abcdefgh", "abcdefghi", "very_long_custom_tool_name_28" };
+    for (size_t i = 0; i < sizeof(customs) / sizeof(customs[0]); i++) {
+        pm_tool_def_t d;
+        memset(&d, 0, sizeof(d));
+        d.name = d.label = d.description = customs[i];
+        int id = pm_tool_registry_add(&reg, d);
+        PM_ASSERT(id >= 8, "custom tool added");
+        size_t l = strlen(customs[i]);
+        uint64_t h = pm_fnv1a64(customs[i], l);
+        PM_ASSERT(pm_tool_dispatch_asm(&reg.table, h, customs[i], (uint32_t)l) == id, "custom len dispatch exact");
+    }
+
+    PM_ASSERT(pm_tool_dispatch_asm(&reg.table, pm_fnv1a64("missing", 7), "missing", 7) == -1, "missing tool returns -1");
+    PM_ASSERT(pm_tool_dispatch_asm(&reg.table, pm_fnv1a64("read", 4), "reax", 4) == -1, "same-hash wrong-name returns -1");
+
+    for (size_t i = 0; i <= reg.table.mask; i++) reg.table.slots[i].pad = 0;
+    for (int i = 0; i < 8; i++) {
+        size_t l = strlen(builtins[i]);
+        uint64_t h = pm_fnv1a64(builtins[i], l);
+        PM_ASSERT(pm_tool_dispatch_asm(&reg.table, h, builtins[i], (uint32_t)l) == i, "zero-pad fallback exact");
+    }
+
+    pm_tool_registry_destroy(&reg);
+    return 0;
+}
+
 int pm_run_all_tests(void) {
     g_tests_run = 0;
     g_tests_failed = 0;
@@ -1251,6 +1651,10 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_subagent_bounded_and_abort_ported);
     RUN_TEST(test_tui_diff_ported);
     RUN_TEST(test_metal_gpu_parity);
+    RUN_TEST(test_subagent_tool_ported);
+    RUN_TEST(test_provider_anthropic_loopback);
+    RUN_TEST(test_provider_openai_loopback);
+    RUN_TEST(test_fast_tool_dispatch_parity);
     printf("pi-metal tests: %d passed, %d failed\n", g_tests_run - g_tests_failed, g_tests_failed);
     return g_tests_failed == 0 ? 0 : 1;
 }

@@ -6,69 +6,69 @@ BENCH_BIN := $(BUILD)/pi-metal-bench
 
 COMMON_FLAGS := -std=c11 -mcpu=native -D_FORTIFY_SOURCE=0 -fomit-frame-pointer -fno-math-errno -fvisibility=hidden -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables -Wall -Wextra -Wpedantic -Werror -Iinclude -I$(BUILD)
 SIZE_FLAGS := -Oz -flto -moutline -fno-stack-protector $(COMMON_FLAGS)
-JSON_FLAGS := -O2 -flto -fno-stack-protector $(COMMON_FLAGS)
 FAST_FLAGS := -O3 -flto $(COMMON_FLAGS)
-ASFLAGS := -march=armv8.2-a+lse+crc+simd
+ASFLAGS := -march=armv8.2-a+lse+crc+simd -Iinclude -I$(BUILD)
 LINK_LIBS := -lobjc -lz -framework Metal
-LDFLAGS_PROD := -Oz -flto -moutline -fomit-frame-pointer -mcpu=native -Wl,-mllvm,-machine-outliner-reruns=3 -Wl,-dead_strip -Wl,-S -Wl,-x -Wl,-exported_symbol,_main -Wl,-no_function_starts -Wl,-no_data_in_code_info $(LINK_LIBS)
+LDFLAGS_PROD := -Wl,-dead_strip -Wl,-S -Wl,-x -Wl,-exported_symbol,_main -Wl,-no_function_starts -Wl,-no_data_in_code_info $(LINK_LIBS)
 LDFLAGS_DEV := -O2 -flto -mcpu=native -Wl,-dead_strip -Wl,-x $(LINK_LIBS)
 
 ASM_SRCS := $(wildcard src/asm/*.S)
-CORE_SRCS := $(wildcard src/core/*.c)
-METAL_SRC := src/metal/pm_metal.c
-
 ASM_OBJS := $(patsubst src/asm/%.S,$(BUILD)/asm_%.o,$(ASM_SRCS))
-CORE_OBJS := $(patsubst src/core/%.c,$(BUILD)/core_%.o,$(CORE_SRCS))
-METAL_OBJ := $(BUILD)/metal_pm_metal.o
-MAIN_OBJ := $(BUILD)/src_main.o
+ASM_LIB_OBJS := $(filter-out $(BUILD)/asm_pm_main.o,$(ASM_OBJS))
 TEST_OBJS := $(BUILD)/test_pi_ported.o $(BUILD)/test_main.o
 BENCH_OBJS := $(BUILD)/bench_pm_bench.o $(BUILD)/bench_main.o
 
-.PHONY: all clean test bench
+.PHONY: all clean test bench check-pure-asm
 
 all: $(TARGET) $(TEST_BIN) $(BENCH_BIN)
 
 $(BUILD):
 	mkdir -p $(BUILD)
 
-$(BUILD)/pm_metal_blob_z.h: src/metal/pm_kernels.metal src/metal/pack_metal.py | $(BUILD)
+$(BUILD)/pm_metal_blob_z.inc: src/metal/pm_kernels.metal src/metal/pack_metal.py | $(BUILD)
 	python3 src/metal/pack_metal.py src/metal/pm_kernels.metal $@
 
-$(BUILD)/asm_%.o: src/asm/%.S | $(BUILD)
+$(BUILD)/pm_prov_blob_z.inc: src/asm/pack_prov.py | $(BUILD)
+	python3 src/asm/pack_prov.py $@
+
+$(BUILD)/pm_tools_blob_z.inc: src/asm/pack_tools.py | $(BUILD)
+	python3 src/asm/pack_tools.py $@
+
+$(BUILD)/asm_pm_metal.o: src/asm/pm_metal.S $(BUILD)/pm_metal_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-$(BUILD)/core_pm_json.o: src/core/pm_json.c | $(BUILD)
+$(BUILD)/asm_pm_provider.o: src/asm/pm_provider.S $(BUILD)/pm_prov_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+$(BUILD)/asm_pm_tools.o: src/asm/pm_tools.S $(BUILD)/pm_tools_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+$(BUILD)/asm_%.o: src/asm/%.S include/pm_asm_abi.inc | $(BUILD)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+$(BUILD)/test_pi_ported.o: tests/test_pi_ported.c include/pi_metal.h | $(BUILD)
 	$(CC) $(SIZE_FLAGS) -c $< -o $@
 
-$(BUILD)/core_%.o: src/core/%.c | $(BUILD)
+$(BUILD)/test_main.o: tests/test_main.c include/pi_metal.h | $(BUILD)
 	$(CC) $(SIZE_FLAGS) -c $< -o $@
 
-$(MAIN_OBJ): src/main.c | $(BUILD)
-	$(CC) $(SIZE_FLAGS) -c $< -o $@
-
-$(METAL_OBJ): $(METAL_SRC) $(BUILD)/pm_metal_blob_z.h | $(BUILD)
-	$(CC) $(SIZE_FLAGS) -c $< -o $@
-
-$(BUILD)/test_pi_ported.o: tests/test_pi_ported.c | $(BUILD)
-	$(CC) $(SIZE_FLAGS) -c $< -o $@
-
-$(BUILD)/test_main.o: tests/test_main.c | $(BUILD)
-	$(CC) $(SIZE_FLAGS) -c $< -o $@
-
-$(BUILD)/bench_pm_bench.o: bench/pm_bench.c | $(BUILD)
+$(BUILD)/bench_pm_bench.o: bench/pm_bench.c include/pi_metal.h | $(BUILD)
 	$(CC) $(FAST_FLAGS) -c $< -o $@
 
-$(BUILD)/bench_main.o: bench/bench_main.c | $(BUILD)
+$(BUILD)/bench_main.o: bench/bench_main.c include/pi_metal.h | $(BUILD)
 	$(CC) $(SIZE_FLAGS) -c $< -o $@
 
-$(TARGET): $(ASM_OBJS) $(CORE_OBJS) $(METAL_OBJ) $(MAIN_OBJ)
+$(TARGET): $(ASM_OBJS)
 	$(CC) $^ $(LDFLAGS_PROD) -o $@
 
-$(TEST_BIN): $(ASM_OBJS) $(CORE_OBJS) $(METAL_OBJ) $(TEST_OBJS)
+$(TEST_BIN): $(ASM_LIB_OBJS) $(TEST_OBJS)
 	$(CC) $^ $(LDFLAGS_DEV) -o $@
 
-$(BENCH_BIN): $(ASM_OBJS) $(CORE_OBJS) $(METAL_OBJ) $(BENCH_OBJS)
+$(BENCH_BIN): $(ASM_LIB_OBJS) $(BENCH_OBJS)
 	$(CC) $^ $(LDFLAGS_DEV) -o $@
+
+check-pure-asm:
+	@test -z "$$(find src -name '*.c' -o -name '*.m')" && echo "pure-asm verified: 0 C/ObjC files in src/"
 
 test: $(TEST_BIN)
 	./$(TEST_BIN)

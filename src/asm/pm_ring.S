@@ -4,7 +4,7 @@
 .globl _pm_spsc_push
 .p2align 4
 _pm_spsc_push:
-    ldr x2, [x0, #0]
+    ldp x2, x8, [x0]
     ldr x3, [x0, #128]
     add x4, x0, #256
     ldar x5, [x4]
@@ -12,7 +12,6 @@ _pm_spsc_push:
     add x7, x2, #1
     cmp x6, x7
     b.hs Lspsc_push_full
-    ldr x8, [x0, #8]
     and x9, x3, x2
     str x1, [x8, x9, lsl #3]
     add x3, x3, #1
@@ -27,13 +26,12 @@ Lspsc_push_full:
 .globl _pm_spsc_pop
 .p2align 4
 _pm_spsc_pop:
-    ldr x2, [x0, #0]
+    ldp x2, x6, [x0]
     ldr x3, [x0, #256]
     add x4, x0, #128
     ldar x5, [x4]
     cmp x3, x5
     b.eq Lspsc_pop_empty
-    ldr x6, [x0, #8]
     and x7, x3, x2
     ldr x8, [x6, x7, lsl #3]
     str x8, [x1]
