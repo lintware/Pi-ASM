@@ -92,6 +92,30 @@ _pm_jgb:
     add x1, x9, w1, uxtw
     b _pm_json_get_bool
 
+.globl _pm_snpr_id
+.p2align 2
+_pm_snpr_id:
+    adrp x9, Lpm_common_bss@PAGE
+    add x9, x9, Lpm_common_bss@PAGEOFF
+    add x2, x9, w2, uxtw
+    b _snprintf
+
+.globl _pm_buf_fmt_id
+.p2align 2
+_pm_buf_fmt_id:
+    adrp x9, Lpm_common_bss@PAGE
+    add x9, x9, Lpm_common_bss@PAGEOFF
+    add x1, x9, w1, uxtw
+    b _pm_buf_append_fmt
+
+.globl _pm_dprintf_id
+.p2align 2
+_pm_dprintf_id:
+    adrp x9, Lpm_common_bss@PAGE
+    add x9, x9, Lpm_common_bss@PAGEOFF
+    add x1, x9, w1, uxtw
+    b _dprintf
+
 .globl _pm_cstr_next
 .p2align 2
 _pm_cstr_next:

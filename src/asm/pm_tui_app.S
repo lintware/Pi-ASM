@@ -169,6 +169,68 @@ l_draw_cstr_def:
     b l_draw_cstr
 
 .p2align 2
+l_hline_pal:
+    mov x9, x30
+    bl _pm_pro_22m
+    mov w0, w21
+    bl l_pal
+    mov w21, w0
+    mov w0, #PAL_DEF
+    bl l_pal
+    mov w3, w0
+    mov x0, x19
+    mov w1, w20
+    mov w2, w21
+    bl _pm_tui_draw_hline
+    b _pm_ep_22
+
+.p2align 2
+l_fill_pal_row:
+    mov x9, x30
+    bl _pm_pro_22m
+    mov w0, w21
+    bl l_pal
+    mov w2, w0
+    mov x0, x19
+    mov w1, w20
+    bl _pm_tui_fill_row
+    b _pm_ep_22
+
+.p2align 2
+l_put_pal_cell:
+    mov x9, x30
+    bl _pm_pro_24m
+    mov w23, w4
+    mov w0, #PAL_TEXT
+    bl l_pal
+    mov w24, w0
+    mov w0, #PAL_DEF
+    bl l_pal
+    mov w5, w0
+    mov x0, x19
+    mov w1, w20
+    mov w2, w21
+    mov w3, w22
+    mov w4, w24
+    mov w6, w23
+    bl _pm_tui_put_cell
+    b _pm_ep_24
+
+.p2align 2
+l_poll_stdin:
+    mov x9, x30
+    bl _pm_pro_20m
+    sub sp, sp, #16
+    mov w9, #SYS_POLLIN
+    str wzr, [sp, #0]
+    str w9, [sp, #4]
+    mov x0, sp
+    mov w1, #1
+    mov w2, w19
+    bl _poll
+    b _pm_ep_20
+
+.p2align 2
 l_clear_inbuf:
     mov x9, x30
     bl _pm_pro_20m
@@ -256,12 +318,10 @@ l_notice_fmt:
     sub sp, sp, #32
     stp x22, x4, [sp, #0]
     str x5, [sp, #16]
-    mov w0, w21
-    bl _pm_sp
-    mov x2, x0
     add x0, x19, #TS_NOTICE
     mov w1, #511
-    bl _snprintf
+    mov w2, w21
+    bl _pm_snpr_id
     str w20, [x19, #TS_NKIND]
     b _pm_ep_24
 
@@ -271,14 +331,12 @@ l_prompt_set:
     bl _pm_pro_22m
     sub sp, sp, #16
     str w20, [x19, #TL_MASK]
-    mov w0, w21
-    bl _pm_sp
-    mov x2, x0
     add x9, x19, #(TL_PROV + OFF_PM_NAME)
     str x9, [sp, #0]
     add x0, x19, #TL_PROMPT
     mov w1, #128
-    bl _snprintf
+    mov w2, w21
+    bl _pm_snpr_id
     b _pm_ep_22
 
 .p2align 2
@@ -375,12 +433,10 @@ l_fmt_cwd_branch:
     b.ne Lfcb_raw
     add x9, x20, x22
     str x9, [sp]
-    mov w0, #TA_TILDE_S
-    bl _pm_sp
-    mov x2, x0
     mov x0, x19
     mov w1, #220
-    bl _snprintf
+    mov w2, #TA_TILDE_S
+    bl _pm_snpr_id
     b Lfcb_git
 Lfcb_home_exact:
     mov w9, #0x7e
@@ -399,12 +455,10 @@ Lfcb_git:
     bl _pm_strcpy_n
 Lfcb_walk:
     str x21, [sp]
-    mov w0, #TA_GITHEAD
-    bl _pm_sp
-    mov x2, x0
     add x0, sp, #288
     mov w1, #256
-    bl _snprintf
+    mov w2, #TA_GITHEAD
+    bl _pm_snpr_id
     add x0, sp, #288
     mov w1, #SYS_O_RDONLY
     bl _open
@@ -447,14 +501,12 @@ Lfcb_app:
     cmp x0, #230
     b.hs Lfcb_done
     mov x23, x0
-    mov w0, #TA_BRFMT
-    bl _pm_sp
-    mov x2, x0
     str x22, [sp]
     add x0, x19, x23
     mov w10, #255
     sub w1, w10, w23
-    bl _snprintf
+    mov w2, #TA_BRFMT
+    bl _pm_snpr_id
     b Lfcb_done
 Lfcb_up:
     mov x0, x21
@@ -537,7 +589,7 @@ Lfcw_chk:
     mov w9, #1000
     udiv w10, w20, w9
     str x10, [sp, #0]
-    mov w0, #TA_CTX_K
+    mov w2, #TA_CTX_K
     b Lfcw_sn
 Lfcw_m:
     movz w9, #0x86a0
@@ -547,13 +599,11 @@ Lfcw_m:
     udiv w11, w10, w9
     msub w12, w11, w9, w10
     stp x11, x12, [sp, #0]
-    mov w0, #TA_CTX_M
+    mov w2, #TA_CTX_M
 Lfcw_sn:
-    bl _pm_sp
-    mov x2, x0
     mov x0, x19
     mov w1, #16
-    bl _snprintf
+    bl _pm_snpr_id
     b _pm_ep_20
 
 .p2align 2
@@ -1358,157 +1408,101 @@ l_login_on_input:
     b.eq Lloi_azure
     tst w22, #PM_PFLAG_EXTRA_URL_V
     b.ne Lloi_llama
-    cbz x21, Lloi_empty_err
-    cbnz w23, Lloi_step_gt0
-    mov x0, x20
-    mov x1, sp
-    bl l_set_cred_key
-    tst w22, #(PM_PFLAG_CF_ACCT_V | PM_PFLAG_CF_GW_V)
-    b.eq Lloi_save
-    mov w9, #1
-    mov w1, #0
-    mov w2, #TA_LG_P_CFAC
-    b Lloi_next_step
-Lloi_step_gt0:
+    cbz w23, Lloi_std0
     cmp w23, #1
-    b.ne Lloi_step2
-    mov x0, x20
-    mov w1, #0
-    mov w2, #TA_ENV_CFAC
-    mov x3, sp
-    bl l_set_cred_env
+    b.ne Lloi_cf2
     tst w22, #PM_PFLAG_CF_GW_V
-    b.eq Lloi_save
-    mov w9, #2
-    mov w1, #0
-    mov w2, #TA_LG_P_CFGW
-    b Lloi_next_step
-Lloi_step2:
-    mov x0, x20
-    mov w1, #1
-    mov w2, #TA_ENV_CFGW
-    mov x3, sp
-    bl l_set_cred_env
-    b Lloi_save
+    mov w0, #2
+    mov w1, #3
+    csel w0, w1, w0, ne
+    b Lloi_exec
+Lloi_std0:
+    tst w22, #(PM_PFLAG_CF_ACCT_V | PM_PFLAG_CF_GW_V)
+    cset w0, ne
+    b Lloi_exec
+Lloi_cf2:
+    mov w0, #4
+    b Lloi_exec
 Lloi_llama:
-    cbnz w23, Lloi_ll_s1
-    mov w0, #TA_LL_DEFURL
-    bl _pm_sp
-    mov x9, sp
-    cmp x21, #0
-    csel x3, x9, x0, ne
-    mov x0, x20
-    mov w1, #0
-    mov w2, #TA_ENV_LLURL
-    bl l_set_cred_env
-    mov w9, #1
-    mov w1, #1
-    mov w2, #TA_LG_P_OPTK
-    b Lloi_next_step
-Lloi_ll_s1:
-    mov w0, #TA_LL_DEFK
-    bl _pm_sp
-    mov x9, sp
-    cmp x21, #0
-    csel x1, x9, x0, ne
-    mov x0, x20
-    bl l_set_cred_key
-    b Lloi_save
+    add w0, w23, #5
+    b Lloi_exec
 Lloi_azure:
-    cbnz w23, Lloi_az_s1
-    cbz x21, Lloi_empty_err
+    add w0, w23, #7
+    b Lloi_exec
+Lloi_cloud:
+    ldr w24, [x20, #TL_METH]
+    cmp w25, #8
+    b.eq Lloi_br
+    cbz w24, Lloi_vx_ak
+    cbz w23, Lloi_vx0
+    cmp w23, #1
+    b.ne Lloi_vx2
+    cmp w24, #2
+    mov w0, #10
+    mov w1, #11
+    csel w0, w1, w0, eq
+    b Lloi_exec
+Lloi_vx_ak:
+    mov w0, #0
+    b Lloi_exec
+Lloi_vx0:
+    mov w0, #9
+    b Lloi_exec
+Lloi_vx2:
+    mov w0, #12
+    b Lloi_exec
+Lloi_br:
+    cmp w24, #2
+    b.eq Lloi_save
+    cbnz w23, Lloi_br1
+    add w0, w24, #13
+    b Lloi_exec
+Lloi_br1:
+    mov w0, #15
+Lloi_exec:
+    mov w22, w0
+    mov w0, #TA_LOGIN_STEPS
+    bl _pm_sp
+    add x23, x0, w22, uxtw #3
+    ldrh w24, [x23, #0]
+    and w9, w24, #3
+    mov x25, sp
+    cbnz x21, Lloi_have_val
+    cbz w9, Lloi_empty_err
+    cmp w9, #1
+    b.eq Lloi_save
+    ldrh w0, [x23, #4]
+    bl _pm_sp
+    mov x25, x0
+Lloi_have_val:
+    tbz w24, #2, Lloi_do_env
     mov x0, x20
-    mov x1, sp
+    mov x1, x25
     bl l_set_cred_key
-    mov w9, #1
-    mov w1, #0
-    mov w2, #TA_LG_P_AZURL
-    b Lloi_next_step
-Lloi_az_s1:
-    cbz x21, Lloi_save
-    mov x0, sp
+    b Lloi_post
+Lloi_do_env:
+    ldrh w2, [x23, #2]
+    tbz w24, #4, Lloi_env_slot
+    mov x0, x25
     mov w1, #TA_HTTP_PFX
     bl _pm_sstarts
     mov w2, #TA_ENV_AZURL
     mov w9, #TA_ENV_AZRES
     cmp w0, #0
     csel w2, w2, w9, ne
-    mov x0, x20
-    mov w1, #0
-    mov x3, sp
-    bl l_set_cred_env
-    b Lloi_save
-Lloi_cloud:
-    ldr w24, [x20, #TL_METH]
-    cmp w25, #8
-    b.eq Lloi_br
-    cbz x21, Lloi_empty_err
-    cbz w24, Lloi_vx_ak
-    cbz w23, Lloi_vx_s0
-    cmp w23, #1
-    b.eq Lloi_vx_s1
-    mov x0, x20
-    mov w1, #2
-    mov w2, #TA_ENV_GAC
-    mov x3, sp
-    bl l_set_cred_env
-    b Lloi_save
-Lloi_vx_ak:
-    mov x0, x20
-    mov x1, sp
-    bl l_set_cred_key
-    b Lloi_save
-Lloi_vx_s0:
-    mov x0, x20
-    mov w1, #0
-    mov w2, #TA_ENV_VPROJ
-    mov x3, sp
-    bl l_set_cred_env
-    mov w9, #1
-    mov w1, #0
-    mov w2, #TA_LG_P_VLOC
-    b Lloi_next_step
-Lloi_vx_s1:
-    mov x0, x20
-    mov w1, #1
-    mov w2, #TA_ENV_VLOC
-    mov x3, sp
-    bl l_set_cred_env
-    cmp w24, #2
-    b.ne Lloi_save
-    mov w9, #2
-    mov w1, #0
-    mov w2, #TA_LG_P_GAC
-    b Lloi_next_step
-Lloi_br:
-    cmp w24, #2
-    b.eq Lloi_save
-    cbz w23, Lloi_br_s0
-    cbz x21, Lloi_save
-    mov x0, x20
+Lloi_env_slot:
+    ubfx w1, w24, #5, #2
+    tbz w24, #3, Lloi_env_go
     ldr w1, [x20, #(TL_CRED + OFF_AC_ENV_CNT)]
-    mov w2, #TA_ENV_AWSREG
-    mov x3, sp
-    bl l_set_cred_env
-    b Lloi_save
-Lloi_br_s0:
-    cbz x21, Lloi_empty_err
-    cbnz w24, Lloi_br_pf
+Lloi_env_go:
     mov x0, x20
-    mov x1, sp
-    bl l_set_cred_key
-    b Lloi_br_askreg
-Lloi_br_pf:
-    mov x0, x20
-    mov w1, #0
-    mov w2, #TA_ENV_AWSPF
-    mov x3, sp
+    mov x3, x25
     bl l_set_cred_env
-Lloi_br_askreg:
-    mov w9, #1
-    mov w1, #0
-    mov w2, #TA_LG_P_BRREG
-Lloi_next_step:
+Lloi_post:
+    ldrh w2, [x23, #6]
+    cbz w2, Lloi_save
+    ubfx w9, w24, #8, #2
+    ubfx w1, w24, #7, #1
     str w9, [x20, #TL_STEP]
     mov x0, x20
     bl l_prompt_set
@@ -1546,17 +1540,10 @@ l_draw_picker:
     bl _pm_pro_28m
     sub sp, sp, #624
     mov w23, w4
-    mov w0, #PAL_BMUTED
-    bl l_pal
-    mov w24, w0
-    mov w0, #PAL_DEF
-    bl l_pal
-    mov w25, w0
     mov x0, x20
     mov w1, w22
-    mov w2, w24
-    mov w3, w25
-    bl _pm_tui_draw_hline
+    mov w2, #PAL_BMUTED
+    bl l_hline_pal
     add w24, w22, #1
     ldr w9, [x19, #TS_PICK_CNT]
     add x10, x19, #TS_PICK_Q
@@ -1574,15 +1561,13 @@ Ldp_hq:
     add x14, x14, #(TL_PROV + OFF_PM_NAME)
     str x14, [sp, #0]
 Ldp_htbl:
-    sub w14, w13, #1
-    adrp x15, Lta_pk_hdrs@PAGE
-    add x15, x15, Lta_pk_hdrs@PAGEOFF
-    ldrh w0, [x15, w14, uxtw #1]
+    sub w25, w13, #1
+    mov w0, #TA_PK_HDRS
     bl _pm_sp
-    mov x2, x0
+    ldrh w2, [x0, w25, uxtw #1]
     add x0, sp, #32
     mov w1, #192
-    bl _snprintf
+    bl _pm_snpr_id
     mov x0, x20
     mov w1, #1
     mov w2, w24
@@ -1630,12 +1615,10 @@ Ldp_l:
     csel w15, w15, w16, eq
     str w15, [sp, #248]
     cbz w15, Ldp_dispatch
-    mov w0, w15
-    bl l_pal
-    mov w2, w0
     mov x0, x20
     mov w1, w24
-    bl _pm_tui_fill_row
+    mov w2, w15
+    bl l_fill_pal_row
 Ldp_dispatch:
     ldr w9, [sp, #236]
     mov w0, #TA_PK_ARW
@@ -1668,7 +1651,7 @@ Ldp_dispatch:
     str x11, [sp, #8]
     stp x12, x13, [sp, #16]
     str x15, [sp, #32]
-    mov w0, #TA_PK_ROW
+    mov w2, #TA_PK_ROW
     b Ldp_row_sn
 Ldp_row_login:
     mov w0, w12
@@ -1731,7 +1714,7 @@ Ldp_rl_fmt:
     add x12, sp, #(272 + OFF_PM_ID)
     str x11, [sp, #8]
     stp x12, x0, [sp, #16]
-    mov w0, #TA_LG_ROW
+    mov w2, #TA_LG_ROW
     b Ldp_row_sn
 Ldp_row_logout:
     ldr x13, [x19, #TS_LOGIN_PTR]
@@ -1747,7 +1730,7 @@ Ldp_row_logout:
     csel w0, w15, w0, eq
     bl _pm_sp
     str x0, [sp, #16]
-    mov w0, #TA_LO_ROW
+    mov w2, #TA_LO_ROW
     b Ldp_row_sn
 Ldp_row_meth:
     ldr x13, [x19, #TS_LOGIN_PTR]
@@ -1771,18 +1754,18 @@ Ldp_rm_lu:
     ldr w9, [sp, #236]
     add w10, w10, w10, lsl #1
     add w10, w10, w9
-    adrp x11, Lta_meth_tbl@PAGE
-    add x11, x11, Lta_meth_tbl@PAGEOFF
-    ldrh w0, [x11, w10, uxtw #1]
+    str w10, [sp, #264]
+    mov w0, #TA_METH_TBL
+    bl _pm_sp
+    ldr w10, [sp, #264]
+    ldrh w0, [x0, w10, uxtw #1]
     bl _pm_sp
     str x0, [sp, #8]
-    mov w0, #TA_MT_ROW
+    mov w2, #TA_MT_ROW
 Ldp_row_sn:
-    bl _pm_sp
-    mov x2, x0
     add x0, sp, #48
     mov w1, #160
-    bl _snprintf
+    bl _pm_snpr_id
     ldr w9, [sp, #236]
     cmp w9, w26
     mov w5, #PAL_ACCENT
@@ -2036,12 +2019,9 @@ l_arena_fmt_id:
     bl _pm_arena_alloc
     mov x23, x0
     cbz x23, Laf_null
-    mov w0, w20
-    bl _pm_sp
-    mov x2, x0
-    mov x0, x23
     mov w1, #256
-    bl _snprintf
+    mov w2, w20
+    bl _pm_snpr_id
     mov x1, x0
     mov x0, x23
     b _pm_ep_24
@@ -2049,6 +2029,27 @@ Laf_null:
     mov x0, #0
     mov x1, #0
     b _pm_ep_24
+
+.p2align 2
+l_push_fmt_vl:
+    mov x9, x30
+    bl _pm_pro_28m
+    mov w23, w4
+    mov w24, w5
+    mov w25, w6
+    mov w26, w7
+    bl l_arena_fmt_id
+    cbz x0, Lpfv_d
+    mov x2, x1
+    mov x1, x0
+    mov x0, x19
+    mov w3, w23
+    mov w4, w24
+    mov w5, w25
+    mov w6, w26
+    bl l_push_vl
+Lpfv_d:
+    b _pm_ep_28
 
 .p2align 2
 l_push_cstr_id:
@@ -2082,35 +2083,30 @@ l_build_vlines:
     csel w21, w9, w21, lo
     mov x0, x19
     bl l_push_blank
+    mov w22, #1
+Lbv_mk:
     mov x0, x19
-    mov w1, #1
+    mov w1, w22
     mov w2, #PAL_DIM
     mov w3, #PAL_DEF
     bl l_push_vl0
-    mov x0, x19
-    mov w1, #2
-    mov w2, #PAL_DIM
-    mov w3, #PAL_DEF
-    bl l_push_vl0
-    mov x0, x19
-    mov w1, #11
-    mov w2, #PAL_DIM
-    mov w3, #PAL_DEF
-    bl l_push_vl0
+    add w22, w22, #1
+    cmp w22, #4
+    b.lo Lbv_mk
     mov x0, x19
     bl l_push_blank
     ldr w9, [x19, #TS_EXPAND]
     cbnz w9, Lbv_exp
     mov x0, x19
     mov w1, #TA_HDR_MORE
-    mov w2, #3
+    mov w2, #4
     mov w3, #PAL_DIM
     bl l_push_cstr_id
     b Lbv_onb
 Lbv_exp:
     mov x0, x19
     mov w1, #TA_EXP1
-    mov w2, #3
+    mov w2, #4
     mov w3, #PAL_DIM
     bl l_push_cstr_id
     mov x0, x19
@@ -2120,13 +2116,13 @@ Lbv_exp:
     bl l_push_cstr_id
     mov x0, x19
     mov w1, #TA_EXP3
-    mov w2, #3
+    mov w2, #4
     mov w3, #PAL_DIM
     bl l_push_cstr_id
 Lbv_onb:
     mov x0, x19
     mov w1, #TA_HDR_ONB
-    mov w2, #3
+    mov w2, #4
     mov w3, #PAL_DIM
     bl l_push_cstr_id
     ldr x22, [x19, #TS_AGENT]
@@ -2229,16 +2225,11 @@ Lbv_tool:
     ldr x2, [sp, #16]
     mov x0, x19
     mov w1, #TA_THDR
-    bl l_arena_fmt_id
-    cbz x0, Lbv_tbody
-    mov x2, x1
-    mov x1, x0
-    mov x0, x19
-    mov w3, #8
-    mov w4, #PAL_TEXT
-    mov w5, w28
-    mov w6, #PM_ATTR_BOLD
-    bl l_push_vl
+    mov w4, #8
+    mov w5, #PAL_TEXT
+    mov w6, w28
+    mov w7, #PM_ATTR_BOLD
+    bl l_push_fmt_vl
 Lbv_tbody:
     ldp x1, x2, [x26, #OFF_MSG_TEXT]
     cbz x2, Lbv_mnext
@@ -2262,16 +2253,11 @@ Lbv_tbody:
     mov x2, x0
     mov x0, x19
     mov w1, #TA_MOREL
-    bl l_arena_fmt_id
-    cbz x0, Lbv_mnext
-    mov x2, x1
-    mov x1, x0
-    mov x0, x19
-    mov w3, #9
-    mov w4, #PAL_DIM
-    mov w5, w28
-    mov w6, #0
-    bl l_push_vl
+    mov w4, #9
+    mov w5, #PAL_DIM
+    mov w6, w28
+    mov w7, #0
+    bl l_push_fmt_vl
 Lbv_mnext:
     add x25, x25, #1
     b Lbv_mloop
@@ -2294,16 +2280,11 @@ Lbv_actool:
     mov x0, x19
     mov w1, #TA_TRUN
     add x2, x19, #TS_ACTOOL
-    bl l_arena_fmt_id
-    cbz x0, Lbv_notice
-    mov x2, x1
-    mov x1, x0
-    mov x0, x19
-    mov w3, #8
-    mov w4, #PAL_TEXT
-    mov w5, #PAL_TPEND_BG
-    mov w6, #PM_ATTR_BOLD
-    bl l_push_vl
+    mov w4, #8
+    mov w5, #PAL_TEXT
+    mov w6, #PAL_TPEND_BG
+    mov w7, #PM_ATTR_BOLD
+    bl l_push_fmt_vl
 Lbv_notice:
     ldr w27, [x19, #TS_NKIND]
     cbz w27, Lbv_done
@@ -2345,8 +2326,9 @@ l_draw_mark_row:
     mov x9, x30
     bl _pm_pro_24m
     ldr w22, [x19, #OFF_SCR_COLS]
-    adrp x23, Lta_mark_tbl@PAGE
-    add x23, x23, Lta_mark_tbl@PAGEOFF
+    mov w0, #TA_MARK_TBL
+    bl _pm_sp
+    mov x23, x0
     mov w24, #9
 Ldmr_l:
     cbz w24, Ldmr_d
@@ -2436,22 +2418,17 @@ Lrs_vloop:
     add x28, x27, x9, lsl #5
     ldr w9, [x28, #VL_KIND]
     cbz w9, Lrs_vnext
-    cmp w9, #1
-    b.eq Lrs_km0
-    cmp w9, #2
-    b.eq Lrs_km1
-    cmp w9, #11
-    b.eq Lrs_km2
+    sub w2, w9, #1
+    cmp w2, #3
+    b.lo Lrs_km_go
     cmp w9, #6
     ccmp w9, #7, #4, ne
     b.eq Lrs_kmd
-    ldr w0, [x28, #VL_BG]
-    cbz w0, Lrs_ktxt
-    bl l_pal
-    mov w2, w0
+    ldr w2, [x28, #VL_BG]
+    cbz w2, Lrs_ktxt
     mov x0, x20
     mov w1, w26
-    bl _pm_tui_fill_row
+    bl l_fill_pal_row
 Lrs_ktxt:
     ldr w5, [x28, #VL_LEN]
     cbz w5, Lrs_vnext
@@ -2466,14 +2443,6 @@ Lrs_ktxt:
     ldr w7, [x28, #VL_BG]
     bl l_draw_t
     b Lrs_vnext
-Lrs_km0:
-    mov w2, #0
-    b Lrs_km_go
-Lrs_km1:
-    mov w2, #1
-    b Lrs_km_go
-Lrs_km2:
-    mov w2, #2
 Lrs_km_go:
     mov x0, x20
     mov w1, w26
@@ -2507,25 +2476,19 @@ Lrs_editor:
 Lrs_ed_go:
     cmp w22, #5
     b.lo Lrs_emit
-    mov w0, #PAL_BACCENT
+    mov w24, #PAL_BACCENT
     ldr x9, [x19, #TS_INLEN]
     cbz x9, Lrs_rcol
     ldrb w10, [x19, #TS_INBUF]
     cmp w10, #0x21
     mov w11, #PAL_BORDER
-    csel w0, w11, w0, eq
+    csel w24, w11, w24, eq
 Lrs_rcol:
-    bl l_pal
-    mov w24, w0
-    mov w0, #PAL_DEF
-    bl l_pal
-    mov w25, w0
     sub w26, w22, #5
     mov x0, x20
     mov w1, w26
     mov w2, w24
-    mov w3, w25
-    bl _pm_tui_draw_hline
+    bl l_hline_pal
     ldr w9, [x19, #TS_STREAMING]
     cbz w9, Lrs_top_sc
     mov w0, #TA_SPIN
@@ -2534,12 +2497,10 @@ Lrs_rcol:
     and w9, w9, #7
     add x10, x0, w9, uxtw #2
     str x10, [sp]
-    mov w0, #TA_WORK
-    bl _pm_sp
-    mov x2, x0
     add x0, sp, #32
     mov w1, #96
-    bl _snprintf
+    mov w2, #TA_WORK
+    bl _pm_snpr_id
     add x4, sp, #32
     mov w5, #PAL_ACCENT
     mov w7, #0
@@ -2548,11 +2509,8 @@ Lrs_top_sc:
     ldr w9, [x19, #TS_SCROLL]
     cbz w9, Lrs_top_sl
     mov w0, #TA_SCROLLED
-    bl _pm_sp
-    mov x4, x0
     mov w5, #PAL_MUTED
-    mov w7, #0
-    b Lrs_top_draw
+    b Lrs_top_id
 Lrs_top_sl:
     ldr w9, [x19, #TS_PICK_ON]
     cmp w9, #5
@@ -2570,9 +2528,10 @@ Lrs_top_sl2:
     cmp w10, #0x2f
     b.ne Lrs_input
     mov w0, #TA_SLHINT
+    mov w5, #PAL_DIM
+Lrs_top_id:
     bl _pm_sp
     mov x4, x0
-    mov w5, #PAL_DIM
     mov w7, #0
 Lrs_top_draw:
     mov x0, x20
@@ -2595,54 +2554,37 @@ Lrs_input:
     add x10, x10, #1
 Lrs_in_draw:
     str x10, [sp, #16]
+    mov w25, #0
     ldr w9, [x19, #TS_PICK_ON]
     cmp w9, #5
     b.lo Lrs_in_plain
     ldr x11, [x19, #TS_LOGIN_PTR]
     cbz x11, Lrs_in_plain
-    ldr w9, [x11, #TL_MASK]
-    cbz w9, Lrs_in_plain
+    ldr w25, [x11, #TL_MASK]
+    cbz w25, Lrs_in_plain
     cmp x27, x10
-    b.ls Lrs_cur_masked
+    b.ls Lrs_cur
     sub x12, x27, x10
     sub w13, w21, #2
     uxtw x13, w13
     cmp x12, x13
     csel x12, x13, x12, hi
     str x12, [sp, #24]
-    mov w0, #PAL_TEXT
-    bl l_pal
-    str w0, [sp, #32]
-    mov w0, #PAL_DEF
-    bl l_pal
-    str w0, [sp, #36]
     mov w14, #0
 Lrs_mask_l:
     ldr x12, [sp, #24]
     cmp w14, w12
-    b.hs Lrs_cur_masked
+    b.hs Lrs_cur
     str w14, [sp, #40]
     mov x0, x20
     add w1, w14, #1
     mov w2, w26
     mov w3, #0x2a
-    ldp w4, w5, [sp, #32]
-    mov w6, #0
-    bl _pm_tui_put_cell
+    mov w4, #0
+    bl l_put_pal_cell
     ldr w14, [sp, #40]
     add w14, w14, #1
     b Lrs_mask_l
-Lrs_cur_masked:
-    ldr x10, [sp, #16]
-    sub x11, x28, x10
-    add w1, w11, #1
-    cmp w1, w21
-    b.hs Lrs_botrule
-    mov w3, #0x20
-    cmp x28, x27
-    mov w9, #0x2a
-    csel w3, w9, w3, lo
-    b Lrs_cur_put
 Lrs_in_plain:
     cmp x27, x10
     b.ls Lrs_cur
@@ -2666,28 +2608,21 @@ Lrs_cur:
     mov w3, #0x20
     cmp x28, x27
     b.hs Lrs_cur_put
+    mov w3, #0x2a
+    cbnz w25, Lrs_cur_put
     add x12, x19, #TS_INBUF
     ldrb w3, [x12, x28]
 Lrs_cur_put:
-    stp w1, w3, [sp, #24]
-    mov w0, #PAL_TEXT
-    bl l_pal
-    mov w4, w0
-    mov w0, #PAL_DEF
-    bl l_pal
-    mov w5, w0
     mov x0, x20
-    ldp w1, w3, [sp, #24]
     mov w2, w26
-    mov w6, #PM_ATTR_REVERSE
-    bl _pm_tui_put_cell
+    mov w4, #PM_ATTR_REVERSE
+    bl l_put_pal_cell
 Lrs_botrule:
     sub w26, w22, #3
     mov x0, x20
     mov w1, w26
     mov w2, w24
-    mov w3, w25
-    bl _pm_tui_draw_hline
+    bl l_hline_pal
     sub w26, w22, #2
     mov x0, x20
     mov w1, #0
@@ -2753,18 +2688,16 @@ Lrs_pct_go:
     stp x12, x13, [sp, #0]
     stp x10, x11, [sp, #16]
     str x15, [sp, #32]
-    mov w0, #TA_ST_IO
+    mov w2, #TA_ST_IO
     b Lrs_st_sn
 Lrs_st_noio:
     stp x10, x11, [sp, #0]
     str x15, [sp, #16]
-    mov w0, #TA_ST_0
+    mov w2, #TA_ST_0
 Lrs_st_sn:
-    bl _pm_sp
-    mov x2, x0
     add x0, sp, #48
     mov w1, #128
-    bl _snprintf
+    bl _pm_snpr_id
     mov w27, w0
     mov x0, x20
     mov w1, #0
@@ -2780,12 +2713,10 @@ Lrs_right_foot:
     bl l_resolve_pm
     ldp x9, x10, [sp, #176]
     stp x9, x10, [sp, #0]
-    mov w0, #TA_PMFMT
-    bl _pm_sp
-    mov x2, x0
     add x0, sp, #192
     mov w1, #160
-    bl _snprintf
+    mov w2, #TA_PMFMT
+    bl _pm_snpr_id
     mov w28, w0
     add w9, w27, w28
     add w9, w9, #2
@@ -2872,13 +2803,8 @@ Ltae_draw:
     mov x0, x20
     bl l_render_state
 Ltae_poll:
-    mov w9, #SYS_POLLIN
-    str wzr, [sp, #0]
-    str w9, [sp, #4]
-    mov x0, sp
-    mov w1, #1
-    mov w2, #0
-    bl _poll
+    mov w0, #0
+    bl l_poll_stdin
     cmp w0, #0
     b.le Ltae_ret
     mov w0, #0
@@ -3227,6 +3153,23 @@ Libda_d:
     ret
 
 .p2align 2
+l_hb_disp:
+    adrp x9, Lhb_tbl_base@PAGE
+    add x9, x9, Lhb_tbl_base@PAGEOFF
+    add x9, x9, w1, uxtw
+Lhbd_l:
+    ldrb w10, [x9], #2
+    cbz w10, Lhbd_no
+    cmp w10, w0
+    b.ne Lhbd_l
+    ldrb w10, [x9, #-1]
+    adr x11, Lhb_handlers
+    add x11, x11, x10, lsl #2
+    br x11
+Lhbd_no:
+    ret
+
+.p2align 2
 l_handle_byte:
     mov x9, x30
     bl _pm_pro_22m
@@ -3243,33 +3186,9 @@ Lhb_norm:
     cmp w9, #5
     b.lo Lhb_pick_key
 Lhb_norm_ed:
-    cmp w20, #0x1b
-    b.eq Lhb_got_esc
-    cmp w20, #0x03
-    b.eq Lhb_ctrlc
-    cmp w20, #0x04
-    b.eq Lhb_ctrld
-    cmp w20, #0x0f
-    b.eq Lhb_ctrlo
-    cmp w20, #0x01
-    b.eq Lhb_home
-    cmp w20, #0x05
-    b.eq Lhb_end
-    cmp w20, #0x0b
-    b.eq Lhb_ctrlk
-    cmp w20, #0x15
-    b.eq Lhb_ctrlu
-    cmp w20, #0x17
-    b.eq Lhb_ctrlw
-    cmp w20, #0x0c
-    b.eq Lhb_ctrll
-    cmp w20, #0x7f
-    ccmp w20, #0x08, #4, ne
-    b.eq Lhb_bs
-    cmp w20, #0x0d
-    b.eq Lhb_cr
-    cmp w20, #0x0a
-    b.eq Lhb_enter
+    mov w0, w20
+    mov w1, #(Lhb_tbl_ed - Lhb_tbl_base)
+    bl l_hb_disp
     cmp w20, #0x20
     b.lo Lhb_ret
     str xzr, [x19, #TS_CTRLC_MS]
@@ -3294,21 +3213,9 @@ Lhb_ins_put:
     stp x9, x10, [x19, #TS_INLEN]
     b Lhb_ret
 Lhb_pick_key:
-    cmp w20, #0x1b
-    b.eq Lhb_got_esc
-    cmp w20, #0x03
-    b.eq Lhb_pk_close
-    cmp w20, #0x10
-    b.eq Lhb_pk_up
-    cmp w20, #0x0e
-    b.eq Lhb_pk_dn
-    cmp w20, #0x0d
-    b.eq Lhb_pk_cr
-    cmp w20, #0x0a
-    b.eq Lhb_pk_ent
-    cmp w20, #0x7f
-    ccmp w20, #0x08, #4, ne
-    b.eq Lhb_pk_bs
+    mov w0, w20
+    mov w1, #(Lhb_tbl_pk - Lhb_tbl_base)
+    bl l_hb_disp
     cmp w20, #0x20
     b.lo Lhb_ret
     ldr w9, [x19, #TS_PICK_QLEN]
@@ -3328,6 +3235,65 @@ Lhb_pk_rf:
     b Lhb_ret
 Lhb_pk_rm:
     bl l_picker_refilter
+    b Lhb_ret
+Lhb_esc:
+    cmp w21, #1
+    b.eq Lhb_e1
+    cmp w21, #2
+    b.eq Lhb_e2
+    str wzr, [x19, #TS_ESCST]
+    mov w0, w20
+    mov w1, #(Lhb_tbl_ss3 - Lhb_tbl_base)
+    bl l_hb_disp
+    b Lhb_ret
+Lhb_e1:
+    cmp w20, #0x5b
+    b.eq Lhb_e1_csi
+    cmp w20, #0x4f
+    b.eq Lhb_e1_ss3
+    str wzr, [x19, #TS_ESCST]
+    b Lhb_ret
+Lhb_e1_csi:
+    mov w9, #2
+    str w9, [x19, #TS_ESCST]
+    str wzr, [x19, #TS_CSIP]
+    b Lhb_ret
+Lhb_e1_ss3:
+    mov w9, #3
+    str w9, [x19, #TS_ESCST]
+    b Lhb_ret
+Lhb_e2:
+    cmp w20, #0x40
+    b.lo Lhb_e2_par
+    cmp w20, #0x7e
+    b.hi Lhb_e2_end
+    str wzr, [x19, #TS_ESCST]
+    ldr w22, [x19, #TS_CSIP]
+    mov w0, w20
+    mov w1, #(Lhb_tbl_csi - Lhb_tbl_base)
+    bl l_hb_disp
+    b Lhb_ret
+Lhb_e2_par:
+    sub w9, w20, #0x30
+    cmp w9, #10
+    b.hs Lhb_ret
+    ldr w10, [x19, #TS_CSIP]
+    mov w11, #10
+    madd w10, w10, w11, w9
+    str w10, [x19, #TS_CSIP]
+    b Lhb_ret
+Lhb_e2_end:
+    str wzr, [x19, #TS_ESCST]
+    b Lhb_ret
+Lhb_handlers:
+Lhb_e2_u:
+    cmp w22, #13
+    b.eq Lhb_enter
+    b Lhb_ret
+Lhb_tilde:
+    mov w0, w22
+    mov w1, #(Lhb_tbl_tilde - Lhb_tbl_base)
+    bl l_hb_disp
     b Lhb_ret
 Lhb_pk_bs:
     ldr w9, [x19, #TS_PICK_QLEN]
@@ -3462,42 +3428,6 @@ Lhb_ctrlk:
 Lhb_ctrlu:
     stp xzr, xzr, [x19, #TS_INLEN]
     b Lhb_ret
-Lhb_ctrlw:
-    ldp x9, x10, [x19, #TS_INLEN]
-    cbz x10, Lhb_ret
-    add x11, x19, #TS_INBUF
-    mov x12, x10
-Lhb_cw_sp:
-    cbz x12, Lhb_cw_sh
-    sub x13, x12, #1
-    ldrb w14, [x11, x13]
-    cmp w14, #0x20
-    b.ne Lhb_cw_wd
-    mov x12, x13
-    b Lhb_cw_sp
-Lhb_cw_wd:
-    cbz x12, Lhb_cw_sh
-    sub x13, x12, #1
-    ldrb w14, [x11, x13]
-    cmp w14, #0x20
-    b.eq Lhb_cw_sh
-    mov x12, x13
-    b Lhb_cw_wd
-Lhb_cw_sh:
-    sub x13, x10, x12
-    mov x14, x12
-Lhb_cw_mv:
-    add x15, x14, x13
-    cmp x15, x9
-    b.hs Lhb_cw_done
-    ldrb w16, [x11, x15]
-    strb w16, [x11, x14]
-    add x14, x14, #1
-    b Lhb_cw_mv
-Lhb_cw_done:
-    sub x9, x9, x13
-    stp x9, x12, [x19, #TS_INLEN]
-    b Lhb_ret
 Lhb_ctrll:
     ldr x9, [x19, #TS_SCR]
     mov w10, #1
@@ -3537,69 +3467,6 @@ Lhb_ent_lg:
 Lhb_ent_oa:
     mov x0, x19
     bl l_login_oauth_paste
-    b Lhb_ret
-Lhb_esc:
-    cmp w21, #1
-    b.eq Lhb_e1
-    cmp w21, #2
-    b.eq Lhb_e2
-    str wzr, [x19, #TS_ESCST]
-    b Lhb_ss3_chk
-Lhb_e1:
-    cmp w20, #0x5b
-    b.eq Lhb_e1_csi
-    cmp w20, #0x4f
-    b.eq Lhb_e1_ss3
-    str wzr, [x19, #TS_ESCST]
-    b Lhb_ret
-Lhb_e1_csi:
-    mov w9, #2
-    str w9, [x19, #TS_ESCST]
-    str wzr, [x19, #TS_CSIP]
-    b Lhb_ret
-Lhb_e1_ss3:
-    mov w9, #3
-    str w9, [x19, #TS_ESCST]
-    b Lhb_ret
-Lhb_e2:
-    cmp w20, #0x40
-    b.lo Lhb_e2_par
-    cmp w20, #0x7e
-    b.hi Lhb_e2_end
-    str wzr, [x19, #TS_ESCST]
-    ldr w22, [x19, #TS_CSIP]
-    cmp w20, #0x41
-    b.eq Lhb_up
-    cmp w20, #0x42
-    b.eq Lhb_down
-    cmp w20, #0x7e
-    b.eq Lhb_tilde
-    cmp w20, #0x75
-    b.ne Lhb_ss3_chk
-    cmp w22, #13
-    b.eq Lhb_enter
-    b Lhb_ret
-Lhb_ss3_chk:
-    cmp w20, #0x48
-    b.eq Lhb_home
-    cmp w20, #0x46
-    b.eq Lhb_end
-    cmp w20, #0x44
-    b.eq Lhb_left
-    cmp w20, #0x43
-    b.eq Lhb_right
-    b Lhb_ret
-Lhb_e2_par:
-    sub w9, w20, #0x30
-    cmp w9, #10
-    b.hs Lhb_ret
-    ldr w10, [x19, #TS_CSIP]
-    mov w11, #10
-    madd w10, w10, w11, w9
-    str w10, [x19, #TS_CSIP]
-    b Lhb_ret
-Lhb_e2_end:
-    str wzr, [x19, #TS_ESCST]
     b Lhb_ret
 Lhb_left:
     ldr x9, [x19, #TS_CURPOS]
@@ -3651,20 +3518,6 @@ Lhb_dn_ed:
     sub w9, w9, #1
     str w9, [x19, #TS_SCROLL]
     b Lhb_ret
-Lhb_tilde:
-    cmp w22, #5
-    b.eq Lhb_pgup
-    cmp w22, #6
-    b.eq Lhb_pgdn
-    cmp w22, #3
-    b.eq Lhb_del
-    cmp w22, #1
-    ccmp w22, #7, #4, ne
-    b.eq Lhb_home
-    cmp w22, #4
-    ccmp w22, #8, #4, ne
-    b.eq Lhb_end
-    b Lhb_ret
 Lhb_pgup:
     ldr w9, [x19, #TS_SCROLL]
     add w9, w9, #8
@@ -3680,6 +3533,42 @@ Lhb_del:
     mov x0, x19
     ldr x1, [x19, #TS_CURPOS]
     bl l_inbuf_del_at
+    b Lhb_ret
+Lhb_ctrlw:
+    ldp x9, x10, [x19, #TS_INLEN]
+    cbz x10, Lhb_ret
+    add x11, x19, #TS_INBUF
+    mov x12, x10
+Lhb_cw_sp:
+    cbz x12, Lhb_cw_sh
+    sub x13, x12, #1
+    ldrb w14, [x11, x13]
+    cmp w14, #0x20
+    b.ne Lhb_cw_wd
+    mov x12, x13
+    b Lhb_cw_sp
+Lhb_cw_wd:
+    cbz x12, Lhb_cw_sh
+    sub x13, x12, #1
+    ldrb w14, [x11, x13]
+    cmp w14, #0x20
+    b.eq Lhb_cw_sh
+    mov x12, x13
+    b Lhb_cw_wd
+Lhb_cw_sh:
+    sub x13, x10, x12
+    mov x14, x12
+Lhb_cw_mv:
+    add x15, x14, x13
+    cmp x15, x9
+    b.hs Lhb_cw_done
+    ldrb w16, [x11, x15]
+    strb w16, [x11, x14]
+    add x14, x14, #1
+    b Lhb_cw_mv
+Lhb_cw_done:
+    sub x9, x9, x13
+    stp x9, x12, [x19, #TS_INLEN]
 Lhb_ret:
     b _pm_ep_22
 
@@ -3879,13 +3768,8 @@ Lta_draw:
 Lta_draw_go:
     mov x0, x24
     bl l_render_state
-    mov w9, #SYS_POLLIN
-    str wzr, [sp, #512]
-    str w9, [sp, #516]
-    add x0, sp, #512
-    mov w1, #1
-    mov w2, #50
-    bl _poll
+    mov w0, #50
+    bl l_poll_stdin
     cmp w0, #0
     b.lt Lta_loop
     b.eq Lta_idle
@@ -3912,13 +3796,8 @@ Lta_in_done:
     ldr w9, [x24, #TS_ESCST]
     cmp w9, #1
     b.ne Lta_loop
-    mov w9, #SYS_POLLIN
-    str wzr, [sp, #512]
-    str w9, [sp, #516]
-    add x0, sp, #512
-    mov w1, #1
-    mov w2, #15
-    bl _poll
+    mov w0, #15
+    bl l_poll_stdin
     cmp w0, #0
     b.gt Lta_loop
 Lta_idle:
@@ -3987,33 +3866,52 @@ l_pi_pal:
     .word 0xff000000, 0x00dee0e1, 0x009da5a9, 0x007e888e, 0x00ff8a3d, 0x005a616e
     .word 0x005fa8cc, 0x0068b78d, 0x00ea7f81, 0x00cd9a22, 0x00213b49, 0x0034383a
     .word 0x00254131, 0x005b282a, 0x005a616e, 0x00ff8a3d, 0x00f2f3f5, 0x00768186
-.p2align 1
-Lta_pk_hdrs:
-    .hword TA_PK_HDR, TA_LG_HDR, TA_LO_HDR, TA_MT_HDR
-Lta_meth_tbl:
-    .hword TA_MT_OA_BR, TA_MT_OA_DEV, TA_MT_OA1
-    .hword TA_MT_OA0, TA_MT_OA1, TA_MT_OA1
-    .hword TA_MT_BR0, TA_MT_BR1, TA_MT_BR2
-    .hword TA_MT_VX0, TA_MT_VX1, TA_MT_VX2
-.p2align 2
-Lta_mark_tbl:
-    .byte 0, 1, 5, PAL_MARK_BRD, 0, 0
-    .hword TA_MK_TOP
-    .byte 0, 8, (0x80 | 9), PAL_MARK_HI, PM_ATTR_BOLD, 0
-    .hword TA_MK_PI
-    .byte 0, 10, (0x80 | 11), PAL_MARK_ACC, PM_ATTR_BOLD, 0
-    .hword TA_MK_ASM
-    .byte 0, 16, (0x80 | 17), PAL_DIM, 0, 0
-    .hword TA_VER
-    .byte 1, 1, 5, PAL_MARK_BRD, 0, 0
-    .hword TA_MK_SIDE
-    .byte 1, 3, 1, PAL_MARK_ACC, PM_ATTR_BOLD, 0
-    .hword TA_MK_CORE
-    .byte 1, 8, (0x80 | 9), PAL_DIM, 0, 0
-    .hword TA_MK_SUB
-    .byte 2, 1, 5, PAL_MARK_BRD, 0, 0
-    .hword TA_MK_BOT
-    .byte 2, 8, (0x80 | 9), PAL_MUTED, 0, 0
-    .hword TA_HDR_HINTS
+Lhb_tbl_base:
+Lhb_tbl_ed:
+    .byte 0x1b, (Lhb_got_esc - Lhb_handlers) / 4
+    .byte 0x03, (Lhb_ctrlc - Lhb_handlers) / 4
+    .byte 0x04, (Lhb_ctrld - Lhb_handlers) / 4
+    .byte 0x0f, (Lhb_ctrlo - Lhb_handlers) / 4
+    .byte 0x01, (Lhb_home - Lhb_handlers) / 4
+    .byte 0x05, (Lhb_end - Lhb_handlers) / 4
+    .byte 0x0b, (Lhb_ctrlk - Lhb_handlers) / 4
+    .byte 0x15, (Lhb_ctrlu - Lhb_handlers) / 4
+    .byte 0x17, (Lhb_ctrlw - Lhb_handlers) / 4
+    .byte 0x0c, (Lhb_ctrll - Lhb_handlers) / 4
+    .byte 0x7f, (Lhb_bs - Lhb_handlers) / 4
+    .byte 0x08, (Lhb_bs - Lhb_handlers) / 4
+    .byte 0x0d, (Lhb_cr - Lhb_handlers) / 4
+    .byte 0x0a, (Lhb_enter - Lhb_handlers) / 4
+    .byte 0, 0
+Lhb_tbl_pk:
+    .byte 0x1b, (Lhb_got_esc - Lhb_handlers) / 4
+    .byte 0x03, (Lhb_pk_close - Lhb_handlers) / 4
+    .byte 0x10, (Lhb_pk_up - Lhb_handlers) / 4
+    .byte 0x0e, (Lhb_pk_dn - Lhb_handlers) / 4
+    .byte 0x0d, (Lhb_pk_cr - Lhb_handlers) / 4
+    .byte 0x0a, (Lhb_pk_ent - Lhb_handlers) / 4
+    .byte 0x7f, (Lhb_pk_bs - Lhb_handlers) / 4
+    .byte 0x08, (Lhb_pk_bs - Lhb_handlers) / 4
+    .byte 0, 0
+Lhb_tbl_csi:
+    .byte 0x41, (Lhb_up - Lhb_handlers) / 4
+    .byte 0x42, (Lhb_down - Lhb_handlers) / 4
+    .byte 0x7e, (Lhb_tilde - Lhb_handlers) / 4
+    .byte 0x75, (Lhb_e2_u - Lhb_handlers) / 4
+Lhb_tbl_ss3:
+    .byte 0x48, (Lhb_home - Lhb_handlers) / 4
+    .byte 0x46, (Lhb_end - Lhb_handlers) / 4
+    .byte 0x44, (Lhb_left - Lhb_handlers) / 4
+    .byte 0x43, (Lhb_right - Lhb_handlers) / 4
+    .byte 0, 0
+Lhb_tbl_tilde:
+    .byte 5, (Lhb_pgup - Lhb_handlers) / 4
+    .byte 6, (Lhb_pgdn - Lhb_handlers) / 4
+    .byte 3, (Lhb_del - Lhb_handlers) / 4
+    .byte 1, (Lhb_home - Lhb_handlers) / 4
+    .byte 7, (Lhb_home - Lhb_handlers) / 4
+    .byte 4, (Lhb_end - Lhb_handlers) / 4
+    .byte 8, (Lhb_end - Lhb_handlers) / 4
+    .byte 0, 0
 
 .zerofill __DATA,__bss,Lg_ta_winch,4,2

@@ -811,6 +811,83 @@ add_cstr("SS_LABEL", "label")
 add_cstr("SS_FMT_UUID", "%08llx-%04llx-7000-8000-%012llx")
 add_cstr("SS_FMT_ISO", "%Y-%m-%dT%H:%M:%SZ")
 
+if (len(RAW) + 8) & 1:
+    RAW.append(0)
+
+add_bytes(
+    "TA_PK_HDRS",
+    struct.pack("<4H", OFFS["TA_PK_HDR"], OFFS["TA_LG_HDR"], OFFS["TA_LO_HDR"], OFFS["TA_MT_HDR"]),
+)
+add_bytes(
+    "TA_METH_TBL",
+    struct.pack(
+        "<12H",
+        OFFS["TA_MT_OA_BR"], OFFS["TA_MT_OA_DEV"], OFFS["TA_MT_OA1"],
+        OFFS["TA_MT_OA0"], OFFS["TA_MT_OA1"], OFFS["TA_MT_OA1"],
+        OFFS["TA_MT_BR0"], OFFS["TA_MT_BR1"], OFFS["TA_MT_BR2"],
+        OFFS["TA_MT_VX0"], OFFS["TA_MT_VX1"], OFFS["TA_MT_VX2"],
+    ),
+)
+add_bytes(
+    "TA_MARK_TBL",
+    b"".join(
+        struct.pack("<6BH", r, c, w, fg, at, 0, OFFS[sid])
+        for r, c, w, fg, at, sid in (
+            (0, 1, 5, 14, 0, "TA_MK_TOP"),
+            (0, 8, 0x80 | 9, 16, 1, "TA_MK_PI"),
+            (0, 10, 0x80 | 11, 15, 1, "TA_MK_ASM"),
+            (0, 16, 0x80 | 17, 3, 0, "TA_VER"),
+            (1, 1, 5, 14, 0, "TA_MK_SIDE"),
+            (1, 3, 1, 15, 1, "TA_MK_CORE"),
+            (1, 8, 0x80 | 9, 3, 0, "TA_MK_SUB"),
+            (2, 1, 5, 14, 0, "TA_MK_BOT"),
+            (2, 8, 0x80 | 9, 2, 0, "TA_HDR_HINTS"),
+        )
+    ),
+)
+
+
+def lstep(empty, is_key, use_cnt, az_http, slot, nmask, nstep, env, dflt, nprompt):
+    fl = (
+        empty
+        | (is_key << 2)
+        | (use_cnt << 3)
+        | (az_http << 4)
+        | (slot << 5)
+        | (nmask << 7)
+        | (nstep << 8)
+    )
+    return struct.pack(
+        "<4H",
+        fl,
+        OFFS[env] if env else 0,
+        OFFS[dflt] if dflt else 0,
+        OFFS[nprompt] if nprompt else 0,
+    )
+
+
+add_bytes(
+    "TA_LOGIN_STEPS",
+    b"".join([
+        lstep(0, 1, 0, 0, 0, 0, 0, None, None, None),
+        lstep(0, 1, 0, 0, 0, 0, 1, None, None, "TA_LG_P_CFAC"),
+        lstep(0, 0, 0, 0, 0, 0, 0, "TA_ENV_CFAC", None, None),
+        lstep(0, 0, 0, 0, 0, 0, 2, "TA_ENV_CFAC", None, "TA_LG_P_CFGW"),
+        lstep(0, 0, 0, 0, 1, 0, 0, "TA_ENV_CFGW", None, None),
+        lstep(2, 0, 0, 0, 0, 1, 1, "TA_ENV_LLURL", "TA_LL_DEFURL", "TA_LG_P_OPTK"),
+        lstep(2, 1, 0, 0, 0, 0, 0, None, "TA_LL_DEFK", None),
+        lstep(0, 1, 0, 0, 0, 0, 1, None, None, "TA_LG_P_AZURL"),
+        lstep(1, 0, 0, 1, 0, 0, 0, None, None, None),
+        lstep(0, 0, 0, 0, 0, 0, 1, "TA_ENV_VPROJ", None, "TA_LG_P_VLOC"),
+        lstep(0, 0, 0, 0, 1, 0, 0, "TA_ENV_VLOC", None, None),
+        lstep(0, 0, 0, 0, 1, 0, 2, "TA_ENV_VLOC", None, "TA_LG_P_GAC"),
+        lstep(0, 0, 0, 0, 2, 0, 0, "TA_ENV_GAC", None, None),
+        lstep(0, 1, 0, 0, 0, 0, 1, None, None, "TA_LG_P_BRREG"),
+        lstep(0, 0, 0, 0, 0, 0, 1, "TA_ENV_AWSPF", None, "TA_LG_P_BRREG"),
+        lstep(1, 0, 1, 0, 0, 0, 0, "TA_ENV_AWSREG", None, None),
+    ]),
+)
+
 z = compress_best(bytes(RAW))
 bss_len = ((len(RAW) + 8 + 7) & ~7)
 
