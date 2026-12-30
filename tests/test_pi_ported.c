@@ -2375,12 +2375,14 @@ static int test_tui_login_logout_masked_and_loopback(void) {
 
     char *cap = (char *)calloc(1, 262144);
     size_t clen = 0;
-    const char *steps[11] = {
+    const char *steps[13] = {
         NULL,
         "/help\r\x0c",
         "/boguscmd\r\x0c",
-        "/login github-copilot\r\x0c",
         "/login typesafe\r\x0c",
+        "/login github-copilot\rCOPILOT_MASKED_TOK_55\r\x0c",
+        "/login openai\r\x0c",
+        "\x1b[B\rOAI_MASKED_KEY_44\r\x0c",
         "/login\r",
         "deepseek\r",
         "SUPER_SECRET_MASKED_KEY_9911",
@@ -2388,8 +2390,8 @@ static int test_tui_login_logout_masked_and_loopback(void) {
         "/login deepseek\rCANCEL_SECRET_77\x1b",
         "\x0c/login cloudflare-workers-ai\rCF_MASKED_KEY_88\rcf_acct_42\r\x0c/quit\r"
     };
-    int wait_ms[11] = { 160, 140, 140, 140, 140, 180, 180, 140, 160, 220, 320 };
-    for (int s = 0; s < 11; s++) {
+    int wait_ms[13] = { 200, 180, 180, 180, 220, 200, 220, 200, 200, 180, 180, 260, 360 };
+    for (int s = 0; s < 13; s++) {
         if (steps[s]) {
             ssize_t w = write(master_fd, steps[s], strlen(steps[s]));
             (void)w;
@@ -2424,11 +2426,15 @@ static int test_tui_login_logout_masked_and_loopback(void) {
     PM_ASSERT(WIFEXITED(status) && WEXITSTATUS(status) == 0, "login pty exits 0");
     PM_ASSERT(strstr(plain, "/login") != NULL && strstr(plain, "/logout") != NULL, "/help and unknown cmd name /login and /logout");
     PM_ASSERT(strstr(plain, "Select Provider to Login") != NULL, "/login picker opened");
-    PM_ASSERT(strstr(plain, "GitHub Copilot is disabled") != NULL, "github-copilot refused plainly");
+    PM_ASSERT(strstr(plain, "Sign in with account (OAuth)") != NULL, "openai offers OAuth method");
     PM_ASSERT(strstr(plain, "classifier-only") != NULL, "typesafe refused plainly");
+    PM_ASSERT(strstr(plain, "Saved credentials for GitHub Copilot") != NULL, "github-copilot pasted token saved");
+    PM_ASSERT(strstr(plain, "Saved credentials for OpenAI") != NULL, "openai api key saved via method picker");
     PM_ASSERT(strstr(plain, "Saved credentials for DeepSeek") != NULL, "deepseek saved notice");
     PM_ASSERT(strstr(plain, "Login cancelled.") != NULL, "escape cancels login");
     PM_ASSERT(strstr(plain, "Saved credentials for Cloudflare Workers AI") != NULL, "cloudflare workers saved");
+    PM_ASSERT(strstr(cap, "COPILOT_MASKED_TOK_55") == NULL && strstr(plain, "COPILOT_MASKED_TOK_55") == NULL, "copilot token NEVER in terminal output");
+    PM_ASSERT(strstr(cap, "OAI_MASKED_KEY_44") == NULL && strstr(plain, "OAI_MASKED_KEY_44") == NULL, "openai key NEVER in terminal output");
     PM_ASSERT(strstr(cap, "SUPER_SECRET_MASKED_KEY_9911") == NULL && strstr(plain, "SUPER_SECRET_MASKED_KEY_9911") == NULL, "deepseek secret NEVER in terminal output");
     PM_ASSERT(strstr(cap, "CANCEL_SECRET_77") == NULL && strstr(plain, "CANCEL_SECRET_77") == NULL, "cancelled secret NEVER in terminal output");
     PM_ASSERT(strstr(cap, "CF_MASKED_KEY_88") == NULL && strstr(plain, "CF_MASKED_KEY_88") == NULL, "cloudflare secret NEVER in terminal output");
@@ -2436,11 +2442,13 @@ static int test_tui_login_logout_masked_and_loopback(void) {
     free(plain);
     free(cap);
 
-    pm_auth_cred_t rd;
-    PM_ASSERT(pm_auth_read("deepseek", &rd) == 1 && strcmp(rd.key, "SUPER_SECRET_MASKED_KEY_9911") == 0, "deepseek saved to auth.json");
-    PM_ASSERT(pm_auth_read("cloudflare-workers-ai", &rd) == 1 && strcmp(rd.key, "CF_MASKED_KEY_88") == 0 && rd.env_count == 1 && strcmp(rd.env[0].value, "cf_acct_42") == 0, "cloudflare key+account saved");
-    PM_ASSERT(pm_auth_read("github-copilot", &rd) == 0, "github-copilot not saved");
-    PM_ASSERT(pm_auth_read("typesafe", &rd) == 0, "typesafe not saved");
+    pm_auth_cred_t *rdp = (pm_auth_cred_t *)calloc(1, sizeof(*rdp));
+    PM_ASSERT(rdp != NULL, "alloc rd");
+    PM_ASSERT(pm_auth_read("deepseek", rdp) == 1 && strcmp(rdp->key, "SUPER_SECRET_MASKED_KEY_9911") == 0, "deepseek saved to auth.json");
+    PM_ASSERT(pm_auth_read("cloudflare-workers-ai", rdp) == 1 && strcmp(rdp->key, "CF_MASKED_KEY_88") == 0 && rdp->env_count == 1 && strcmp(rdp->env[0].value, "cf_acct_42") == 0, "cloudflare key+account saved");
+    PM_ASSERT(pm_auth_read("github-copilot", rdp) == 1 && strcmp(rdp->key, "COPILOT_MASKED_TOK_55") == 0, "github-copilot pasted token saved");
+    PM_ASSERT(pm_auth_read("openai", rdp) == 1 && strcmp(rdp->key, "OAI_MASKED_KEY_44") == 0, "openai api key saved");
+    PM_ASSERT(pm_auth_read("typesafe", rdp) == 0, "typesafe not saved");
 
     pm_catalog_reset_global();
     pm_model_catalog_t *gcat = pm_catalog_global();
@@ -2544,8 +2552,10 @@ static int test_tui_login_logout_masked_and_loopback(void) {
     PM_ASSERT(strstr(cap, "Removed stored credentials for deepseek") != NULL, "deepseek removed via /logout");
     free(cap);
 
-    PM_ASSERT(pm_auth_read("deepseek", &rd) == 0, "deepseek gone from auth.json after /logout");
-    PM_ASSERT(pm_auth_read("cloudflare-workers-ai", &rd) == 1, "other logins kept after /logout");
+    PM_ASSERT(pm_auth_read("deepseek", rdp) == 0, "deepseek gone from auth.json after /logout");
+    PM_ASSERT(pm_auth_read("cloudflare-workers-ai", rdp) == 1, "other logins kept after /logout");
+    pm_auth_zero_cred(rdp);
+    free(rdp);
 
     if (saved_home[0]) setenv("HOME", saved_home, 1);
     else unsetenv("HOME");

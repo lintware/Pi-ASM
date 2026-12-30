@@ -1834,5 +1834,19 @@ Lage_0:
     mov w0, #0
     b _pm_ep_24
 
+.globl _pm_oauth_login
+.weak_definition _pm_oauth_login
+.p2align 2
+_pm_oauth_login:
+    mov w0, #-1
+    ret
+
+.globl _pm_oauth_refresh
+.weak_definition _pm_oauth_refresh
+.p2align 2
+_pm_oauth_refresh:
+    mov w0, #-1
+    ret
+
 .zerofill __DATA,__bss,Lauth_bss,PM_AUTH_BLOB_BSS_LEN,3
 .zerofill __DATA,__bss,Lcmd_cache,(SZ_CC_SLOT * CMD_CACHE_MAX),3

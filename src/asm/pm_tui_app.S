@@ -58,6 +58,23 @@
 .equ TL_CRED, 3616
 .equ SZ_TUI_LOGIN, 17712
 
+.equ OFF_TOA_MTX, 0
+.equ OFF_TOA_TH, 64
+.equ OFF_TOA_ACTIVE, 72
+.equ OFF_TOA_DONE, 76
+.equ OFF_TOA_RC, 80
+.equ OFF_TOA_SIG, 84
+.equ OFF_TOA_HAS_PASTE, 88
+.equ OFF_TOA_UI_DIRTY, 92
+.equ OFF_TOA_UI, 96
+.equ OFF_TOA_PROV, 128
+.equ OFF_TOA_URL, 176
+.equ OFF_TOA_UCODE, 688
+.equ OFF_TOA_STATUS, 752
+.equ OFF_TOA_PASTE, 1008
+.equ OFF_TOA_CRED, 2032
+.equ SZ_TUI_OAUTH, 16128
+
 .equ VL_TEXT, 0
 .equ VL_LEN, 8
 .equ VL_KIND, 12
@@ -558,6 +575,374 @@ Lpo_ret:
     b _pm_ep_24
 
 .p2align 2
+l_oa_cb_show:
+    mov x9, x30
+    bl _pm_pro_22m
+    cbz x21, Loas_ret
+    mov x0, x21
+    bl _pthread_mutex_lock
+    cbz x19, Loas_uc
+    add x0, x21, #OFF_TOA_URL
+    mov x1, x19
+    mov w2, #511
+    bl _strncpy
+    strb wzr, [x21, #(OFF_TOA_URL + 511)]
+Loas_uc:
+    cbz x20, Loas_drt
+    add x0, x21, #OFF_TOA_UCODE
+    mov x1, x20
+    mov w2, #63
+    bl _strncpy
+    strb wzr, [x21, #(OFF_TOA_UCODE + 63)]
+Loas_drt:
+    mov w9, #1
+    str w9, [x21, #OFF_TOA_UI_DIRTY]
+    mov x0, x21
+    bl _pthread_mutex_unlock
+Loas_ret:
+    b _pm_ep_22
+
+.p2align 2
+l_oa_cb_status:
+    mov x9, x30
+    bl _pm_pro_20m
+    cbz x20, Loast_ret
+    mov x0, x20
+    bl _pthread_mutex_lock
+    cbz x19, Loast_drt
+    add x0, x20, #OFF_TOA_STATUS
+    mov x1, x19
+    mov w2, #255
+    bl _strncpy
+    strb wzr, [x20, #(OFF_TOA_STATUS + 255)]
+Loast_drt:
+    mov w9, #1
+    str w9, [x20, #OFF_TOA_UI_DIRTY]
+    mov x0, x20
+    bl _pthread_mutex_unlock
+Loast_ret:
+    b _pm_ep_20
+
+.p2align 2
+l_oa_cb_pasted:
+    mov x9, x30
+    bl _pm_pro_22m
+    cbz x21, Loap_0
+    cbz x19, Loap_0
+    cbz x20, Loap_0
+    mov x0, x21
+    bl _pthread_mutex_lock
+    ldr w9, [x21, #OFF_TOA_HAS_PASTE]
+    cbz w9, Loap_u0
+    mov x0, x19
+    add x1, x21, #OFF_TOA_PASTE
+    sub x2, x20, #1
+    bl _strncpy
+    sub x9, x20, #1
+    strb wzr, [x19, x9]
+    add x0, x21, #OFF_TOA_PASTE
+    mov w1, #1024
+    bl _pm_zero
+    str wzr, [x21, #OFF_TOA_HAS_PASTE]
+    mov x0, x21
+    bl _pthread_mutex_unlock
+    mov w0, #1
+    b _pm_ep_22
+Loap_u0:
+    mov x0, x21
+    bl _pthread_mutex_unlock
+Loap_0:
+    mov w0, #0
+    b _pm_ep_22
+
+.p2align 2
+l_oa_worker_fn:
+    mov x9, x30
+    bl _pm_pro_20m
+    add x0, x19, #OFF_TOA_PROV
+    add x1, x19, #OFF_TOA_UI
+    add x2, x19, #OFF_TOA_SIG
+    add x3, x19, #OFF_TOA_CRED
+    bl _pm_oauth_login
+    mov w20, w0
+    mov x0, x19
+    bl _pthread_mutex_lock
+    str w20, [x19, #OFF_TOA_RC]
+    mov w9, #1
+    str w9, [x19, #OFF_TOA_DONE]
+    str w9, [x19, #OFF_TOA_UI_DIRTY]
+    mov x0, x19
+    bl _pthread_mutex_unlock
+    mov x0, #0
+    b _pm_ep_20
+
+.p2align 2
+l_login_oauth_cleanup:
+    mov x9, x30
+    bl _pm_pro_22m
+    ldr x20, [x19, #TS_LOGIN_PTR]
+    cbz x20, Lloc_ret
+    ldr x21, [x20, #TL_OA_PTR]
+    cbz x21, Lloc_ret
+    ldr w9, [x21, #OFF_TOA_ACTIVE]
+    cbz w9, Lloc_des
+    mov w9, #1
+    add x10, x21, #OFF_TOA_SIG
+    stlrb w9, [x10]
+    ldr x0, [x21, #OFF_TOA_TH]
+    mov x1, #0
+    bl _pthread_join
+    str wzr, [x21, #OFF_TOA_ACTIVE]
+Lloc_des:
+    mov x0, x21
+    bl _pthread_mutex_destroy
+    mov x0, x21
+    mov w1, #SZ_TUI_OAUTH
+    bl _pm_zero
+    mov x0, x21
+    bl _free
+    str xzr, [x20, #TL_OA_PTR]
+Lloc_ret:
+    b _pm_ep_22
+
+.p2align 2
+l_login_start_oauth:
+    mov x9, x30
+    bl _pm_pro_22m
+    sub sp, sp, #32
+    mov x0, x19
+    bl l_login_oauth_cleanup
+    bl l_login_ensure
+    mov x20, x0
+    mov x0, #1
+    mov w1, #SZ_TUI_OAUTH
+    bl _calloc
+    mov x21, x0
+    cbz x21, Llso_fail
+    str x21, [x20, #TL_OA_PTR]
+    mov x0, x21
+    mov x1, #0
+    bl _pthread_mutex_init
+    add x0, x21, #OFF_TOA_PROV
+    add x1, x20, #(TL_PROV + OFF_PM_ID)
+    mov w2, #47
+    bl _strncpy
+    adrp x9, l_oa_cb_show@PAGE
+    add x9, x9, l_oa_cb_show@PAGEOFF
+    adrp x10, l_oa_cb_status@PAGE
+    add x10, x10, l_oa_cb_status@PAGEOFF
+    stp x9, x10, [x21, #(OFF_TOA_UI + OFF_OAUI_SHOW)]
+    adrp x9, l_oa_cb_pasted@PAGE
+    add x9, x9, l_oa_cb_pasted@PAGEOFF
+    stp x9, x21, [x21, #(OFF_TOA_UI + OFF_OAUI_PASTED)]
+    add x0, x19, #TS_INBUF
+    mov w1, #1024
+    bl _pm_zero
+    stp xzr, xzr, [x19, #TS_INLEN]
+    mov w9, #6
+    str w9, [x19, #TS_PICK_ON]
+    mov w9, #1
+    str w9, [x20, #TL_MASK]
+    add x9, x20, #(TL_PROV + OFF_PM_NAME)
+    str x9, [sp, #0]
+    add x0, x20, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_oa_prompt@PAGE
+    add x2, x2, Ls_oa_prompt@PAGEOFF
+    bl _snprintf
+    add x9, x20, #(TL_PROV + OFF_PM_NAME)
+    str x9, [sp, #0]
+    add x0, x19, #TS_NOTICE
+    mov w1, #511
+    adrp x2, Ls_oa_start@PAGE
+    add x2, x2, Ls_oa_start@PAGEOFF
+    bl _snprintf
+    mov w9, #1
+    str w9, [x19, #TS_NKIND]
+    str w9, [x21, #OFF_TOA_ACTIVE]
+    add x0, x21, #OFF_TOA_TH
+    mov x1, #0
+    adrp x2, l_oa_worker_fn@PAGE
+    add x2, x2, l_oa_worker_fn@PAGEOFF
+    mov x3, x21
+    bl _pthread_create
+    cbz w0, Llso_ret
+    str wzr, [x21, #OFF_TOA_ACTIVE]
+    mov x0, x19
+    bl l_login_oauth_cleanup
+Llso_fail:
+    str wzr, [x19, #TS_PICK_ON]
+    mov x0, x19
+    mov w1, #3
+    adrp x2, Ls_oa_fail@PAGE
+    add x2, x2, Ls_oa_fail@PAGEOFF
+    bl l_set_notice
+Llso_ret:
+    b _pm_ep_22
+
+.p2align 2
+l_login_oauth_paste:
+    mov x9, x30
+    bl _pm_pro_22m
+    ldr x20, [x19, #TS_LOGIN_PTR]
+    cbz x20, Llop_z
+    ldr x21, [x20, #TL_OA_PTR]
+    cbz x21, Llop_z
+    ldr x22, [x19, #TS_INLEN]
+    cbz x22, Llop_z
+    cmp x22, #1023
+    mov x9, #1023
+    csel x22, x9, x22, hi
+    mov x0, x21
+    bl _pthread_mutex_lock
+    add x0, x21, #OFF_TOA_PASTE
+    add x1, x19, #TS_INBUF
+    mov x2, x22
+    bl _memcpy
+    add x9, x21, #OFF_TOA_PASTE
+    strb wzr, [x9, x22]
+    mov w9, #1
+    str w9, [x21, #OFF_TOA_HAS_PASTE]
+    mov x0, x21
+    bl _pthread_mutex_unlock
+Llop_z:
+    add x0, x19, #TS_INBUF
+    mov w1, #1024
+    bl _pm_zero
+    stp xzr, xzr, [x19, #TS_INLEN]
+    b _pm_ep_22
+
+.p2align 2
+l_login_oauth_tick:
+    mov x9, x30
+    bl _pm_pro_24m
+    sub sp, sp, #32
+    ldr x20, [x19, #TS_LOGIN_PTR]
+    cbz x20, Llot_ret
+    ldr x21, [x20, #TL_OA_PTR]
+    cbz x21, Llot_ret
+    mov x0, x21
+    bl _pthread_mutex_lock
+    ldr w9, [x21, #OFF_TOA_UI_DIRTY]
+    cbz w9, Llot_chk_done
+    str wzr, [x21, #OFF_TOA_UI_DIRTY]
+    ldrb w9, [x21, #OFF_TOA_UCODE]
+    cbz w9, Llot_n_url
+    ldrb w9, [x21, #OFF_TOA_URL]
+    cbz w9, Llot_n_st
+    add x9, x21, #OFF_TOA_URL
+    add x10, x21, #OFF_TOA_UCODE
+    stp x9, x10, [sp, #0]
+    add x0, x19, #TS_NOTICE
+    mov w1, #511
+    adrp x2, Ls_oa_dev@PAGE
+    add x2, x2, Ls_oa_dev@PAGEOFF
+    bl _snprintf
+    mov w9, #1
+    str w9, [x19, #TS_NKIND]
+    b Llot_chk_done
+Llot_n_url:
+    ldrb w9, [x21, #OFF_TOA_URL]
+    cbz w9, Llot_n_st
+    add x9, x21, #OFF_TOA_URL
+    str x9, [sp, #0]
+    add x0, x19, #TS_NOTICE
+    mov w1, #511
+    adrp x2, Ls_oa_url@PAGE
+    add x2, x2, Ls_oa_url@PAGEOFF
+    bl _snprintf
+    mov w9, #1
+    str w9, [x19, #TS_NKIND]
+    b Llot_chk_done
+Llot_n_st:
+    ldrb w9, [x21, #OFF_TOA_STATUS]
+    cbz w9, Llot_chk_done
+    mov x0, x19
+    mov w1, #1
+    add x2, x21, #OFF_TOA_STATUS
+    bl l_set_notice
+Llot_chk_done:
+    ldr w22, [x21, #OFF_TOA_DONE]
+    ldr w23, [x21, #OFF_TOA_RC]
+    mov x0, x21
+    bl _pthread_mutex_unlock
+    cbz w22, Llot_ret
+    ldr x0, [x21, #OFF_TOA_TH]
+    mov x1, #0
+    bl _pthread_join
+    str wzr, [x21, #OFF_TOA_ACTIVE]
+    cbnz w23, Llot_err
+    add x0, x21, #OFF_TOA_PROV
+    add x1, x21, #OFF_TOA_CRED
+    bl _pm_auth_write
+    mov w24, w0
+    cmp w24, #-2
+    b.eq Llot_brok
+    cbnz w24, Llot_wfail
+    bl _pm_catalog_reset_global
+    bl _pm_catalog_global
+    str x0, [x19, #TS_CAT]
+    add x9, x20, #(TL_PROV + OFF_PM_NAME)
+    str x9, [sp, #0]
+    add x0, x19, #TS_NOTICE
+    mov w1, #511
+    adrp x2, Ls_lg_saved@PAGE
+    add x2, x2, Ls_lg_saved@PAGEOFF
+    bl _snprintf
+    mov w9, #2
+    str w9, [x19, #TS_NKIND]
+    b Llot_finish
+Llot_brok:
+    mov x0, x19
+    mov w1, #3
+    adrp x2, Ls_lg_brok@PAGE
+    add x2, x2, Ls_lg_brok@PAGEOFF
+    bl l_set_notice
+    b Llot_finish
+Llot_wfail:
+    mov x0, x19
+    mov w1, #3
+    adrp x2, Ls_lg_fail@PAGE
+    add x2, x2, Ls_lg_fail@PAGEOFF
+    bl l_set_notice
+    b Llot_finish
+Llot_err:
+    add x9, x21, #OFF_TOA_SIG
+    ldarb w9, [x9]
+    cbz w9, Llot_err_msg
+    mov x0, x19
+    mov w1, #1
+    adrp x2, Ls_lg_canc@PAGE
+    add x2, x2, Ls_lg_canc@PAGEOFF
+    bl l_set_notice
+    b Llot_finish
+Llot_err_msg:
+    ldrb w9, [x21, #OFF_TOA_STATUS]
+    cbz w9, Llot_err_def
+    mov x0, x19
+    mov w1, #3
+    add x2, x21, #OFF_TOA_STATUS
+    bl l_set_notice
+    b Llot_finish
+Llot_err_def:
+    mov x0, x19
+    mov w1, #3
+    adrp x2, Ls_oa_fail@PAGE
+    add x2, x2, Ls_oa_fail@PAGEOFF
+    bl l_set_notice
+Llot_finish:
+    mov x0, x19
+    bl l_login_oauth_cleanup
+    add x0, x19, #TS_INBUF
+    mov w1, #1024
+    bl _pm_zero
+    stp xzr, xzr, [x19, #TS_INLEN]
+    str wzr, [x19, #TS_PICK_ON]
+    str wzr, [x20, #TL_MASK]
+Llot_ret:
+    b _pm_ep_24
+
+.p2align 2
 l_login_ensure:
     ldr x0, [x19, #TS_LOGIN_PTR]
     cbnz x0, Lle_ret
@@ -574,6 +959,8 @@ Lle_ret:
 l_login_cancel:
     mov x9, x30
     bl _pm_pro_20m
+    mov x0, x19
+    bl l_login_oauth_cleanup
     add x0, x19, #TS_INBUF
     mov w1, #1024
     bl _pm_zero
@@ -787,10 +1174,29 @@ Llsp_enter:
     mov w9, #1
     str w9, [x21, #(TL_CRED + OFF_AC_TYPE)]
     tst w22, #PM_PFLAG_CLOUD_V
-    b.eq Llsp_no_meth
+    b.eq Llsp_chk_oa
     mov w9, #4
     str w9, [x19, #TS_PICK_ON]
     mov w9, #3
+    str w9, [x21, #TL_MCNT]
+    str w9, [x19, #TS_PICK_CNT]
+    str wzr, [x19, #TS_PICK_SEL]
+    str wzr, [x19, #TS_PICK_SCROLL]
+    strb wzr, [x19, #TS_PICK_Q]
+    str wzr, [x19, #TS_PICK_QLEN]
+    b Llsp_ret
+Llsp_chk_oa:
+    tst w22, #PM_PFLAG_OAUTH_V
+    b.eq Llsp_no_meth
+    tst w22, #PM_PFLAG_API_KEY_V
+    b.ne Llsp_oa_meth
+    mov x0, x19
+    bl l_login_start_oauth
+    b Llsp_ret
+Llsp_oa_meth:
+    mov w9, #4
+    str w9, [x19, #TS_PICK_ON]
+    mov w9, #2
     str w9, [x21, #TL_MCNT]
     str w9, [x19, #TS_PICK_CNT]
     str wzr, [x19, #TS_PICK_SEL]
@@ -843,6 +1249,27 @@ l_login_pick_method:
     bl _pm_zero
     stp xzr, xzr, [x19, #TS_INLEN]
     ldr w22, [x21, #(TL_PROV + OFF_PM_KIND)]
+    ldr w23, [x21, #(TL_PROV + OFF_PM_FLAGS)]
+    tst w23, #PM_PFLAG_OAUTH_V
+    b.eq Llpm_cloud
+    cbnz w20, Llpm_oa_key
+    mov x0, x19
+    bl l_login_start_oauth
+    b _pm_ep_24
+Llpm_oa_key:
+    mov w9, #5
+    str w9, [x19, #TS_PICK_ON]
+    mov w9, #1
+    str w9, [x21, #TL_MASK]
+    add x9, x21, #(TL_PROV + OFF_PM_NAME)
+    str x9, [sp, #0]
+    add x0, x21, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_key@PAGE
+    add x2, x2, Ls_lg_p_key@PAGEOFF
+    bl _snprintf
+    b _pm_ep_24
+Llpm_cloud:
     mov w9, #5
     str w9, [x19, #TS_PICK_ON]
     add x9, x21, #(TL_PROV + OFF_PM_NAME)
@@ -1444,6 +1871,10 @@ Ldp_row_login:
     ldr w13, [sp, #(272 + OFF_PM_FLAGS)]
     adrp x14, Ls_st_api@PAGE
     add x14, x14, Ls_st_api@PAGEOFF
+    adrp x15, Ls_st_oa@PAGE
+    add x15, x15, Ls_st_oa@PAGEOFF
+    tst w13, #PM_PFLAG_OAUTH_V
+    csel x14, x15, x14, ne
     str x14, [sp, #264]
     tst w13, #PM_PFLAG_HONESTY_V
     b.eq Ldp_rl_u
@@ -1544,8 +1975,19 @@ Ldp_row_logout:
     b Ldp_draw_row
 Ldp_row_meth:
     ldr x13, [x19, #TS_LOGIN_PTR]
-    ldr w14, [x13, #(TL_PROV + OFF_PM_KIND)]
+    ldr w14, [x13, #(TL_PROV + OFF_PM_FLAGS)]
     ldr w9, [sp, #236]
+    tst w14, #PM_PFLAG_OAUTH_V
+    b.eq Ldp_rm_cloud
+    adrp x11, Ls_mt_oa0@PAGE
+    add x11, x11, Ls_mt_oa0@PAGEOFF
+    adrp x12, Ls_mt_oa1@PAGE
+    add x12, x12, Ls_mt_oa1@PAGEOFF
+    cmp w9, #0
+    csel x11, x11, x12, eq
+    b Ldp_rm_fmt
+Ldp_rm_cloud:
+    ldr w14, [x13, #(TL_PROV + OFF_PM_KIND)]
     adrp x11, Ls_mt_br0@PAGE
     add x11, x11, Ls_mt_br0@PAGEOFF
     cmp w14, #8
@@ -2509,7 +2951,7 @@ Lrs_top_sc:
 Lrs_top_sl:
     ldr w9, [x19, #TS_PICK_ON]
     cmp w9, #5
-    b.ne Lrs_top_sl2
+    b.lo Lrs_top_sl2
     ldr x10, [x19, #TS_LOGIN_PTR]
     cbz x10, Lrs_input
     mov x0, x20
@@ -2555,7 +2997,7 @@ Lrs_in_draw:
     str x10, [sp, #16]
     ldr w9, [x19, #TS_PICK_ON]
     cmp w9, #5
-    b.ne Lrs_in_plain
+    b.lo Lrs_in_plain
     ldr x11, [x19, #TS_LOGIN_PTR]
     cbz x11, Lrs_in_plain
     ldr w9, [x11, #TL_MASK]
@@ -3482,7 +3924,7 @@ Lhb_got_esc:
 Lhb_ctrlc:
     ldr w9, [x19, #TS_PICK_ON]
     cmp w9, #5
-    b.ne Lhb_cc_norm
+    b.lo Lhb_cc_norm
     mov x0, x19
     bl l_login_cancel
     mov x0, x19
@@ -3607,6 +4049,8 @@ Lhb_enter:
     ldr w9, [x19, #TS_PICK_ON]
     cmp w9, #5
     b.eq Lhb_ent_lg
+    cmp w9, #6
+    b.eq Lhb_ent_oa
     cbnz w9, Lhb_pk_ent
     mov x0, x19
     bl l_handle_submit
@@ -3614,6 +4058,10 @@ Lhb_enter:
 Lhb_ent_lg:
     mov x0, x19
     bl l_login_on_input
+    b Lhb_ret
+Lhb_ent_oa:
+    mov x0, x19
+    bl l_login_oauth_paste
     b Lhb_ret
 Lhb_esc:
     cmp w21, #1
@@ -3967,6 +4415,12 @@ Lta_loop:
     mov x0, x25
     bl _pm_tui_screen_resize
 Lta_draw:
+    ldr w9, [x24, #TS_PICK_ON]
+    cmp w9, #6
+    b.ne Lta_draw_go
+    mov x0, x24
+    bl l_login_oauth_tick
+Lta_draw_go:
     mov x0, x24
     bl l_render_state
     mov w9, #SYS_POLLIN
@@ -4014,7 +4468,7 @@ Lta_in_done:
     str wzr, [x24, #TS_ESCST]
     ldr w9, [x24, #TS_PICK_ON]
     cmp w9, #5
-    b.ne Lta_esc_clr
+    b.lo Lta_esc_clr
     mov x0, x24
     bl l_login_cancel
     mov x0, x24
@@ -4034,7 +4488,7 @@ Lta_idle:
     str wzr, [x24, #TS_ESCST]
     ldr w9, [x24, #TS_PICK_ON]
     cmp w9, #5
-    b.ne Lta_esc_clr
+    b.lo Lta_esc_clr
     mov x0, x24
     bl l_login_cancel
     mov x0, x24
@@ -4068,6 +4522,8 @@ Lta_des_res:
     bl _pm_arena_destroy
     ldr x0, [x24, #TS_VLPTR]
     bl _free
+    mov x0, x24
+    bl l_login_oauth_cleanup
     ldr x0, [x24, #TS_LOGIN_PTR]
     cbz x0, Lta_fr_st
     mov w1, #SZ_TUI_LOGIN
@@ -4310,6 +4766,20 @@ Ls_mt_vx1:
     .asciz "Application Default Credentials (gcloud ADC)"
 Ls_mt_vx2:
     .asciz "Service account / credentials JSON file"
+Ls_mt_oa0:
+    .asciz "Sign in with account (OAuth)"
+Ls_mt_oa1:
+    .asciz "API key"
+Ls_oa_prompt:
+    .asciz " Sign in to %s \xc2\xb7 Paste redirect URL or code + enter \xc2\xb7 esc to cancel "
+Ls_oa_start:
+    .asciz "Starting account sign-in for %s..."
+Ls_oa_url:
+    .asciz "Open %s (paste redirect URL + enter, or esc)"
+Ls_oa_dev:
+    .asciz "Open %s and enter code: %s"
+Ls_oa_fail:
+    .asciz "Account sign-in failed."
 Ls_lg_p_azurl:
     .asciz " Login to Azure \xc2\xb7 Enter base URL or resource name (optional \xc2\xb7 enter \xc2\xb7 esc) "
 Ls_lg_p_brtok:

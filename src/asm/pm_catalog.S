@@ -2513,6 +2513,23 @@ Lrk_aj_havep:
     mov w0, w25
     b _pm_ep_26
 Lrk_aj_oauth:
+    mov w9, #OFF_AC_REFRESH
+    ldrb w9, [x24, x9]
+    cbz w9, Lrk_aj_oa_use
+    ldr x25, [x24, #OFF_AC_EXPIRES]
+    cmp x25, #0
+    b.le Lrk_aj_oa_use
+    bl _pm_now_ms
+    movz w9, #0x93e0
+    movk w9, #0x0004, lsl #16
+    add x0, x0, x9
+    cmp x0, x25
+    b.lt Lrk_aj_oa_use
+    mov x0, x22
+    mov x1, x24
+    bl _pm_oauth_refresh
+    cbnz w0, Lrk_aj_empty
+Lrk_aj_oa_use:
     add x0, x24, #OFF_AC_KEY
     bl _strlen
     cmp x0, x21
