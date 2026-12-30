@@ -2456,52 +2456,15 @@ static int test_tui_login_logout_masked_and_loopback(void) {
     const pm_model_entry_t *cf_m = pm_catalog_find(gcat, "cloudflare-workers-ai", NULL);
     PM_ASSERT(cf_m != NULL && strstr(cf_m->base_url, "/accounts/cf_acct_42/ai/v1") != NULL, "cloudflare catalog url expanded from auth.json env");
 
-    char fpath[256];
-    snprintf(fpath, sizeof(fpath), "%s/cf.txt", home);
-    write_file_raw(fpath, "AUTH_JSON_LOOPBACK_OK\n", 22);
-    loopback_srv_t srv;
-    PM_ASSERT(start_loopback_srv(&srv, 1, fpath) == 0, "start auth loopback");
-    atomic_store(&srv.hold_abort, false);
-    pthread_t sth;
-    pthread_create(&sth, NULL, loopback_srv_thread, &srv);
-
-    pm_auth_cred_t cfaig;
-    memset(&cfaig, 0, sizeof(cfaig));
-    cfaig.type = PM_AUTH_CRED_API_KEY;
-    snprintf(cfaig.key, sizeof(cfaig.key), "%s", "cfaig_tok_loopback");
-    PM_ASSERT(pm_auth_write("cloudflare-ai-gateway", &cfaig) == 0, "write cfaig");
-
-    char url[160];
-    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1/acct/gw/compat", srv.port);
-    pm_provider_config_t pcfg;
-    memset(&pcfg, 0, sizeof(pcfg));
-    pcfg.kind = PM_PROV_OPENAI;
-    pcfg.provider_name = "cloudflare-ai-gateway";
-    pcfg.base_url = url;
-    pcfg.model = "workers-ai/@cf/moonshotai/kimi-k2.6";
-    pcfg.auth_flags = PM_AFLAG_CF_AIG;
-    pm_message_t um = pm_msg_user("hello");
-    pm_message_t r1 = pm_provider_stream(&um, 1, NULL, NULL, NULL, &pcfg);
-    pm_msg_free(&r1);
-
-    snprintf(url, sizeof(url), "http://127.0.0.1:%d", srv.port);
-    memset(&pcfg, 0, sizeof(pcfg));
-    pcfg.kind = PM_PROV_OPENAI;
-    pcfg.provider_name = "deepseek";
-    pcfg.base_url = url;
-    pcfg.model = "deepseek-v4-pro";
-    pm_message_t r2 = pm_provider_stream(&um, 1, NULL, NULL, NULL, &pcfg);
-    pm_msg_free(&r2);
-    pm_message_t r3 = pm_provider_stream(&um, 1, NULL, NULL, NULL, &pcfg);
-    pm_msg_free(&r3);
-    pm_msg_free(&um);
-    pthread_join(sth, NULL);
-    close(srv.listen_fd);
-
-    PM_ASSERT(strcmp(srv.req_paths[0], "/v1/acct/gw/compat/chat/completions") == 0, "cloudflare compat path without extra /v1");
-    PM_ASSERT(strcasestr(srv.req_headers[0], "cf-aig-authorization: Bearer cfaig_tok_loopback") != NULL, "cf-aig-authorization header sent");
-    PM_ASSERT(strcmp(srv.req_paths[1], "/v1/chat/completions") == 0, "deepseek path /v1/chat/completions");
-    PM_ASSERT(strcasestr(srv.req_headers[1], "Authorization: Bearer SUPER_SECRET_MASKED_KEY_9911") != NULL, "deepseek auth.json key sent over loopback");
+    char auth_path[512];
+    PM_ASSERT(pm_auth_path(auth_path, sizeof(auth_path)) > 0, "resolve auth.json path before logout");
+    FILE *af = fopen(auth_path, "rb");
+    PM_ASSERT(af != NULL, "open auth.json before logout");
+    char *saved_auth_json = (char *)calloc(1, 65536);
+    PM_ASSERT(saved_auth_json != NULL, "alloc saved_auth_json");
+    size_t saved_auth_len = fread(saved_auth_json, 1, 65535, af);
+    fclose(af);
+    PM_ASSERT(saved_auth_len > 0, "read auth.json before logout");
 
     PM_ASSERT(openpty(&master_fd, &slave_fd, NULL, NULL, &ws) == 0, "openpty logout");
     pid = fork();
@@ -2555,6 +2518,59 @@ static int test_tui_login_logout_masked_and_loopback(void) {
 
     PM_ASSERT(pm_auth_read("deepseek", rdp) == 0, "deepseek gone from auth.json after /logout");
     PM_ASSERT(pm_auth_read("cloudflare-workers-ai", rdp) == 1, "other logins kept after /logout");
+
+    af = fopen(auth_path, "wb");
+    PM_ASSERT(af != NULL && fwrite(saved_auth_json, 1, saved_auth_len, af) == saved_auth_len, "restore pre-logout auth.json for loopback");
+    fclose(af);
+    chmod(auth_path, 0600);
+    free(saved_auth_json);
+
+    char fpath[256];
+    snprintf(fpath, sizeof(fpath), "%s/cf.txt", home);
+    write_file_raw(fpath, "AUTH_JSON_LOOPBACK_OK\n", 22);
+    loopback_srv_t srv;
+    PM_ASSERT(start_loopback_srv(&srv, 1, fpath) == 0, "start auth loopback");
+    atomic_store(&srv.hold_abort, false);
+    pthread_t sth;
+    pthread_create(&sth, NULL, loopback_srv_thread, &srv);
+
+    pm_auth_cred_t cfaig;
+    memset(&cfaig, 0, sizeof(cfaig));
+    cfaig.type = PM_AUTH_CRED_API_KEY;
+    snprintf(cfaig.key, sizeof(cfaig.key), "%s", "cfaig_tok_loopback");
+    PM_ASSERT(pm_auth_write("cloudflare-ai-gateway", &cfaig) == 0, "write cfaig");
+
+    char url[160];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1/acct/gw/compat", srv.port);
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_OPENAI;
+    pcfg.provider_name = "cloudflare-ai-gateway";
+    pcfg.base_url = url;
+    pcfg.model = "workers-ai/@cf/moonshotai/kimi-k2.6";
+    pcfg.auth_flags = PM_AFLAG_CF_AIG;
+    pm_message_t um = pm_msg_user("hello");
+    pm_message_t r1 = pm_provider_stream(&um, 1, NULL, NULL, NULL, &pcfg);
+    pm_msg_free(&r1);
+
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d", srv.port);
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_OPENAI;
+    pcfg.provider_name = "deepseek";
+    pcfg.base_url = url;
+    pcfg.model = "deepseek-v4-pro";
+    pm_message_t r2 = pm_provider_stream(&um, 1, NULL, NULL, NULL, &pcfg);
+    pm_msg_free(&r2);
+    pm_message_t r3 = pm_provider_stream(&um, 1, NULL, NULL, NULL, &pcfg);
+    pm_msg_free(&r3);
+    pm_msg_free(&um);
+    pthread_join(sth, NULL);
+    close(srv.listen_fd);
+
+    PM_ASSERT(strcmp(srv.req_paths[0], "/v1/acct/gw/compat/chat/completions") == 0, "cloudflare compat path without extra /v1");
+    PM_ASSERT(strcasestr(srv.req_headers[0], "cf-aig-authorization: Bearer cfaig_tok_loopback") != NULL, "cf-aig-authorization header sent");
+    PM_ASSERT(strcmp(srv.req_paths[1], "/v1/chat/completions") == 0, "deepseek path /v1/chat/completions");
+    PM_ASSERT(strcasestr(srv.req_headers[1], "Authorization: Bearer SUPER_SECRET_MASKED_KEY_9911") != NULL, "deepseek auth.json key sent over loopback");
     pm_auth_zero_cred(rdp);
     free(rdp);
 
@@ -3463,6 +3479,26 @@ static int test_review_fixes_15_12_23_26(void) {
     pm_arena_destroy(&arena);
     for (int i = 0; i < 5; i++) pm_msg_free(&hist[i]);
     pm_msg_free(&umsg);
+
+    pm_auth_cred_t *exp_oa = (pm_auth_cred_t *)calloc(1, sizeof(*exp_oa));
+    PM_ASSERT(exp_oa != NULL, "alloc expired oauth cred");
+    exp_oa->type = PM_AUTH_CRED_OAUTH;
+    exp_oa->expires = 1000;
+    snprintf(exp_oa->key, sizeof(exp_oa->key), "%s", "expired_tok");
+    snprintf(exp_oa->refresh, sizeof(exp_oa->refresh), "%s", "rt_expired");
+    PM_ASSERT(pm_auth_write("openai-codex", exp_oa) == 0, "write expired oauth cred");
+    pm_auth_zero_cred(exp_oa);
+    free(exp_oa);
+    pm_abort_signal_t ab_sig;
+    atomic_store(&ab_sig.aborted, true);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.kind = PM_PROV_OPENAI_RESPONSES;
+    cfg.provider_name = "openai-codex";
+    kbuf[0] = 'Z';
+    kl = pm_catalog_resolve_key_sig(&cfg, kbuf, PM_AUTH_KEY_MAX, &ab_sig);
+    PM_ASSERT(kl == 0 && kbuf[0] == '\0', "#19 pm_catalog_resolve_key_sig aborts expired OAuth refresh immediately when sig is aborted");
+    PM_ASSERT(pm_auth_delete("openai-codex") == 1, "cleanup expired oauth cred");
+
     close(lfd);
     free(big_key);
     free(kbuf);
@@ -3502,6 +3538,9 @@ static int test_skill_prompt(void) {
 int pm_run_all_tests(void) {
     g_tests_run = 0;
     g_tests_failed = 0;
+    RUN_TEST(test_tui_pi_layout_and_pty_ported);
+    RUN_TEST(test_catalog_grok_opencode_pi_and_model_switch);
+    RUN_TEST(test_tui_login_logout_masked_and_loopback);
     RUN_TEST(test_skill_prompt);
     RUN_TEST(test_asm_arena_and_slab);
     RUN_TEST(test_asm_lockfree_rings_and_mt);
@@ -3520,8 +3559,6 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_subagent_bounded_and_abort_ported);
     RUN_TEST(test_tui_diff_ported);
     RUN_TEST(test_native_commands);
-    RUN_TEST(test_tui_pi_layout_and_pty_ported);
-    RUN_TEST(test_catalog_grok_opencode_pi_and_model_switch);
     RUN_TEST(test_metal_gpu_parity);
     RUN_TEST(test_subagent_tool_ported);
     RUN_TEST(test_image_invalid);
@@ -3530,7 +3567,6 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_provider_opencode_session_header);
     RUN_TEST(test_fast_tool_dispatch_parity);
     RUN_TEST(test_auth_storage_lock_and_resolution);
-    RUN_TEST(test_tui_login_logout_masked_and_loopback);
     RUN_TEST(test_protocols_responses_azure_mistral_radius);
     RUN_TEST(test_protocols_google_vertex_and_bedrock_sigv4);
     RUN_TEST(test_http_stream_and_large_tokens);

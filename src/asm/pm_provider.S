@@ -2645,7 +2645,8 @@ Lpst_mod_ok:
     cbz x1, Lpst_key_empty
     mov x0, x23
     mov w2, #PM_AUTH_KEY_MAX_V
-    bl _pm_catalog_resolve_key
+    mov x3, x22
+    bl _pm_catalog_resolve_key_sig
     cmp w0, #0
     b.lt Lpst_key_ovf
     cbz w0, Lpst_key_fb

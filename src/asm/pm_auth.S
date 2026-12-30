@@ -1753,11 +1753,14 @@ Law_m1:
     mov w0, #-1
     ret
 
-.globl _pm_auth_write_locked
 .globl _pm_auth_write_unlocked
 .p2align 2
-_pm_auth_write_locked:
 _pm_auth_write_unlocked:
+    b _pm_auth_write_locked
+
+.globl _pm_auth_write_locked
+.p2align 2
+_pm_auth_write_locked:
     cbz x1, Lawl_m1
     mov w2, #0
     b l_auth_modify

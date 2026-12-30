@@ -877,6 +877,7 @@ typedef struct {
 int pm_oauth_login(const char *provider_id, const pm_oauth_ui_t *ui,
                    pm_abort_signal_t *sig, pm_auth_cred_t *out);
 int pm_oauth_refresh(const char *provider_id, pm_auth_cred_t *cred);
+int pm_oauth_refresh_sig(const char *provider_id, pm_auth_cred_t *cred, pm_abort_signal_t *sig);
 
 size_t pm_auth_provider_count(void);
 int pm_auth_provider_get(size_t index, pm_provider_meta_t *out);
@@ -908,6 +909,7 @@ void pm_catalog_reset_global(void);
 const pm_model_entry_t *pm_catalog_find(const pm_model_catalog_t *cat, const char *provider, const char *model);
 bool pm_catalog_apply_cfg(const pm_model_catalog_t *cat, pm_provider_config_t *cfg);
 int pm_catalog_resolve_key(const pm_provider_config_t *cfg, char *out_buf, size_t out_cap);
+int pm_catalog_resolve_key_sig(const pm_provider_config_t *cfg, char *out_buf, size_t out_cap, pm_abort_signal_t *sig);
 void pm_catalog_print_models(const pm_model_catalog_t *cat, int fd);
 
 typedef struct {

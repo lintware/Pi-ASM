@@ -8,7 +8,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="bench/charts/hero-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="bench/charts/hero-light.svg">
-    <img alt="Pi-ASM disk footprint: Pi 1.4.0 npm install 156 MB vs Pi-ASM single binary 199.7 KB, about 800x smaller (chart shows the 101.8 KB first release before account sign-in and 7 extra protocols)." src="bench/charts/hero-light.svg">
+    <img alt="Pi-ASM disk footprint: Pi 1.4.0 npm install 156 MB vs Pi-ASM single binary 199.9 KB, about 780x smaller." src="bench/charts/hero-light.svg">
   </picture>
 </p>
 
@@ -20,7 +20,7 @@
   <a href="BENCHMARKS.md">Full benchmarks</a>
 </p>
 
-Pi-ASM is a native macOS Apple Silicon port of the [Pi](https://github.com/earendil-works/pi) coding agent harness (v1.4.0). It streams across 9 chat protocols for Pi's providers, edits files, runs shell commands, runs parallel subagents, and includes an interactive terminal UI with `/login`, `/logout`, and `/model` pickers. The harness is written in 44,706 lines of ARM64 assembly plus Metal GPU kernels, with no C or Objective-C files in `src/`, compiling to a single 199.7 KB (204,472 bytes) binary, about 800x smaller than Pi 1.4.0's 156 MB npm install. The first public version without account sign-in was 101.9 KB.
+Pi-ASM is a native macOS Apple Silicon port of the [Pi](https://github.com/earendil-works/pi) coding agent harness (v1.4.0). It streams across 9 chat protocols for Pi's providers, edits files, runs shell commands, runs parallel subagents, and includes an interactive terminal UI with `/login`, `/logout`, and `/model` pickers. The harness is written in 46,195 lines of ARM64 assembly plus Metal GPU kernels, with no C or Objective-C files in `src/`, compiling to a single 199.9 KB (204,664 bytes) binary, about 780x smaller than Pi 1.4.0's 156 MB npm install. The first public version without account sign-in was 101.9 KB.
 
 ## Quickstart
 
@@ -35,7 +35,7 @@ make test
 
 ## Benchmarks
 
-Measured on Apple M3 Ultra against real Pi 1.4.0 on Node 25.7 ([method and hardware](BENCHMARKS.md#method-and-conditions)). The timing and memory charts below come from the 101.9 KB build before account sign-in and the extra protocols were added; the install size row below reflects the current 199.7 KB (204,472 bytes) binary. The Apple M5 was not measured again, so its figures still come from an older build.
+Measured on Apple M3 Ultra against real Pi 1.4.0 on Node 25.7 ([method and hardware](BENCHMARKS.md#method-and-conditions)). All timing and memory numbers below come from the 101.9 KB (104,312 bytes) build before account sign-in and the extra protocols were added; the install size row reflects the current 199.9 KB (204,664 bytes) build. The Apple M5 was not measured again, so its figures still come from an older build.
 
 <p align="center">
   <picture>
@@ -73,7 +73,7 @@ Where the work is bound by the macOS kernel (`posix_spawn` for `bash`), APFS and
 
 | Workload | Pi 1.4.0 | Pi-ASM | Result |
 |---|---:|---:|---:|
-| Install size | 156 MB | 199.7 KB | about 800x smaller |
+| Install size | 156 MB | 199.9 KB | about 780x smaller |
 | Cold start (--help) | 189.48 ms | 4.51 ms | 42.0x faster |
 | Tool dispatch (100k ops) | 255.88 ms | 7.968 ms | 32.1x faster |
 | Local OpenAI SSE (20 turns) | 40.57 ms | 8.265 ms | 4.91x faster |
@@ -176,18 +176,18 @@ An extension exports `pm_extension_init_v1`, declared in `include/pi_metal.h`. D
 
 ## Architecture and Tests
 
-Twenty-eight `.S` modules (44,706 lines) using ARM64 assembly, NEON SIMD, and 5 Metal 3/4 compute kernels compile with zero `.c` or `.m` files in `src/` (enforced by `make check-pure-asm`). The `199.7 KB` (`204,472 B`) Mach-O production binary links only 4 system dylibs (`libSystem`, `libobjc`, `libz`, `Metal`), loads `/usr/lib/libcurl.4.dylib` lazily on network use, and persists transcripts in v3 JSONL sessions.
+Twenty-eight `.S` modules (46,195 lines) using ARM64 assembly, NEON SIMD, and 5 Metal 3/4 compute kernels compile with zero `.c` or `.m` files in `src/` (enforced by `make check-pure-asm`). The `199.9 KB` (`204,664 B`) Mach-O production binary links only 4 system dylibs (`libSystem`, `libobjc`, `libz`, `Metal`), loads `/usr/lib/libcurl.4.dylib` lazily on network use, and persists transcripts in v3 JSONL sessions.
 
 <details>
 <summary>Build outputs, module layout, and subagent tool architecture</summary>
 
 | Binary | Role |
 |---|---|
-| `build/pi-metal` | `199.7 KB` (`204,472 B`) 100% pure-ASM production CLI, interactive TUI, live HTTPS streaming client, OAuth/auth manager, and Metal 3/4 host (4 linked dylibs) |
+| `build/pi-metal` | `199.9 KB` (`204,664 B`) 100% pure-ASM production CLI, interactive TUI, live HTTPS streaming client, OAuth/auth manager, and Metal 3/4 host (4 linked dylibs) |
 | `build/pi-metal-test` | 33 ported Pi, auth/TUI, and pure-ASM test suites linking the exact same `build/asm_*.o` objects |
 | `build/test-responses` | 10 loopback test suites for OpenAI Responses, Codex Responses, Azure Responses, and Radius `pi-messages` |
 | `build/pi-metal-test-clouds` | 7 loopback test suites for Google Generative AI, Vertex AI (API key + ADC), Mistral Conversations, and Amazon Bedrock (SigV4 + EventStream) |
-| `build/pi-metal-test-oauth` | 11 loopback test suites for PKCE, manual paste, device code, state check, cancel/timeout, and token refresh across all 7 OAuth flows |
+| `build/pi-metal-test-oauth` | 13 loopback test suites for PKCE, manual paste, device code, state check, cancel/timeout, and token refresh across all 7 OAuth flows |
 | `build/pi-metal-bench` | Micro-ops, end-to-end workloads, local test server SSE streaming API, and Metal 3/4 crossover sweeps |
 
 | Layer | Modules (`src/asm/*.S`, `src/metal/*`) | Responsibility |
@@ -204,9 +204,9 @@ Twenty-eight `.S` modules (44,706 lines) using ARM64 assembly, NEON SIMD, and 5 
 </details>
 
 <details>
-<summary>61/61 test suites across 4 test binaries (make test)</summary>
+<summary>63/63 test suites across 4 test binaries (make test)</summary>
 
-All 61 suites (`make test`: 33 in `tests/test_pi_ported.c`, 10 in `tests/test_responses.c`, 7 in `tests/test_clouds.c`, 11 in `tests/test_oauth.c`) link `build/asm_*.o` and pass with zero warnings (`-Wall -Wextra -Wpedantic -Werror`) and under macOS Guard Malloc on Apple M3 Ultra (Metal 3), alongside `make check-pure-asm`:
+All 63 suites (`make test`: 33 in `tests/test_pi_ported.c`, 10 in `tests/test_responses.c`, 7 in `tests/test_clouds.c`, 13 in `tests/test_oauth.c`) link `build/asm_*.o` and pass with zero warnings (`-Wall -Wextra -Wpedantic -Werror`) and under macOS Guard Malloc on Apple M3 Ultra (Metal 3), alongside `make check-pure-asm`:
 
 - **Core, tools, agent, Metal, TUI, skills, images, extensions (`build/pi-metal-test`, 33 suites)**:
   1. ARM64 ASM bump arena and ABA-tagged lock-free slab allocator
@@ -244,7 +244,7 @@ All 61 suites (`make test`: 33 in `tests/test_pi_ported.c`, 10 in `tests/test_re
   33. Protocol security and cross-model regression suite (custom `models.json` key isolation from `OPENAI_API_KEY`, CR/LF header/key rejection before network connect, oversized-key overflow rejection, Anthropic tool call ID normalization)
 - **Responses & Radius (`build/test-responses`, 10 suites)**: OpenAI Responses, Codex Responses (JWT `accountId`, `originator: pi-asm`), Azure Responses (deployment map, `api-version`, resource validation), Radius `pi-messages`, images, aborts, CR/LF and overflow guards, and cross-model tool ID normalization
 - **Cloud protocols (`build/pi-metal-test-clouds`, 7 suites)**: Google Generative AI, Google Vertex AI (API key + ADC + service-account error), Mistral Conversations (9-char tool IDs, array content), Amazon Bedrock Converse Stream (Bearer + SigV4 + binary EventStream CRC32), plus regression suites for JSON/Google/Vertex, Mistral, and Bedrock review fixes
-- **Account sign-ins (`build/pi-metal-test-oauth`, 11 suites)**: Codex browser PKCE + manual paste + device code + oversized-token guard, ChatGPT dynamic client + strict guards + `auth.json` round-trip, cancel/timeout/unsupported, xAI device + refresh, Kimi device + retry refresh, Meta device + key mint + refresh, OpenRouter PKCE + no-op refresh, Radius browser + device + refresh
+- **Account sign-ins (`build/pi-metal-test-oauth`, 13 suites)**: Codex browser PKCE + manual paste + device code + oversized-token guard, ChatGPT dynamic client + strict guards + `auth.json` round-trip, cancel/timeout/unsupported, xAI device + refresh, Kimi device + retry refresh, Meta device + key mint + refresh, OpenRouter PKCE + no-op refresh, Radius browser + device + refresh, plus sign-in and auth storage review regression suites
 
 </details>
 
