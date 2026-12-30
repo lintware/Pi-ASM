@@ -961,6 +961,27 @@ pm_message_t pm_pi_messages_stream(
     void (*on_delta)(const char *delta, size_t len, void *dctx),
     void *dctx,
     void *stream_ctx);
+pm_message_t pm_google_stream(
+    const pm_message_t *messages,
+    size_t msg_count,
+    pm_abort_signal_t *sig,
+    void (*on_delta)(const char *delta, size_t len, void *dctx),
+    void *dctx,
+    void *stream_ctx);
+pm_message_t pm_mistral_stream(
+    const pm_message_t *messages,
+    size_t msg_count,
+    pm_abort_signal_t *sig,
+    void (*on_delta)(const char *delta, size_t len, void *dctx),
+    void *dctx,
+    void *stream_ctx);
+pm_message_t pm_bedrock_stream(
+    const pm_message_t *messages,
+    size_t msg_count,
+    pm_abort_signal_t *sig,
+    void (*on_delta)(const char *delta, size_t len, void *dctx),
+    void *dctx,
+    void *stream_ctx);
 pm_tool_result_t pm_exec_subagent_tool(
     const char *tool_call_id,
     const pm_json_val_t *args,
