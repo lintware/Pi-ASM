@@ -605,6 +605,8 @@ Llpp_chk_cfa:
 Llpp_chk_exu:
     tst w23, #PM_PFLAG_EXTRA_URL_V
     b.eq Llpp_defurl
+    cmp w22, #4
+    b.eq Llpp_azurl
     add x0, sp, #(640 + OFF_PM_ID)
     adrp x1, Lcs_env_llurl@PAGE
     add x1, x1, Lcs_env_llurl@PAGEOFF
@@ -616,6 +618,35 @@ Llpp_chk_exu:
     add x1, sp, #960
     mov w2, #160
     bl l_scpy
+    b Llpp_up
+Llpp_azurl:
+    add x0, sp, #(640 + OFF_PM_ID)
+    adrp x1, Lcs_env_azurl@PAGE
+    add x1, x1, Lcs_env_azurl@PAGEOFF
+    add x2, sp, #960
+    mov w3, #128
+    bl _pm_auth_get_env
+    cbz w0, Llpp_azres
+    add x0, sp, #(32 + OFF_ME_URL)
+    add x1, sp, #960
+    mov w2, #160
+    bl l_scpy
+    b Llpp_up
+Llpp_azres:
+    add x0, sp, #(640 + OFF_PM_ID)
+    adrp x1, Lcs_env_azres@PAGE
+    add x1, x1, Lcs_env_azres@PAGEOFF
+    add x2, sp, #960
+    mov w3, #128
+    bl _pm_auth_get_env
+    cbz w0, Llpp_defurl
+    add x9, sp, #960
+    str x9, [sp, #0]
+    add x0, sp, #(32 + OFF_ME_URL)
+    mov w1, #160
+    adrp x2, Lcs_az_fmt@PAGE
+    add x2, x2, Lcs_az_fmt@PAGEOFF
+    bl _snprintf
     b Llpp_up
 Llpp_defurl:
     add x0, sp, #(32 + OFF_ME_URL)
@@ -2914,6 +2945,12 @@ Lcs_env_cfgw:
     .asciz "CLOUDFLARE_GATEWAY_ID"
 Lcs_env_llurl:
     .asciz "LLAMA_BASE_URL"
+Lcs_env_azurl:
+    .asciz "AZURE_OPENAI_BASE_URL"
+Lcs_env_azres:
+    .asciz "AZURE_OPENAI_RESOURCE_NAME"
+Lcs_az_fmt:
+    .asciz "https://%s.openai.azure.com/openai/v1"
 Lcs_cfw_fmt:
     .asciz "https://api.cloudflare.com/client/v4/accounts/%s/ai/v1"
 Lcs_cfgw_fmt:

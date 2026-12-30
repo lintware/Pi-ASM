@@ -2511,6 +2511,470 @@ static int test_tui_login_logout_masked_and_loopback(void) {
     return 0;
 }
 
+typedef struct {
+    int listen_fd;
+    int port;
+    int proto;
+    int max_reqs;
+    int req_count;
+    char file_path[256];
+    char req_paths[4][256];
+    char req_headers[4][2048];
+    char req_bodies[4][8192];
+} proto_srv_t;
+
+static void append_aws_ev(pm_buf_t *b, const char *ev_type, const char *payload) {
+    size_t elen = strlen(ev_type);
+    size_t plen = strlen(payload);
+    size_t hlen = 1 + 11 + 1 + 2 + elen;
+    uint32_t total = (uint32_t)(12 + hlen + plen + 4);
+    uint8_t hdr[12];
+    hdr[0] = (uint8_t)(total >> 24); hdr[1] = (uint8_t)(total >> 16);
+    hdr[2] = (uint8_t)(total >> 8);  hdr[3] = (uint8_t)total;
+    hdr[4] = (uint8_t)(hlen >> 24);  hdr[5] = (uint8_t)(hlen >> 16);
+    hdr[6] = (uint8_t)(hlen >> 8);   hdr[7] = (uint8_t)hlen;
+    hdr[8] = hdr[9] = hdr[10] = hdr[11] = 0;
+    pm_buf_append(b, (const char *)hdr, 12);
+    pm_buf_append_char(b, 11);
+    pm_buf_append(b, ":event-type", 11);
+    pm_buf_append_char(b, 7);
+    pm_buf_append_char(b, (char)(elen >> 8));
+    pm_buf_append_char(b, (char)elen);
+    pm_buf_append(b, ev_type, elen);
+    pm_buf_append(b, payload, plen);
+    uint8_t crc[4] = { 0, 0, 0, 0 };
+    pm_buf_append(b, (const char *)crc, 4);
+}
+
+static void *proto_srv_thread(void *arg) {
+    proto_srv_t *s = (proto_srv_t *)arg;
+    for (int r = 0; r < s->max_reqs; r++) {
+        int cfd = accept(s->listen_fd, NULL, NULL);
+        if (cfd < 0) break;
+        char req[16384];
+        size_t len = 0;
+        size_t header_end = 0;
+        size_t content_len = 0;
+        while (len < sizeof(req) - 1) {
+            ssize_t n = read(cfd, req + len, sizeof(req) - 1 - len);
+            if (n <= 0) break;
+            len += (size_t)n;
+            req[len] = '\0';
+            if (!header_end) {
+                char *sep = strstr(req, "\r\n\r\n");
+                if (sep) {
+                    header_end = (size_t)(sep - req) + 4;
+                    char *cl = strcasestr(req, "Content-Length:");
+                    if (cl && cl < sep) content_len = (size_t)atol(cl + 15);
+                }
+            }
+            if (header_end && len >= header_end + content_len) break;
+        }
+        if (r < 4) {
+            char *sp1 = strchr(req, ' ');
+            char *sp2 = sp1 ? strchr(sp1 + 1, ' ') : NULL;
+            if (sp1 && sp2 && (size_t)(sp2 - sp1 - 1) < sizeof(s->req_paths[r])) {
+                memcpy(s->req_paths[r], sp1 + 1, (size_t)(sp2 - sp1 - 1));
+                s->req_paths[r][sp2 - sp1 - 1] = '\0';
+            }
+            size_t hcp = header_end < sizeof(s->req_headers[r]) - 1 ? header_end : sizeof(s->req_headers[r]) - 1;
+            memcpy(s->req_headers[r], req, hcp);
+            s->req_headers[r][hcp] = '\0';
+            if (header_end && len > header_end) {
+                size_t bcp = len - header_end;
+                if (bcp >= sizeof(s->req_bodies[r])) bcp = sizeof(s->req_bodies[r]) - 1;
+                memcpy(s->req_bodies[r], req + header_end, bcp);
+                s->req_bodies[r][bcp] = '\0';
+            }
+            s->req_count = r + 1;
+        }
+        char resp[8192];
+        if (s->proto == 3) {
+            if (r == 0) {
+                snprintf(resp, sizeof(resp),
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Resp \"}\n\n"
+                    "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"call_id\":\"call_r1\",\"name\":\"read\"}}\n\n"
+                    "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{\\\"path\\\":\\\"%s\\\"}\"}\n\n"
+                    "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":12,\"output_tokens\":4,\"total_tokens\":16}}}\n\n",
+                    s->file_path);
+            } else {
+                snprintf(resp, sizeof(resp),
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Responses ok!\"}\n\n"
+                    "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":25,\"output_tokens\":5,\"total_tokens\":30}}}\n\n");
+            }
+            pm_write_all(cfd, resp, strlen(resp));
+        } else if (s->proto == 7) {
+            if (r == 0) {
+                snprintf(resp, sizeof(resp),
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":[{\"type\":\"text\",\"text\":\"Mistral \"}]},\"finish_reason\":null}]}\n\n"
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"long-non-mistral-tool-id-12345\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"%s\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
+                    "data: [DONE]\n\n",
+                    s->file_path);
+            } else {
+                snprintf(resp, sizeof(resp),
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":[{\"type\":\"text\",\"text\":\"Mistral array ok!\"}]},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":18,\"completion_tokens\":6,\"total_tokens\":24}}\n\n"
+                    "data: [DONE]\n\n");
+            }
+            pm_write_all(cfd, resp, strlen(resp));
+        } else if (s->proto == 9) {
+            if (r == 0) {
+                snprintf(resp, sizeof(resp),
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    "data: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\"Rad \"}\n\n"
+                    "data: {\"type\":\"toolcall_start\",\"contentIndex\":1,\"id\":\"tc_rad_1\",\"toolName\":\"read\"}\n\n"
+                    "data: {\"type\":\"toolcall_delta\",\"contentIndex\":1,\"delta\":\"{\\\"path\\\":\\\"%s\\\"}\"}\n\n"
+                    "data: {\"type\":\"done\",\"reason\":\"toolUse\",\"usage\":{\"input\":10,\"output\":3,\"totalTokens\":13}}\n\n",
+                    s->file_path);
+            } else {
+                snprintf(resp, sizeof(resp),
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    "data: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\"Radius ok!\"}\n\n"
+                    "data: {\"type\":\"done\",\"reason\":\"stop\",\"usage\":{\"input\":22,\"output\":7,\"totalTokens\":29}}\n\n");
+            }
+            pm_write_all(cfd, resp, strlen(resp));
+        } else if (s->proto == 5) {
+            if (r == 0) {
+                snprintf(resp, sizeof(resp),
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    "data: {\"candidates\":[{\"content\":{\"parts\":[{\"thought\":true,\"text\":\"HIDDEN_THOUGHT\"},{\"text\":\"Gem \"},{\"functionCall\":{\"id\":\"gfc_1\",\"name\":\"read\",\"args\":{\"path\":\"%s\"}}}]},\"finishReason\":\"STOP\"}]}\n\n",
+                    s->file_path);
+            } else {
+                snprintf(resp, sizeof(resp),
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Gemini ok!\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":40,\"candidatesTokenCount\":11,\"totalTokenCount\":51}}\n\n");
+            }
+            pm_write_all(cfd, resp, strlen(resp));
+        } else if (s->proto == 60) {
+            snprintf(resp, sizeof(resp),
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+                "{\"access_token\":\"adc_fresh_tok_77\",\"expires_in\":3600,\"token_type\":\"Bearer\"}");
+            pm_write_all(cfd, resp, strlen(resp));
+        } else if (s->proto == 8) {
+            pm_buf_t body;
+            pm_buf_init(&body, 512);
+            if (r == 0) {
+                char argj[512];
+                snprintf(argj, sizeof(argj), "{\"delta\":{\"toolUse\":{\"input\":\"{\\\"path\\\":\\\"%s\\\"}\"}}}", s->file_path);
+                append_aws_ev(&body, "contentBlockStart", "{\"start\":{\"toolUse\":{\"toolUseId\":\"br_tu_1\",\"name\":\"read\"}}}");
+                append_aws_ev(&body, "contentBlockDelta", argj);
+                append_aws_ev(&body, "contentBlockStop", "{}");
+                append_aws_ev(&body, "messageStop", "{\"stopReason\":\"tool_use\"}");
+            } else {
+                append_aws_ev(&body, "contentBlockDelta", "{\"delta\":{\"text\":\"Bedrock ok!\"}}");
+                append_aws_ev(&body, "messageStop", "{\"stopReason\":\"end_turn\"}");
+                append_aws_ev(&body, "metadata", "{\"usage\":{\"inputTokens\":33,\"outputTokens\":9,\"totalTokens\":42}}");
+            }
+            snprintf(resp, sizeof(resp),
+                "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.amazon.eventstream\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+                body.len);
+            pm_write_all(cfd, resp, strlen(resp));
+            pm_write_all(cfd, body.data, body.len);
+            pm_buf_free(&body);
+        }
+        close(cfd);
+    }
+    return NULL;
+}
+
+static int start_proto_srv(proto_srv_t *s, int proto, int max_reqs, const char *fpath) {
+    memset(s, 0, sizeof(*s));
+    s->proto = proto;
+    s->max_reqs = max_reqs;
+    if (fpath) snprintf(s->file_path, sizeof(s->file_path), "%s", fpath);
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 8) != 0) {
+        close(fd);
+        return -1;
+    }
+    socklen_t alen = sizeof(addr);
+    getsockname(fd, (struct sockaddr *)&addr, &alen);
+    s->listen_fd = fd;
+    s->port = ntohs(addr.sin_port);
+    return 0;
+}
+
+static int test_protocols_responses_azure_mistral_radius(void) {
+    char dir[] = "/tmp/pm-test-proto1-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp proto1");
+    char fpath[256];
+    snprintf(fpath, sizeof(fpath), "%s/p.txt", dir);
+    write_file_raw(fpath, "PROTO_FILE_DATA_OK\n", 19);
+
+    proto_srv_t rsrv;
+    PM_ASSERT(start_proto_srv(&rsrv, 3, 2, fpath) == 0, "start responses srv");
+    pthread_t th;
+    pthread_create(&th, NULL, proto_srv_thread, &rsrv);
+    setenv("PM_TEST_RESP_KEY", "sk_resp_test_01", 1);
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1", rsrv.port);
+
+    pm_agent_t ag;
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_OPENAI_RESPONSES;
+    pcfg.base_url = url;
+    pcfg.model = "gpt-5.5";
+    pcfg.api_key_env = "PM_TEST_RESP_KEY";
+    pcfg.max_tokens = 256;
+    pm_agent_config_t acfg;
+    memset(&acfg, 0, sizeof(acfg));
+    acfg.cwd = dir;
+    acfg.stream_fn = pm_provider_stream;
+    acfg.stream_ctx = &pcfg;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read p.txt") == 0, "responses prompt");
+    PM_ASSERT(ag.error_message == NULL, "responses no error");
+    PM_ASSERT(strcmp(ag.messages[ag.msg_count - 1].text, "Responses ok!") == 0, "responses final text");
+    PM_ASSERT(ag.messages[ag.msg_count - 1].usage.total_tokens == 30, "responses usage");
+    pthread_join(th, NULL);
+    close(rsrv.listen_fd);
+    pm_agent_destroy(&ag);
+    PM_ASSERT(strcmp(rsrv.req_paths[0], "/v1/responses") == 0, "responses path /v1/responses");
+    PM_ASSERT(strcasestr(rsrv.req_headers[0], "Authorization: Bearer sk_resp_test_01") != NULL, "responses bearer");
+    PM_ASSERT(strstr(rsrv.req_bodies[1], "\"type\":\"function_call_output\"") != NULL && strstr(rsrv.req_bodies[1], "PROTO_FILE_DATA_OK") != NULL, "responses tool output sent");
+
+    proto_srv_t azsrv;
+    PM_ASSERT(start_proto_srv(&azsrv, 3, 2, fpath) == 0, "start azure srv");
+    pthread_create(&th, NULL, proto_srv_thread, &azsrv);
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/openai/v1", azsrv.port);
+    setenv("AZURE_OPENAI_BASE_URL", url, 1);
+    setenv("AZURE_OPENAI_DEPLOYMENT_NAME_MAP", "gpt-5.4=my-az-deploy", 1);
+    setenv("AZURE_OPENAI_API_VERSION", "2025-04-01-preview", 1);
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_AZURE_RESPONSES;
+    pcfg.model = "gpt-5.4";
+    pcfg.api_key_env = "PM_TEST_RESP_KEY";
+    pcfg.max_tokens = 256;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read azure") == 0, "azure prompt");
+    PM_ASSERT(ag.error_message == NULL && strcmp(ag.messages[ag.msg_count - 1].text, "Responses ok!") == 0, "azure responses ok");
+    pthread_join(th, NULL);
+    close(azsrv.listen_fd);
+    pm_agent_destroy(&ag);
+    PM_ASSERT(strcmp(azsrv.req_paths[0], "/openai/v1/responses?api-version=2025-04-01-preview") == 0, "azure path + api-version");
+    PM_ASSERT(strcasestr(azsrv.req_headers[0], "api-key: sk_resp_test_01") != NULL, "azure api-key header");
+    PM_ASSERT(strstr(azsrv.req_bodies[0], "\"model\":\"my-az-deploy\"") != NULL, "azure deployment map applied");
+    unsetenv("AZURE_OPENAI_BASE_URL");
+    unsetenv("AZURE_OPENAI_DEPLOYMENT_NAME_MAP");
+    unsetenv("AZURE_OPENAI_API_VERSION");
+
+    proto_srv_t msrv;
+    PM_ASSERT(start_proto_srv(&msrv, 7, 2, fpath) == 0, "start mistral srv");
+    pthread_create(&th, NULL, proto_srv_thread, &msrv);
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d", msrv.port);
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_MISTRAL;
+    pcfg.base_url = url;
+    pcfg.model = "devstral-medium-latest";
+    pcfg.api_key_env = "PM_TEST_RESP_KEY";
+    pcfg.max_tokens = 256;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read mistral") == 0, "mistral prompt");
+    PM_ASSERT(ag.error_message == NULL && strcmp(ag.messages[ag.msg_count - 1].text, "Mistral array ok!") == 0, "mistral array content ok");
+    PM_ASSERT(ag.messages[ag.msg_count - 1].usage.total_tokens == 24, "mistral usage");
+    pthread_join(th, NULL);
+    close(msrv.listen_fd);
+    pm_agent_destroy(&ag);
+    PM_ASSERT(strcmp(msrv.req_paths[0], "/v1/chat/completions") == 0, "mistral endpoint");
+    PM_ASSERT(strstr(msrv.req_bodies[1], "long-non-mistral-tool-id-12345") == NULL, "mistral normalized long tool_call_id to 9 chars");
+    PM_ASSERT(strstr(msrv.req_bodies[1], "PROTO_FILE_DATA_OK") != NULL, "mistral tool result sent");
+
+    proto_srv_t radsrv;
+    PM_ASSERT(start_proto_srv(&radsrv, 9, 2, fpath) == 0, "start radius srv");
+    pthread_create(&th, NULL, proto_srv_thread, &radsrv);
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1", radsrv.port);
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_PI_MESSAGES;
+    pcfg.base_url = url;
+    pcfg.model = "balanced";
+    pcfg.api_key_env = "PM_TEST_RESP_KEY";
+    pcfg.max_tokens = 256;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read radius") == 0, "radius prompt");
+    PM_ASSERT(ag.error_message == NULL && strcmp(ag.messages[ag.msg_count - 1].text, "Radius ok!") == 0, "radius pi-messages ok");
+    PM_ASSERT(ag.messages[ag.msg_count - 1].usage.total_tokens == 29, "radius usage");
+    pthread_join(th, NULL);
+    close(radsrv.listen_fd);
+    pm_agent_destroy(&ag);
+    PM_ASSERT(strcmp(radsrv.req_paths[0], "/v1/messages") == 0, "radius /messages path");
+    PM_ASSERT(strstr(radsrv.req_bodies[0], "\"context\":{") != NULL, "radius pi-messages context body");
+    PM_ASSERT(strstr(radsrv.req_bodies[1], "\"role\":\"toolResult\"") != NULL && strstr(radsrv.req_bodies[1], "PROTO_FILE_DATA_OK") != NULL, "radius toolResult sent");
+
+    unsetenv("PM_TEST_RESP_KEY");
+    rm_rf_dir(dir);
+    return 0;
+}
+
+static int test_protocols_google_vertex_and_bedrock_sigv4(void) {
+    char dir[] = "/tmp/pm-test-proto2-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp proto2");
+    char fpath[256];
+    snprintf(fpath, sizeof(fpath), "%s/g.txt", dir);
+    write_file_raw(fpath, "CLOUD_PROTO_OK\n", 15);
+
+    const char *orig_home = getenv("HOME");
+    char saved_home[512];
+    saved_home[0] = '\0';
+    if (orig_home) strncpy(saved_home, orig_home, sizeof(saved_home) - 1);
+    saved_home[sizeof(saved_home) - 1] = '\0';
+    setenv("HOME", dir, 1);
+    unsetenv("PI_CODING_AGENT_DIR");
+
+    proto_srv_t gsrv;
+    PM_ASSERT(start_proto_srv(&gsrv, 5, 2, fpath) == 0, "start google srv");
+    pthread_t th;
+    pthread_create(&th, NULL, proto_srv_thread, &gsrv);
+    setenv("PM_TEST_GOOG_KEY", "AIza_test_goog_01", 1);
+    char url[160];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1beta", gsrv.port);
+
+    pm_agent_t ag;
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_GOOGLE;
+    pcfg.base_url = url;
+    pcfg.model = "gemini-3.1-pro-preview";
+    pcfg.api_key_env = "PM_TEST_GOOG_KEY";
+    pcfg.max_tokens = 256;
+    pm_agent_config_t acfg;
+    memset(&acfg, 0, sizeof(acfg));
+    acfg.cwd = dir;
+    acfg.stream_fn = pm_provider_stream;
+    acfg.stream_ctx = &pcfg;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read google") == 0, "google prompt");
+    PM_ASSERT(ag.error_message == NULL && strcmp(ag.messages[ag.msg_count - 1].text, "Gemini ok!") == 0, "google stream + tool ok");
+    PM_ASSERT(strstr(ag.messages[1].text, "HIDDEN_THOUGHT") == NULL, "google thought part excluded from text");
+    PM_ASSERT(ag.messages[ag.msg_count - 1].usage.total_tokens == 51, "google usageMetadata");
+    pthread_join(th, NULL);
+    close(gsrv.listen_fd);
+    pm_agent_destroy(&ag);
+    PM_ASSERT(strcmp(gsrv.req_paths[0], "/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent?alt=sse") == 0, "google path");
+    PM_ASSERT(strcasestr(gsrv.req_headers[0], "x-goog-api-key: AIza_test_goog_01") != NULL, "google x-goog-api-key header");
+    PM_ASSERT(strstr(gsrv.req_bodies[1], "\"functionResponse\"") != NULL && strstr(gsrv.req_bodies[1], "CLOUD_PROTO_OK") != NULL, "google functionResponse sent");
+
+    char adc_path[320];
+    snprintf(adc_path, sizeof(adc_path), "%s/adc.json", dir);
+    write_test_file(adc_path, "{\"type\":\"authorized_user\",\"client_id\":\"cid_t\",\"client_secret\":\"csec_t\",\"refresh_token\":\"rtok_t\"}");
+    proto_srv_t tok_srv, vx_srv;
+    PM_ASSERT(start_proto_srv(&tok_srv, 60, 1, NULL) == 0, "start adc token srv");
+    PM_ASSERT(start_proto_srv(&vx_srv, 5, 1, fpath) == 0, "start vertex srv");
+    pthread_t th_tok, th_vx;
+    pthread_create(&th_tok, NULL, proto_srv_thread, &tok_srv);
+    pthread_create(&th_vx, NULL, proto_srv_thread, &vx_srv);
+    char tok_url[128];
+    snprintf(tok_url, sizeof(tok_url), "http://127.0.0.1:%d/token", tok_srv.port);
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d", vx_srv.port);
+    setenv("PM_VERTEX_TOKEN_URL", tok_url, 1);
+    setenv("GOOGLE_APPLICATION_CREDENTIALS", adc_path, 1);
+    setenv("GOOGLE_CLOUD_PROJECT", "my-gcp-proj", 1);
+    setenv("GOOGLE_CLOUD_LOCATION", "us-central1", 1);
+    unsetenv("GOOGLE_CLOUD_API_KEY");
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_VERTEX;
+    pcfg.provider_name = "google-vertex";
+    pcfg.base_url = url;
+    pcfg.model = "gemini-2.5-pro";
+    pcfg.max_tokens = 256;
+    pm_message_t um = pm_msg_user("hello vertex");
+    pm_message_t vm = pm_provider_stream(&um, 1, NULL, NULL, NULL, &pcfg);
+    pm_msg_free(&vm);
+    pthread_join(th_tok, NULL);
+    pthread_join(th_vx, NULL);
+    close(tok_srv.listen_fd);
+    close(vx_srv.listen_fd);
+    PM_ASSERT(strstr(tok_srv.req_bodies[0], "refresh_token=rtok_t") != NULL, "vertex adc refresh posted");
+    PM_ASSERT(strcmp(vx_srv.req_paths[0], "/v1/projects/my-gcp-proj/locations/us-central1/publishers/google/models/gemini-2.5-pro:streamGenerateContent?alt=sse") == 0, "vertex adc path exact");
+    PM_ASSERT(strcasestr(vx_srv.req_headers[0], "Authorization: Bearer adc_fresh_tok_77") != NULL, "vertex adc bearer header");
+    unsetenv("PM_VERTEX_TOKEN_URL");
+    unsetenv("GOOGLE_APPLICATION_CREDENTIALS");
+    unsetenv("GOOGLE_CLOUD_PROJECT");
+    unsetenv("GOOGLE_CLOUD_LOCATION");
+
+    pm_sigv4_req_t sreq;
+    pm_sigv4_out_t sout;
+    memset(&sreq, 0, sizeof(sreq));
+    sreq.method = "POST";
+    sreq.host = "bedrock-runtime.us-east-1.amazonaws.com";
+    sreq.canonical_uri = "/model/anthropic.claude/converse-stream";
+    sreq.body = "{}";
+    sreq.body_len = 2;
+    sreq.region = "us-east-1";
+    sreq.service = "bedrock";
+    sreq.access_key = "AKIAIOSFODNN7EXAMPLE";
+    sreq.secret_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
+    sreq.amz_date = "20261231T000000Z";
+    PM_ASSERT(pm_aws_sigv4_sign(&sreq, &sout) == 0, "sigv4 sign ok");
+    PM_ASSERT(strcmp(sout.payload_sha256, "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a") == 0, "sigv4 sha256('{}') exact");
+    PM_ASSERT(strstr(sout.auth_header, "Authorization: AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261231/us-east-1/bedrock/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=") != NULL, "sigv4 auth header format exact");
+
+    char aws_dir[320], aws_creds[360];
+    snprintf(aws_dir, sizeof(aws_dir), "%s/.aws", dir);
+    mkdir(aws_dir, 0700);
+    snprintf(aws_creds, sizeof(aws_creds), "%s/credentials", aws_dir);
+    write_test_file(aws_creds, "[testprof]\naws_access_key_id = AKIA_PROF_KEY\naws_secret_access_key = secret_prof_val\naws_session_token = sess_tok_99\n");
+    setenv("AWS_PROFILE", "testprof", 1);
+    setenv("AWS_REGION", "us-west-2", 1);
+    unsetenv("AWS_ACCESS_KEY_ID");
+    unsetenv("AWS_SECRET_ACCESS_KEY");
+    unsetenv("AWS_BEARER_TOKEN_BEDROCK");
+
+    proto_srv_t bsrv;
+    PM_ASSERT(start_proto_srv(&bsrv, 8, 2, fpath) == 0, "start bedrock srv");
+    pthread_create(&th, NULL, proto_srv_thread, &bsrv);
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d", bsrv.port);
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_BEDROCK;
+    pcfg.provider_name = "amazon-bedrock";
+    pcfg.base_url = url;
+    pcfg.model = "us.anthropic.claude:0";
+    pcfg.max_tokens = 256;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read bedrock") == 0, "bedrock sigv4 prompt");
+    PM_ASSERT(ag.error_message == NULL && strcmp(ag.messages[ag.msg_count - 1].text, "Bedrock ok!") == 0, "bedrock eventstream + tool ok");
+    PM_ASSERT(ag.messages[ag.msg_count - 1].usage.total_tokens == 42, "bedrock metadata usage");
+    pthread_join(th, NULL);
+    close(bsrv.listen_fd);
+    pm_agent_destroy(&ag);
+    PM_ASSERT(strcmp(bsrv.req_paths[0], "/model/us.anthropic.claude%3A0/converse-stream") == 0, "bedrock url-encoded model path");
+    PM_ASSERT(strcasestr(bsrv.req_headers[0], "Authorization: AWS4-HMAC-SHA256 Credential=AKIA_PROF_KEY/") != NULL, "bedrock SigV4 profile credential header");
+    PM_ASSERT(strcasestr(bsrv.req_headers[0], "x-amz-security-token: sess_tok_99") != NULL, "bedrock session token header");
+    PM_ASSERT(strstr(bsrv.req_bodies[1], "\"toolResult\"") != NULL && strstr(bsrv.req_bodies[1], "CLOUD_PROTO_OK") != NULL, "bedrock toolResult sent");
+
+    pm_msg_free(&um);
+    unsetenv("AWS_PROFILE");
+    unsetenv("AWS_REGION");
+    unsetenv("PM_TEST_GOOG_KEY");
+    if (saved_home[0]) setenv("HOME", saved_home, 1);
+    else unsetenv("HOME");
+    rm_rf_dir(dir);
+    return 0;
+}
+
 int pm_run_all_tests(void) {
     g_tests_run = 0;
     g_tests_failed = 0;
@@ -2540,6 +3004,8 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_fast_tool_dispatch_parity);
     RUN_TEST(test_auth_storage_lock_and_resolution);
     RUN_TEST(test_tui_login_logout_masked_and_loopback);
+    RUN_TEST(test_protocols_responses_azure_mistral_radius);
+    RUN_TEST(test_protocols_google_vertex_and_bedrock_sigv4);
     printf("pi-metal tests: %d passed, %d failed\n", g_tests_run - g_tests_failed, g_tests_failed);
     return g_tests_failed == 0 ? 0 : 1;
 }

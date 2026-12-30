@@ -34,6 +34,9 @@ $(BUILD)/pm_prov_blob_z.inc: src/asm/pack_prov.py | $(BUILD)
 $(BUILD)/pm_auth_blob_z.inc: src/asm/pack_auth.py | $(BUILD)
 	python3 src/asm/pack_auth.py $@
 
+$(BUILD)/pm_proto_blob_z.inc: src/asm/pack_proto.py | $(BUILD)
+	python3 src/asm/pack_proto.py $@
+
 $(BUILD)/pm_tools_blob_z.inc: src/asm/pack_tools.py | $(BUILD)
 	python3 src/asm/pack_tools.py $@
 
@@ -44,6 +47,9 @@ $(BUILD)/asm_pm_provider.o: src/asm/pm_provider.S $(BUILD)/pm_prov_blob_z.inc in
 	$(CC) $(ASFLAGS) -c $< -o $@
 
 $(BUILD)/asm_pm_auth.o: src/asm/pm_auth.S $(BUILD)/pm_auth_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+$(BUILD)/asm_pm_proto.o: src/asm/pm_proto.S $(BUILD)/pm_proto_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
 $(BUILD)/asm_pm_tools.o: src/asm/pm_tools.S $(BUILD)/pm_tools_blob_z.inc include/pm_asm_abi.inc | $(BUILD)

@@ -785,10 +785,25 @@ Llsp_enter:
     stp xzr, xzr, [x19, #TS_INLEN]
     mov w9, #1
     str w9, [x21, #(TL_CRED + OFF_AC_TYPE)]
+    tst w22, #PM_PFLAG_CLOUD_V
+    b.eq Llsp_no_meth
+    mov w9, #4
+    str w9, [x19, #TS_PICK_ON]
+    mov w9, #3
+    str w9, [x21, #TL_MCNT]
+    str w9, [x19, #TS_PICK_CNT]
+    str wzr, [x19, #TS_PICK_SEL]
+    str wzr, [x19, #TS_PICK_SCROLL]
+    strb wzr, [x19, #TS_PICK_Q]
+    str wzr, [x19, #TS_PICK_QLEN]
+    b Llsp_ret
+Llsp_no_meth:
     mov w9, #5
     str w9, [x19, #TS_PICK_ON]
     add x9, x21, #(TL_PROV + OFF_PM_NAME)
     str x9, [sp, #0]
+    cmp w23, #4
+    b.eq Llsp_ask_key
     tst w22, #PM_PFLAG_EXTRA_URL_V
     b.eq Llsp_ask_key
     str wzr, [x21, #TL_MASK]
@@ -807,6 +822,77 @@ Llsp_ask_key:
     add x2, x2, Ls_lg_p_key@PAGEOFF
     bl _snprintf
 Llsp_ret:
+    b _pm_ep_24
+
+.p2align 2
+l_login_pick_method:
+    mov x9, x30
+    bl _pm_pro_24m
+    sub sp, sp, #32
+    bl l_login_ensure
+    mov x21, x0
+    str w20, [x21, #TL_METH]
+    str wzr, [x21, #TL_STEP]
+    add x0, x21, #TL_CRED
+    bl _pm_auth_zero_cred
+    mov w9, #1
+    str w9, [x21, #(TL_CRED + OFF_AC_TYPE)]
+    add x0, x19, #TS_INBUF
+    mov w1, #1024
+    bl _pm_zero
+    stp xzr, xzr, [x19, #TS_INLEN]
+    ldr w22, [x21, #(TL_PROV + OFF_PM_KIND)]
+    mov w9, #5
+    str w9, [x19, #TS_PICK_ON]
+    add x9, x21, #(TL_PROV + OFF_PM_NAME)
+    str x9, [sp, #0]
+    cmp w22, #8
+    b.eq Llpm_br
+    cmp w20, #0
+    b.ne Llpm_vx_proj
+    mov w9, #1
+    str w9, [x21, #TL_MASK]
+    add x0, x21, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_key@PAGE
+    add x2, x2, Ls_lg_p_key@PAGEOFF
+    bl _snprintf
+    b _pm_ep_24
+Llpm_vx_proj:
+    str wzr, [x21, #TL_MASK]
+    add x0, x21, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_vproj@PAGE
+    add x2, x2, Ls_lg_p_vproj@PAGEOFF
+    bl _snprintf
+    b _pm_ep_24
+Llpm_br:
+    cbz w20, Llpm_br0
+    cmp w20, #1
+    b.eq Llpm_br1
+    str wzr, [x21, #TL_MASK]
+    add x0, x21, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_brch@PAGE
+    add x2, x2, Ls_lg_p_brch@PAGEOFF
+    bl _snprintf
+    b _pm_ep_24
+Llpm_br0:
+    mov w9, #1
+    str w9, [x21, #TL_MASK]
+    add x0, x21, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_brtok@PAGE
+    add x2, x2, Ls_lg_p_brtok@PAGEOFF
+    bl _snprintf
+    b _pm_ep_24
+Llpm_br1:
+    str wzr, [x21, #TL_MASK]
+    add x0, x21, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_brpf@PAGE
+    add x2, x2, Ls_lg_p_brpf@PAGEOFF
+    bl _snprintf
     b _pm_ep_24
 
 .p2align 2
@@ -832,6 +918,11 @@ l_login_on_input:
     stp xzr, xzr, [x19, #TS_INLEN]
     ldr w22, [x20, #(TL_PROV + OFF_PM_FLAGS)]
     ldr w23, [x20, #TL_STEP]
+    ldr w25, [x20, #(TL_PROV + OFF_PM_KIND)]
+    tst w22, #PM_PFLAG_CLOUD_V
+    b.ne Lloi_cloud
+    cmp w25, #4
+    b.eq Lloi_azure
     tst w22, #PM_PFLAG_EXTRA_URL_V
     b.ne Lloi_llama
     cbnz w23, Lloi_step_gt0
@@ -936,6 +1027,182 @@ Lloi_ll_s1:
     add x0, x20, #(TL_CRED + OFF_AC_KEY)
     mov w2, #511
     bl _strncpy
+    b Lloi_save
+Lloi_azure:
+    cbnz w23, Lloi_az_s1
+    cbz x21, Lloi_empty_err
+    add x0, x20, #(TL_CRED + OFF_AC_KEY)
+    add x1, sp, #32
+    mov w2, #511
+    bl _strncpy
+    mov w9, #1
+    str w9, [x20, #TL_STEP]
+    str wzr, [x20, #TL_MASK]
+    add x0, x20, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_azurl@PAGE
+    add x2, x2, Ls_lg_p_azurl@PAGEOFF
+    bl _snprintf
+    b Lloi_zret
+Lloi_az_s1:
+    cbz x21, Lloi_save
+    add x0, sp, #32
+    adrp x1, Ls_http_pfx@PAGE
+    add x1, x1, Ls_http_pfx@PAGEOFF
+    mov w2, #4
+    bl _strncmp
+    adrp x1, Ls_env_azurl@PAGE
+    add x1, x1, Ls_env_azurl@PAGEOFF
+    adrp x9, Ls_env_azres@PAGE
+    add x9, x9, Ls_env_azres@PAGEOFF
+    cmp w0, #0
+    csel x1, x1, x9, eq
+    add x24, x20, #(TL_CRED + OFF_AC_ENV)
+    add x0, x24, #OFF_AE_NAME
+    mov w2, #47
+    bl _strncpy
+    add x0, x24, #OFF_AE_VAL
+    add x1, sp, #32
+    mov w2, #207
+    bl _strncpy
+    mov w9, #1
+    str w9, [x20, #(TL_CRED + OFF_AC_ENV_CNT)]
+    b Lloi_save
+Lloi_cloud:
+    ldr w24, [x20, #TL_METH]
+    cmp w25, #8
+    b.eq Lloi_br
+    cbz w24, Lloi_vx_ak
+    cbz w23, Lloi_vx_s0
+    cmp w23, #1
+    b.eq Lloi_vx_s1
+    cbz x21, Lloi_empty_err
+    add x9, x20, #(TL_CRED + OFF_AC_ENV + 2 * SZ_PM_AUTH_ENV)
+    add x0, x9, #OFF_AE_NAME
+    adrp x1, Ls_env_gac@PAGE
+    add x1, x1, Ls_env_gac@PAGEOFF
+    mov w2, #47
+    bl _strncpy
+    add x9, x20, #(TL_CRED + OFF_AC_ENV + 2 * SZ_PM_AUTH_ENV)
+    add x0, x9, #OFF_AE_VAL
+    add x1, sp, #32
+    mov w2, #207
+    bl _strncpy
+    mov w9, #3
+    str w9, [x20, #(TL_CRED + OFF_AC_ENV_CNT)]
+    b Lloi_save
+Lloi_vx_ak:
+    cbz x21, Lloi_empty_err
+    add x0, x20, #(TL_CRED + OFF_AC_KEY)
+    add x1, sp, #32
+    mov w2, #511
+    bl _strncpy
+    b Lloi_save
+Lloi_vx_s0:
+    cbz x21, Lloi_empty_err
+    add x9, x20, #(TL_CRED + OFF_AC_ENV)
+    add x0, x9, #OFF_AE_NAME
+    adrp x1, Ls_env_vproj@PAGE
+    add x1, x1, Ls_env_vproj@PAGEOFF
+    mov w2, #47
+    bl _strncpy
+    add x9, x20, #(TL_CRED + OFF_AC_ENV)
+    add x0, x9, #OFF_AE_VAL
+    add x1, sp, #32
+    mov w2, #207
+    bl _strncpy
+    mov w9, #1
+    str w9, [x20, #(TL_CRED + OFF_AC_ENV_CNT)]
+    str w9, [x20, #TL_STEP]
+    str wzr, [x20, #TL_MASK]
+    add x0, x20, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_vloc@PAGE
+    add x2, x2, Ls_lg_p_vloc@PAGEOFF
+    bl _snprintf
+    b Lloi_zret
+Lloi_vx_s1:
+    cbz x21, Lloi_empty_err
+    add x9, x20, #(TL_CRED + OFF_AC_ENV + SZ_PM_AUTH_ENV)
+    add x0, x9, #OFF_AE_NAME
+    adrp x1, Ls_env_vloc@PAGE
+    add x1, x1, Ls_env_vloc@PAGEOFF
+    mov w2, #47
+    bl _strncpy
+    add x9, x20, #(TL_CRED + OFF_AC_ENV + SZ_PM_AUTH_ENV)
+    add x0, x9, #OFF_AE_VAL
+    add x1, sp, #32
+    mov w2, #207
+    bl _strncpy
+    mov w9, #2
+    str w9, [x20, #(TL_CRED + OFF_AC_ENV_CNT)]
+    cmp w24, #2
+    b.ne Lloi_save
+    mov w9, #2
+    str w9, [x20, #TL_STEP]
+    str wzr, [x20, #TL_MASK]
+    add x0, x20, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_gac@PAGE
+    add x2, x2, Ls_lg_p_gac@PAGEOFF
+    bl _snprintf
+    b Lloi_zret
+Lloi_br:
+    cmp w24, #2
+    b.eq Lloi_save
+    cbz w23, Lloi_br_s0
+    cbz x21, Lloi_save
+    ldr w9, [x20, #(TL_CRED + OFF_AC_ENV_CNT)]
+    mov w10, #SZ_PM_AUTH_ENV
+    add x11, x20, #(TL_CRED + OFF_AC_ENV)
+    madd x11, x9, x10, x11
+    str x11, [sp, #16]
+    add x0, x11, #OFF_AE_NAME
+    adrp x1, Ls_env_awsreg@PAGE
+    add x1, x1, Ls_env_awsreg@PAGEOFF
+    mov w2, #47
+    bl _strncpy
+    ldr x11, [sp, #16]
+    add x0, x11, #OFF_AE_VAL
+    add x1, sp, #32
+    mov w2, #207
+    bl _strncpy
+    ldr w9, [x20, #(TL_CRED + OFF_AC_ENV_CNT)]
+    add w9, w9, #1
+    str w9, [x20, #(TL_CRED + OFF_AC_ENV_CNT)]
+    b Lloi_save
+Lloi_br_s0:
+    cbz x21, Lloi_empty_err
+    cbnz w24, Lloi_br_pf
+    add x0, x20, #(TL_CRED + OFF_AC_KEY)
+    add x1, sp, #32
+    mov w2, #511
+    bl _strncpy
+    b Lloi_br_askreg
+Lloi_br_pf:
+    add x9, x20, #(TL_CRED + OFF_AC_ENV)
+    add x0, x9, #OFF_AE_NAME
+    adrp x1, Ls_env_awspf@PAGE
+    add x1, x1, Ls_env_awspf@PAGEOFF
+    mov w2, #47
+    bl _strncpy
+    add x9, x20, #(TL_CRED + OFF_AC_ENV)
+    add x0, x9, #OFF_AE_VAL
+    add x1, sp, #32
+    mov w2, #207
+    bl _strncpy
+    mov w9, #1
+    str w9, [x20, #(TL_CRED + OFF_AC_ENV_CNT)]
+Lloi_br_askreg:
+    mov w9, #1
+    str w9, [x20, #TL_STEP]
+    str wzr, [x20, #TL_MASK]
+    add x0, x20, #TL_PROMPT
+    mov w1, #128
+    adrp x2, Ls_lg_p_brreg@PAGE
+    add x2, x2, Ls_lg_p_brreg@PAGEOFF
+    bl _snprintf
+    b Lloi_zret
 Lloi_save:
     add x0, sp, #32
     mov w1, #512
@@ -1029,9 +1296,18 @@ l_draw_picker:
     b Ldp_hdr_fmt
 Ldp_chk_h3:
     cmp w13, #3
-    b.ne Ldp_hdr_fmt
+    b.ne Ldp_chk_h4
     adrp x2, Ls_lo_hdr@PAGE
     add x2, x2, Ls_lo_hdr@PAGEOFF
+    b Ldp_hdr_fmt
+Ldp_chk_h4:
+    cmp w13, #4
+    b.ne Ldp_hdr_fmt
+    ldr x14, [x19, #TS_LOGIN_PTR]
+    add x14, x14, #(TL_PROV + OFF_PM_NAME)
+    str x14, [sp, #0]
+    adrp x2, Ls_mt_hdr@PAGE
+    add x2, x2, Ls_mt_hdr@PAGEOFF
 Ldp_hdr_fmt:
     add x0, sp, #32
     mov w1, #192
@@ -1098,6 +1374,8 @@ Ldp_dispatch:
     b.eq Ldp_row_login
     cmp w10, #3
     b.eq Ldp_row_logout
+    cmp w10, #4
+    b.eq Ldp_row_meth
     mov w13, #SZ_PM_ME
     madd x14, x12, x13, x27
     str x14, [sp, #240]
@@ -1228,6 +1506,52 @@ Ldp_row_logout:
     mov w1, #160
     adrp x2, Ls_lo_row@PAGE
     add x2, x2, Ls_lo_row@PAGEOFF
+    bl _snprintf
+    b Ldp_draw_row
+Ldp_row_meth:
+    ldr x13, [x19, #TS_LOGIN_PTR]
+    ldr w14, [x13, #(TL_PROV + OFF_PM_KIND)]
+    ldr w9, [sp, #236]
+    adrp x11, Ls_mt_br0@PAGE
+    add x11, x11, Ls_mt_br0@PAGEOFF
+    cmp w14, #8
+    b.eq Ldp_rm_br
+    adrp x11, Ls_mt_vx0@PAGE
+    add x11, x11, Ls_mt_vx0@PAGEOFF
+    cmp w9, #1
+    b.ne Ldp_rm_v2
+    adrp x11, Ls_mt_vx1@PAGE
+    add x11, x11, Ls_mt_vx1@PAGEOFF
+    b Ldp_rm_fmt
+Ldp_rm_v2:
+    cmp w9, #2
+    b.ne Ldp_rm_fmt
+    adrp x11, Ls_mt_vx2@PAGE
+    add x11, x11, Ls_mt_vx2@PAGEOFF
+    b Ldp_rm_fmt
+Ldp_rm_br:
+    cmp w9, #1
+    b.ne Ldp_rm_b2
+    adrp x11, Ls_mt_br1@PAGE
+    add x11, x11, Ls_mt_br1@PAGEOFF
+    b Ldp_rm_fmt
+Ldp_rm_b2:
+    cmp w9, #2
+    b.ne Ldp_rm_fmt
+    adrp x11, Ls_mt_br2@PAGE
+    add x11, x11, Ls_mt_br2@PAGEOFF
+Ldp_rm_fmt:
+    adrp x10, Ls_pk_arw@PAGE
+    add x10, x10, Ls_pk_arw@PAGEOFF
+    adrp x14, Ls_pk_sp@PAGE
+    add x14, x14, Ls_pk_sp@PAGEOFF
+    cmp w9, w26
+    csel x10, x10, x14, eq
+    stp x10, x11, [sp, #0]
+    add x0, sp, #48
+    mov w1, #160
+    adrp x2, Ls_mt_row@PAGE
+    add x2, x2, Ls_mt_row@PAGEOFF
     bl _snprintf
 Ldp_draw_row:
     ldr w9, [sp, #236]
@@ -1968,7 +2292,7 @@ l_render_state:
     str wzr, [sp, #396]
     ldr w9, [x19, #TS_PICK_ON]
     cbz w9, Lrs_bld
-    cmp w9, #4
+    cmp w9, #5
     b.hs Lrs_bld
     cmp w22, #12
     b.lo Lrs_bld
@@ -2916,7 +3240,7 @@ l_handle_byte:
 Lhb_norm:
     ldr w9, [x19, #TS_PICK_ON]
     cbz w9, Lhb_norm_ed
-    cmp w9, #4
+    cmp w9, #5
     b.lo Lhb_pick_key
 Lhb_norm_ed:
     cmp w20, #0x1b
@@ -3048,6 +3372,8 @@ Lhb_pk_ent:
     b.eq Lhb_pk_ent_lg
     cmp w21, #3
     b.eq Lhb_pk_ent_lo
+    cmp w21, #4
+    b.eq Lhb_pk_ent_mt
     ldr x13, [x19, #TS_CAT]
     ldr x13, [x13, #OFF_CAT_ENT]
     mov w14, #SZ_PM_ME
@@ -3059,6 +3385,11 @@ Lhb_pk_ent_lg:
     mov x0, x19
     mov w1, w12
     bl l_login_start_prov
+    b Lhb_ret
+Lhb_pk_ent_mt:
+    mov x0, x19
+    mov w1, w10
+    bl l_login_pick_method
     b Lhb_ret
 Lhb_pk_ent_lo:
     ldr x13, [x19, #TS_LOGIN_PTR]
@@ -3311,7 +3642,7 @@ Lhb_right:
 Lhb_up:
     ldr w9, [x19, #TS_PICK_ON]
     cbz w9, Lhb_up_ed
-    cmp w9, #4
+    cmp w9, #5
     b.lo Lhb_pk_up
     b Lhb_ret
 Lhb_up_ed:
@@ -3336,7 +3667,7 @@ Lhb_sc_up:
 Lhb_down:
     ldr w9, [x19, #TS_PICK_ON]
     cbz w9, Lhb_dn_ed
-    cmp w9, #4
+    cmp w9, #5
     b.lo Lhb_pk_dn
     b Lhb_ret
 Lhb_dn_ed:
@@ -3898,6 +4229,54 @@ Ls_lg_empty:
     .asciz "Input cannot be empty. Login cancelled."
 Ls_lg_canc:
     .asciz "Login cancelled."
+Ls_mt_hdr:
+    .asciz "Select method for %s (\xe2\x86\x91/\xe2\x86\x93 \xc2\xb7 enter \xc2\xb7 esc)"
+Ls_mt_row:
+    .asciz "%s%s"
+Ls_mt_br0:
+    .asciz "Bearer token"
+Ls_mt_br1:
+    .asciz "AWS profile"
+Ls_mt_br2:
+    .asciz "Existing AWS credential chain (IAM / env)"
+Ls_mt_vx0:
+    .asciz "Google Cloud API key"
+Ls_mt_vx1:
+    .asciz "Application Default Credentials (gcloud ADC)"
+Ls_mt_vx2:
+    .asciz "Service account / credentials JSON file"
+Ls_lg_p_azurl:
+    .asciz " Login to Azure \xc2\xb7 Enter base URL or resource name (optional \xc2\xb7 enter \xc2\xb7 esc) "
+Ls_lg_p_brtok:
+    .asciz " Login to %s \xc2\xb7 Enter Bedrock bearer token (masked \xc2\xb7 enter \xc2\xb7 esc) "
+Ls_lg_p_brpf:
+    .asciz " Login to %s \xc2\xb7 Enter AWS profile name (enter \xc2\xb7 esc) "
+Ls_lg_p_brreg:
+    .asciz " Login to Amazon Bedrock \xc2\xb7 Enter AWS region (blank for us-east-1 \xc2\xb7 enter \xc2\xb7 esc) "
+Ls_lg_p_brch:
+    .asciz " Login to %s \xc2\xb7 Ambient AWS chain (AWS_PROFILE / IAM) \xc2\xb7 press enter to save "
+Ls_lg_p_vproj:
+    .asciz " Login to %s \xc2\xb7 Enter Google Cloud project ID (enter \xc2\xb7 esc) "
+Ls_lg_p_vloc:
+    .asciz " Login to Google Vertex AI \xc2\xb7 Enter location (e.g. us-central1 \xc2\xb7 enter \xc2\xb7 esc) "
+Ls_lg_p_gac:
+    .asciz " Login to Google Vertex AI \xc2\xb7 Enter credentials JSON path (enter \xc2\xb7 esc) "
+Ls_http_pfx:
+    .asciz "http"
+Ls_env_azurl:
+    .asciz "AZURE_OPENAI_BASE_URL"
+Ls_env_azres:
+    .asciz "AZURE_OPENAI_RESOURCE_NAME"
+Ls_env_awspf:
+    .asciz "AWS_PROFILE"
+Ls_env_awsreg:
+    .asciz "AWS_REGION"
+Ls_env_vproj:
+    .asciz "GOOGLE_CLOUD_PROJECT"
+Ls_env_vloc:
+    .asciz "GOOGLE_CLOUD_LOCATION"
+Ls_env_gac:
+    .asciz "GOOGLE_APPLICATION_CREDENTIALS"
 Ls_def:
     .asciz "default"
 Ls_setfmt:

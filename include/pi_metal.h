@@ -879,6 +879,28 @@ void pm_auth_zero_cred(pm_auth_cred_t *cred);
 void pm_auth_reset_cmd_cache(void);
 
 typedef struct {
+    const char *method;
+    const char *host;
+    const char *canonical_uri;
+    const char *body;
+    size_t body_len;
+    const char *region;
+    const char *service;
+    const char *access_key;
+    const char *secret_key;
+    const char *session_token;
+    const char *amz_date;
+} pm_sigv4_req_t;
+
+typedef struct {
+    char amz_date[32];
+    char payload_sha256[72];
+    char auth_header[512];
+} pm_sigv4_out_t;
+
+int pm_aws_sigv4_sign(const pm_sigv4_req_t *req, pm_sigv4_out_t *out);
+
+typedef struct {
     pm_model_entry_t *entries;
     size_t count;
     size_t cap;
