@@ -1300,10 +1300,8 @@ add_bytes(
     ]),
 )
 
-add_cstr("OS_EMPTY", "")
 add_cstr("OS_B64URL", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 add_cstr("OS_HEX_LO", "0123456789abcdef")
-add_cstr("OS_HEX_HI", "0123456789ABCDEF")
 add_cstr("OS_LOCALHOST", "localhost")
 add_cstr("OS_LOOPBACK", "127.0.0.1")
 add_cstr("OS_HTTP_PFX", "http://")
@@ -1321,16 +1319,18 @@ add_cstr("OS_TENV_PORT", "PI_OAUTH_TEST_CALLBACK_PORT")
 add_cstr("OS_TENV_TIMEOUT", "PI_OAUTH_TEST_TIMEOUT_MS")
 add_cstr("OS_TENV_NOBROWSER", "PI_OAUTH_TEST_NO_BROWSER")
 add_cstr("OS_TENV_POLLMIN", "PI_OAUTH_TEST_POLL_MIN_MS")
-add_cstr("OS_PID_CODEX", "openai-codex")
-add_cstr("OS_PID_CODEX_DEV", "openai-codex-device")
-add_cstr("OS_PID_OPENAI", "openai")
-add_cstr("OS_PID_CHATGPT", "openai-chatgpt")
-add_cstr("OS_PID_XAI", "xai")
-add_cstr("OS_PID_KIMI", "kimi-coding")
-add_cstr("OS_PID_META", "meta")
-add_cstr("OS_PID_OPENROUTER", "openrouter")
-add_cstr("OS_PID_RADIUS", "radius")
-add_cstr("OS_PID_RADIUS_DEV", "radius-device")
+add_cstr_list("OS_PID_TBL", [
+    "openai-codex",
+    "openai-codex-device",
+    "openai",
+    "openai-chatgpt",
+    "xai",
+    "kimi-coding",
+    "meta",
+    "openrouter",
+    "radius",
+    "radius-device",
+])
 add_cstr("OS_HDR_FORM", "Content-Type: application/x-www-form-urlencoded")
 add_cstr("OS_HDR_JSON", "Content-Type: application/json")
 add_cstr("OS_HDR_ACCEPT", "Accept: application/json")
@@ -1410,7 +1410,6 @@ add_cstr("OS_P_CB_URL", "callback_url")
 add_cstr("OS_P_HANDOFF", "handoff")
 add_cstr("OS_P_URL", "url")
 add_cstr("OS_P_ERROR", "error")
-add_cstr("OS_P_ERR_DESC", "error_description")
 add_cstr("OS_JK_ACCESS", "access_token")
 add_cstr("OS_JK_REFRESH", "refresh_token")
 add_cstr("OS_JK_EXPIRES", "expires_in")
@@ -1429,13 +1428,17 @@ add_cstr("OS_JK_CODE", "code")
 add_cstr("OS_JK_API_KEY", "api_key")
 add_cstr("OS_JK_KEY", "key")
 add_cstr("OS_JK_AUTH_EP", "authorizationEndpoint")
-add_cstr("OS_ERR_PEND", "authorization_pending")
 add_cstr("OS_ERR_CODEX_PEND", "deviceauth_authorization_pending")
 add_cstr("OS_ERR_SLOW", "slow_down")
 add_cstr("OS_ERR_DENIED", "access_denied")
 add_cstr("OS_ERR_ADENIED", "authorization_denied")
-add_cstr("OS_ERR_EXPIRED", "expired_token")
-add_cstr("OS_ERR_INV_GRANT", "invalid_grant")
+add_cstr_list("OS_DEV_ERR_TBL", [
+    "authorization_pending",
+    "slow_down",
+    "access_denied",
+    "authorization_denied",
+    "expired_token",
+])
 add_cstr("OS_J_CID0", '{"client_id":')
 add_cstr("OS_J_DAI0", '{"device_auth_id":')
 add_cstr("OS_J_UC", ',"user_code":')
@@ -1598,7 +1601,6 @@ for pid, pname, dmod, burl, envk, kind, ctx_k, flags in AUTH_PROVIDERS:
 _atbl.append(0xFF)
 add_bytes("AS_PROV_TBL", bytes(_atbl))
 
-add_cstr("PS_EMPTY", "")
 add_cstr("PS_EOBJ", "{}")
 add_cstr("PS_LIBCURL", "/usr/lib/libcurl.4.dylib")
 add_cstr("PS_ANTH", "anthropic")
@@ -1608,7 +1610,6 @@ add_cstr("PS_ENV_OURL", "OPENAI_BASE_URL")
 add_cstr("PS_ENV_AKEY", "ANTHROPIC_API_KEY")
 add_cstr("PS_ENV_OKEY", "OPENAI_API_KEY")
 add_cstr_list("PS_ENV_LIST", ["ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"])
-add_cstr("PS_ENV_MOD", "PI_MODEL")
 add_cstr("PS_DEF_AURL", "https://api.anthropic.com")
 add_cstr("PS_DEF_OURL", "https://api.openai.com/v1")
 add_cstr("PS_DEF_AMOD", "claude-sonnet-4-20250514")
