@@ -1742,6 +1742,13 @@ static void strip_ansi_csi(const char *src, char *dst, size_t cap) {
     dst[j] = '\0';
 }
 
+static int test_native_commands(void) {
+    PM_ASSERT(pm_extension_dispatch("/probe hi") == NULL, "no discovery");
+    PM_ASSERT(pm_extension_load("build/probe.dylib") != 0, "reject relative path");
+    PM_ASSERT(pm_extension_load("/tmp/probe.js") != 0, "no scripts");
+    return 0;
+}
+
 static int test_tui_pi_layout_and_pty_ported(void) {
     int master_fd = -1;
     int slave_fd = -1;
@@ -1767,14 +1774,19 @@ static int test_tui_pi_layout_and_pty_ported(void) {
 
     char *cap = (char *)calloc(1, 65536);
     size_t clen = 0;
-    const char *steps[4] = {
+    char load[2048], path[1024];
+    PM_ASSERT(realpath("build/probe.dylib", path) != NULL, "fixture path");
+    snprintf(load, sizeof(load), "/trust-extension %s\r", path);
+    const char *steps[] = {
         NULL,
+        load,
+        "/probe two words\r",
         "hi\x1b[D\x1b[C\r",
         "\x0f/help\r",
         "/quit\r"
     };
-    int wait_ms[4] = { 160, 220, 180, 300 };
-    for (int s = 0; s < 4; s++) {
+    int wait_ms[] = { 160, 200, 180, 220, 180, 300 };
+    for (int s = 0; s < 6; s++) {
         if (steps[s]) {
             ssize_t w = write(master_fd, steps[s], strlen(steps[s]));
             (void)w;
@@ -1813,6 +1825,7 @@ static int test_tui_pi_layout_and_pty_ported(void) {
     PM_ASSERT(strstr(plain, "escape interrupt") != NULL, "header hints rendered");
     PM_ASSERT(strstr(cap, "\xe2\x96\x80") == NULL && strstr(cap, "\xe2\x96\x88") == NULL, "no legacy block glyphs");
     PM_ASSERT(strstr(cap, "228;138;122") == NULL && strstr(cap, "79;142;179") == NULL && strstr(cap, "234;182;93") == NULL, "no legacy emblem palette");
+    PM_ASSERT(strstr(plain, "PROBE_OK") != NULL, "native command received arguments");
     PM_ASSERT(strstr(plain, "EXACT_HI_OK") != NULL, "prompt text exact without trailing slash or leaked esc");
     PM_ASSERT(strstr(plain, "BAD_INPUT") == NULL, "no corrupted prompt input");
     PM_ASSERT(strstr(plain, "TRANSCRIPT") == NULL, "no old TRANSCRIPT box chrome");
@@ -2110,6 +2123,7 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_subagents_ported);
     RUN_TEST(test_subagent_bounded_and_abort_ported);
     RUN_TEST(test_tui_diff_ported);
+    RUN_TEST(test_native_commands);
     RUN_TEST(test_tui_pi_layout_and_pty_ported);
     RUN_TEST(test_catalog_grok_opencode_pi_and_model_switch);
     RUN_TEST(test_metal_gpu_parity);

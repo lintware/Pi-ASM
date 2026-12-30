@@ -61,7 +61,10 @@ $(BUILD)/bench_main.o: bench/bench_main.c include/pi_metal.h | $(BUILD)
 $(TARGET): $(ASM_OBJS)
 	$(CC) $^ $(LDFLAGS_PROD) -o $@
 
-$(TEST_BIN): $(ASM_LIB_OBJS) $(TEST_OBJS)
+$(BUILD)/probe.dylib: tests/probe.S | $(BUILD)
+	$(CC) -dynamiclib $< -o $@
+
+$(TEST_BIN): $(ASM_LIB_OBJS) $(TEST_OBJS) | $(BUILD)/probe.dylib
 	$(CC) $^ $(LDFLAGS_DEV) -o $@
 
 $(BENCH_BIN): $(ASM_LIB_OBJS) $(BENCH_OBJS)

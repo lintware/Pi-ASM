@@ -848,6 +848,17 @@ pm_tool_result_t pm_exec_subagent_tool(
 void pm_agent_bind_subagent_tool(pm_agent_t *agent, pm_subagent_tool_ctx_t *ctx);
 
 int pm_tui_run_interactive(const char *cwd, bool demo_subagents);
+/* Trusted dylib exports pm_extension_init_v1. Call register_command only
+ * during init with permanent names (1-63 ASCII letters, digits, '_' or '-').
+ * Zero means success; nonzero init rolls back registrations. Up to 32
+ * process-lifetime commands. TUI thread only, synchronous, non-reentrant.
+ * Args are borrowed for the call; return persistent text for a 511-byte notice. */
+typedef const char *(*pm_command_fn)(const char *args);
+typedef int (*pm_register_command_fn)(const char *name, pm_command_fn handler);
+int pm_extension_init_v1(pm_register_command_fn register_command);
+int pm_extension_load(const char *trusted_absolute_dylib_path);
+const char *pm_extension_dispatch(const char *slash_line);
+
 int pm_tui_run_interactive_cfg(const char *cwd, bool demo_subagents, pm_stream_fn stream_fn, void *stream_ctx, pm_subagent_tool_ctx_t *sub_ctx);
 pm_message_t pm_default_mock_stream(const pm_message_t *msgs, size_t cnt, pm_abort_signal_t *sig, void (*on_delta)(const char *, size_t, void *), void *dctx, void *ctx);
 
