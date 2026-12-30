@@ -2,13 +2,18 @@
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
+#include <util.h>
 
 static int g_tests_run = 0;
 static int g_tests_failed = 0;
@@ -1631,6 +1636,95 @@ static int test_fast_tool_dispatch_parity(void) {
     return 0;
 }
 
+static pm_message_t tui_pty_check_stream(
+    const pm_message_t *msgs, size_t cnt, pm_abort_signal_t *sig,
+    void (*on_delta)(const char *, size_t, void *), void *dctx, void *ctx)
+{
+    (void)sig; (void)ctx;
+    const char *ut = (cnt > 0 && msgs[cnt - 1].text) ? msgs[cnt - 1].text : "";
+    if (strcmp(ut, "hi") != 0) {
+        return pm_msg_assistant("BAD_INPUT", PM_STOP_STOP);
+    }
+    const char *rep = "EXACT_HI_OK";
+    if (on_delta) on_delta(rep, strlen(rep), dctx);
+    return pm_msg_assistant(rep, PM_STOP_STOP);
+}
+
+static int test_tui_pi_layout_and_pty_ported(void) {
+    int master_fd = -1;
+    int slave_fd = -1;
+    struct winsize ws;
+    memset(&ws, 0, sizeof(ws));
+    ws.ws_col = 120;
+    ws.ws_row = 36;
+    PM_ASSERT(openpty(&master_fd, &slave_fd, NULL, NULL, &ws) == 0, "openpty");
+
+    pid_t pid = fork();
+    PM_ASSERT(pid >= 0, "fork pty tui");
+    if (pid == 0) {
+        close(master_fd);
+        setsid();
+        dup2(slave_fd, 0);
+        dup2(slave_fd, 1);
+        dup2(slave_fd, 2);
+        if (slave_fd > 2) close(slave_fd);
+        int rc = pm_tui_run_interactive_cfg("/tmp", false, tui_pty_check_stream, NULL, NULL);
+        _exit(rc);
+    }
+    close(slave_fd);
+
+    char *cap = (char *)calloc(1, 65536);
+    size_t clen = 0;
+    const char *steps[4] = {
+        NULL,
+        "hi\x1b[D\x1b[C\r",
+        "\x0f/help\r",
+        "/quit\r"
+    };
+    int wait_ms[4] = { 160, 220, 180, 300 };
+    for (int s = 0; s < 4; s++) {
+        if (steps[s]) {
+            ssize_t w = write(master_fd, steps[s], strlen(steps[s]));
+            (void)w;
+        }
+        int elapsed = 0;
+        while (elapsed < wait_ms[s]) {
+            struct pollfd pfd;
+            pfd.fd = master_fd;
+            pfd.events = POLLIN;
+            pfd.revents = 0;
+            int pr = poll(&pfd, 1, 20);
+            if (pr > 0 && (pfd.revents & POLLIN)) {
+                char tmp[2048];
+                ssize_t nr = read(master_fd, tmp, sizeof(tmp));
+                if (nr <= 0) break;
+                if (clen + (size_t)nr < 65535) {
+                    memcpy(cap + clen, tmp, (size_t)nr);
+                    clen += (size_t)nr;
+                    cap[clen] = '\0';
+                }
+            }
+            elapsed += 20;
+        }
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    close(master_fd);
+
+    PM_ASSERT(WIFEXITED(status) && WEXITSTATUS(status) == 0, "tui exits cleanly on /quit");
+    PM_ASSERT(strstr(cap, "v1.4.0") != NULL, "pi header version rendered");
+    PM_ASSERT(strstr(cap, "escape interrupt") != NULL, "pi header hints rendered");
+    PM_ASSERT(strstr(cap, "EXACT_HI_OK") != NULL, "prompt text exact without trailing slash or leaked esc");
+    PM_ASSERT(strstr(cap, "BAD_INPUT") == NULL, "no corrupted prompt input");
+    PM_ASSERT(strstr(cap, "TRANSCRIPT") == NULL, "no old TRANSCRIPT box chrome");
+    PM_ASSERT(strstr(cap, "SUBAGENTS") == NULL, "no permanent SUBAGENTS sidebar");
+    PM_ASSERT(strstr(cap, "PROMPT") == NULL, "no old PROMPT box chrome");
+    PM_ASSERT(strstr(cap, "PI-ASM") == NULL, "no raw debug header");
+    PM_ASSERT(strstr(cap, "/200k (auto)") != NULL, "pi footer context stats rendered");
+    free(cap);
+    return 0;
+}
+
 int pm_run_all_tests(void) {
     g_tests_run = 0;
     g_tests_failed = 0;
@@ -1650,6 +1744,7 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_subagents_ported);
     RUN_TEST(test_subagent_bounded_and_abort_ported);
     RUN_TEST(test_tui_diff_ported);
+    RUN_TEST(test_tui_pi_layout_and_pty_ported);
     RUN_TEST(test_metal_gpu_parity);
     RUN_TEST(test_subagent_tool_ported);
     RUN_TEST(test_provider_anthropic_loopback);

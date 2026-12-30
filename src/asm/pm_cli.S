@@ -417,7 +417,7 @@ Lcli_chk_tui:
     cbz w0, Lcli_mk_ag
 Lcli_go_tui:
     mov x0, x19
-    mov w1, #1
+    mov w1, #0
     mov x2, x25
     mov x3, x26
     mov x4, #0

@@ -13,77 +13,6 @@ l_tpro:
     ret x11
 
 .p2align 2
-l_on_sigwinch:
-    adrp x9, Lg_winch@PAGE
-    add x9, x9, Lg_winch@PAGEOFF
-    mov w10, #1
-    str w10, [x9]
-    ret
-
-.p2align 2
-l_box22:
-    mov x0, x22
-    b l_draw_box_c
-
-.p2align 2
-l_draw_box_c:
-    adrp x9, l_tui_ro@PAGE
-    add x9, x9, l_tui_ro@PAGEOFF
-    add x7, x9, x6
-    add x9, x9, #8
-    ubfx w6, w5, #4, #4
-    and w5, w5, #15
-    ldr w5, [x9, x5, lsl #2]
-    ldr w6, [x9, x6, lsl #2]
-    b _pm_tui_draw_box
-
-.p2align 2
-l_draw_text_c:
-    cmp x5, #0
-    b.le Ldtc_r
-    sub sp, sp, #32
-    stp x29, x30, [sp, #16]
-    adrp x9, l_tui_ro@PAGE
-    add x9, x9, l_tui_ro@PAGEOFF
-    add x9, x9, #8
-    ubfx w10, w6, #8, #4
-    ubfx w7, w6, #4, #4
-    and w6, w6, #15
-    ldr w6, [x9, x6, lsl #2]
-    ldr w7, [x9, x7, lsl #2]
-    strh w10, [sp]
-    bl _pm_tui_draw_text
-    ldp x29, x30, [sp, #16]
-    add sp, sp, #32
-Ldtc_r:
-    ret
-
-.p2align 2
-l_tui_fmt_draw:
-    mov x9, x30
-    bl _pm_pro_24
-    sub sp, sp, #160
-    mov w19, w1
-    mov w20, w2
-    mov w21, w3
-    mov w23, w4
-    stp x5, x6, [sp, #0]
-    str x7, [sp, #16]
-    add x2, x28, w0, uxtw
-    add x0, sp, #32
-    mov w1, #128
-    bl _snprintf
-    sxtw x5, w0
-    mov x0, x22
-    mov w1, w19
-    mov w2, w20
-    mov w3, w21
-    add x4, sp, #32
-    mov w6, w23
-    bl l_draw_text_c
-    b _pm_ep_24
-
-.p2align 2
 l_emit_rgb:
     movz w9, #0xff00, lsl #16
     cmp w2, w9
@@ -208,8 +137,8 @@ _pm_tui_clear:
     cbz x2, Ltc_done
     ldr x5, [x0, #OFF_SCR_BACK]
     movz x3, #0x0020
-    movk x3, #0xf3f5, lsl #32
-    movk x3, #0x00f2, lsl #48
+    movk x3, #0xe0e1, lsl #32
+    movk x3, #0x00de, lsl #48
     mov w4, w1
     movk x4, #0x0001, lsl #48
 Ltc_loop:
@@ -217,6 +146,49 @@ Ltc_loop:
     subs x2, x2, #1
     b.ne Ltc_loop
 Ltc_done:
+    ret
+
+.globl _pm_tui_fill_row
+.p2align 2
+_pm_tui_fill_row:
+    ldp w3, w4, [x0, #OFF_SCR_COLS]
+    cmp w1, w4
+    b.hs Ltfr_done
+    cbz w3, Ltfr_done
+    umull x5, w1, w3
+    ldr x6, [x0, #OFF_SCR_BACK]
+    add x6, x6, x5, lsl #4
+    movz x7, #0x0020
+    movk x7, #0xe0e1, lsl #32
+    movk x7, #0x00de, lsl #48
+    mov w8, w2
+    movk x8, #0x0001, lsl #48
+Ltfr_l:
+    stp x7, x8, [x6], #16
+    subs w3, w3, #1
+    b.ne Ltfr_l
+Ltfr_done:
+    ret
+
+.globl _pm_tui_draw_hline
+.p2align 2
+_pm_tui_draw_hline:
+    ldp w4, w5, [x0, #OFF_SCR_COLS]
+    cmp w1, w5
+    b.hs Lthl_done
+    cbz w4, Lthl_done
+    umull x6, w1, w4
+    ldr x7, [x0, #OFF_SCR_BACK]
+    add x7, x7, x6, lsl #4
+    movz x8, #0x2500
+    bfi x8, x2, #32, #32
+    mov w9, w3
+    movk x9, #0x0001, lsl #48
+Lthl_l:
+    stp x8, x9, [x7], #16
+    subs w4, w4, #1
+    b.ne Lthl_l
+Lthl_done:
     ret
 
 .globl _pm_tui_put_cell
@@ -248,7 +220,7 @@ _pm_tui_draw_text:
     b.hs Ltdt_ret0
     cmp w1, w10
     b.hs Ltdt_ret0
-    ldrh w11, [sp]
+    ldrh w12, [sp]
     adds w3, w1, w3
     csinv w3, w3, wzr, cc
     cmp w3, w10
@@ -259,7 +231,7 @@ _pm_tui_draw_text:
     mov x24, x5
     mov w25, w6
     mov w26, w7
-    mov w27, w11
+    mov w27, w12
     mov x28, #0
 Ltdt_loop:
     cmp x28, x24
@@ -402,9 +374,27 @@ _pm_tui_draw_markdown_line:
     ldrb w11, [x4, #2]
     cmp w11, #0x60
     b.ne Ltdm_hdr
+    sub sp, sp, #32
+    stp x29, x30, [sp, #16]
+    adrp x11, l_tui_ro@PAGE
+    add x11, x11, l_tui_ro@PAGEOFF
+    ldr w6, [x11, #120]
+    strh wzr, [sp]
+    bl _pm_tui_draw_text
+    ldp x29, x30, [sp, #16]
+    add sp, sp, #32
+    ret
 Ltdm_cb:
-    mov w6, #0x051
-    b l_draw_text_c
+    sub sp, sp, #32
+    stp x29, x30, [sp, #16]
+    adrp x11, l_tui_ro@PAGE
+    add x11, x11, l_tui_ro@PAGEOFF
+    ldr w6, [x11, #16]
+    strh wzr, [sp]
+    bl _pm_tui_draw_text
+    ldp x29, x30, [sp, #16]
+    add sp, sp, #32
+    ret
 Ltdm_hdr:
     cmp x5, #2
     b.lo Ltdm_inl
@@ -415,7 +405,7 @@ Ltdm_hdr:
     stp x29, x30, [sp, #16]
     adrp x11, l_tui_ro@PAGE
     add x11, x11, l_tui_ro@PAGEOFF
-    ldr w6, [x11, #40]
+    ldr w6, [x11, #24]
     mov w12, #1
     strh w12, [sp]
     bl _pm_tui_draw_text
@@ -434,6 +424,27 @@ Ltdm_inl:
     mov w25, w7
     mov x26, #0
     mov w27, #0
+    cmp x24, #2
+    b.lo Ltdm_loop
+    ldrb w9, [x23]
+    cmp w9, #0x2d
+    b.eq Ltdm_chk_sp
+    cmp w9, #0x2a
+    b.ne Ltdm_loop
+Ltdm_chk_sp:
+    ldrb w9, [x23, #1]
+    cmp w9, #0x20
+    b.ne Ltdm_loop
+    mov x0, x19
+    mov w1, w20
+    mov w2, w21
+    mov w3, #0x2022
+    ldr w4, [x28, #12]
+    mov w5, w25
+    mov w6, #0
+    bl _pm_tui_put_cell
+    add w20, w20, #1
+    add x26, x26, #1
 Ltdm_loop:
     cmp x26, x24
     b.hs Ltdm_done
@@ -467,13 +478,9 @@ Ltdm_dec:
     add x26, x26, x0
     ldr w3, [sp]
     mov w5, w25
-    ldr w4, [x28, #44]
-    ldr w9, [x28, #40]
-    tst w27, #1
-    csel w4, w9, w4, ne
+    ldr w4, [x28, #40]
     tbz w27, #1, Ltdm_put
     ldr w4, [x28, #12]
-    ldr w5, [x28, #28]
 Ltdm_put:
     mov x0, x19
     mov w1, w20
@@ -495,9 +502,15 @@ _pm_tui_draw_subagent_grid:
     mov w23, w4
     mov x24, x5
     mov x25, x6
-    mov w5, #0x67
-    mov w6, #117
-    bl l_draw_box_c
+    mov x0, x19
+    mov w1, w20
+    mov w2, w21
+    mov w3, w22
+    mov w4, w23
+    ldr w5, [x28, #36]
+    ldr w6, [x28, #32]
+    add x7, x28, #124
+    bl _pm_tui_draw_box
     cmp w22, #6
     b.lo Ltsg_done
     cmp w23, #4
@@ -718,408 +731,12 @@ Ltde_fin:
     str x9, [x19, #OFF_SCR_FRAMES]
     b _pm_ep_28
 
-.globl _pm_tui_run_interactive
-.p2align 2
-_pm_tui_run_interactive:
-    adrp x2, _pm_default_mock_stream@GOTPAGE
-    ldr x2, [x2, _pm_default_mock_stream@GOTPAGEOFF]
-    mov x3, #0
-    mov x4, #0
-    b _pm_tui_run_interactive_cfg
-
-.globl _pm_tui_run_interactive_cfg
-.p2align 2
-_pm_tui_run_interactive_cfg:
-    mov x9, x30
-    bl l_tpro
-    sub sp, sp, #1056
-    and w25, w20, #0xff
-    mov x23, x4
-    mov w0, #1
-    bl _isatty
-    cbz w0, Ltri_notty
-    mov w0, #0
-    add x1, sp, #32
-    bl _tcgetattr
-    cbnz w0, Ltri_notty
-    add x0, sp, #112
-    add x1, sp, #32
-    mov w2, #SIZEOF_TERMIOS
-    bl _memcpy
-    ldr x9, [sp, #(112 + OFF_TERMIOS_LFLAG)]
-    mov w10, #0x588
-    bic x9, x9, x10
-    str x9, [sp, #(112 + OFF_TERMIOS_LFLAG)]
-    ldr x9, [sp, #(112 + OFF_TERMIOS_IFLAG)]
-    bic x9, x9, #0x300
-    str x9, [sp, #(112 + OFF_TERMIOS_IFLAG)]
-    strh wzr, [sp, #(112 + OFF_TERMIOS_CC + SYS_VMIN)]
-    mov w0, #0
-    mov w1, #SYS_TCSAFLUSH
-    add x2, sp, #112
-    bl _tcsetattr
-    mov w0, #SYS_SIGWINCH
-    adrp x1, l_on_sigwinch@PAGE
-    add x1, x1, l_on_sigwinch@PAGEOFF
-    bl _signal
-    add x0, sp, #192
-    mov w1, #100
-    mov w2, #30
-    bl _pm_tui_screen_init
-    bl l_on_sigwinch
-    add x0, sp, #304
-    mov x1, #752
-    bl _pm_zero
-    add x0, sp, #304
-    bl _pm_metal_init
-    cbnz x21, Ltri_hasfn
-    adrp x21, _pm_default_mock_stream@GOTPAGE
-    ldr x21, [x21, _pm_default_mock_stream@GOTPAGEOFF]
-Ltri_hasfn:
-    mov w0, #1
-    mov w1, #SZ_PM_AGENT
-    bl _calloc
-    mov x20, x0
-    str x19, [sp, #(448 + OFF_ACFG_CWD)]
-    str x21, [sp, #(448 + OFF_ACFG_STREAM)]
-    str x22, [sp, #(448 + OFF_ACFG_SCTX)]
-    adrp x26, _pm_provider_stream@GOTPAGE
-    ldr x26, [x26, _pm_provider_stream@GOTPAGEOFF]
-    cmp x21, x26
-    b.ne Ltri_aginit
-    cbz x22, Ltri_aginit
-    add x0, sp, #576
-    mov x1, x22
-    mov w2, #SZ_PM_PROV_CFG
-    bl _memcpy
-    add x9, x20, #OFF_AG_TOOLS
-    str x9, [sp, #(576 + OFF_PCFG_TOOLS)]
-    add x22, sp, #576
-    str x22, [sp, #(448 + OFF_ACFG_SCTX)]
-Ltri_aginit:
-    mov x0, x20
-    add x1, sp, #448
-    bl _pm_agent_init
-    add x0, x20, #OFF_AG_TOOLS
-    bl _pm_register_builtin_tools
-    mov x24, x21
-    cbz x23, Ltri_mkpool
-    ldr x21, [x23, #OFF_STCTX_POOL]
-    cbnz x21, Ltri_bind
-Ltri_mkpool:
-    mov x0, #0
-    bl _pm_subagent_pool_create
-    mov x21, x0
-    mov w9, #1
-    str w9, [sp, #1020]
-    cbnz x23, Ltri_bind
-    add x23, sp, #640
-    str x21, [x23, #OFF_STCTX_POOL]
-    stp x24, x22, [x23, #OFF_STCTX_SFN]
-    cmp x24, x26
-    csel x9, x22, xzr, eq
-    str x9, [x23, #OFF_STCTX_PCFG]
-Ltri_bind:
-    mov x0, x20
-    mov x1, x23
-    bl _pm_agent_bind_subagent_tool
-    add x22, sp, #192
-    mov x23, #0
-    mov x9, #32
-    cmp w25, #0
-    csel x24, x9, xzr, ne
-    mov w0, #1
-    add x1, x28, #154
-    mov w2, #18
-    bl _pm_write_all
-Ltri_loop:
-    cbz x24, Ltri_winch
-    mov x0, x21
-    mov x1, x19
-    add x2, x28, #152
-    mov x3, x24
-    adrp x4, _pm_default_mock_stream@GOTPAGE
-    ldr x4, [x4, _pm_default_mock_stream@GOTPAGEOFF]
-    add x5, sp, #1008
-    bl _pm_subagent_run_demo
-    str w0, [sp, #1016]
-    mov x24, #0
-Ltri_winch:
-    adrp x9, Lg_winch@PAGE
-    add x9, x9, Lg_winch@PAGEOFF
-    ldr w10, [x9]
-    cbz w10, Ltri_draw
-    str wzr, [x9]
-    add x10, sp, #992
-    str x10, [sp]
-    mov w0, #1
-    movz w1, #0x7468
-    movk w1, #0x4008, lsl #16
-    bl _ioctl
-    cbnz w0, Ltri_draw
-    ldrh w1, [sp, #(992 + OFF_WINSIZE_COL)]
-    ldrh w2, [sp, #(992 + OFF_WINSIZE_ROW)]
-    cbz w1, Ltri_draw
-    cbz w2, Ltri_draw
-    mov x0, x22
-    bl _pm_tui_screen_resize
-Ltri_draw:
-    mov x0, x22
-    ldr w1, [x28, #28]
-    bl _pm_tui_clear
-    ldp w25, w26, [x22, #OFF_SCR_COLS]
-    sub w27, w26, #5
-    cmp w26, #6
-    mov w10, #2
-    csel w27, w27, w10, hi
-    cmp w25, #90
-    mov w10, #28
-    csel w10, w10, wzr, hs
-    sub w11, w25, w10
-    sub w11, w11, #1
-    cmp w10, #0
-    csel w11, w11, w25, ne
-    str w10, [sp, #1024]
-    str w11, [sp, #1028]
-    ldr x0, [x22, #OFF_SCR_DTICKS]
-    bl _pm_ticks_to_ns
-    ldr d1, [x28]
-    fdiv d0, d0, d1
-    ldrb w9, [sp, #(304 + OFF_MINFO_AVAIL)]
-    add x5, sp, #(304 + OFF_MINFO_NAME)
-    add x11, x28, #147
-    cmp w9, #0
-    csel x5, x5, x11, ne
-    fmov x6, d0
-    ldr x7, [x22, #OFF_SCR_FRAMES]
-    mov w0, #186
-    mov w1, #0
-    mov w2, #0
-    mov w3, w25
-    mov w4, #0x161
-    bl l_tui_fmt_draw
-    mov w1, #0
-    mov w2, #1
-    ldr w3, [sp, #1028]
-    mov w4, w27
-    mov w5, #0x67
-    mov w6, #127
-    bl l_box22
-    sub w10, w27, #2
-    cmp w27, #2
-    csel w10, w10, wzr, hi
-    ldr x11, [x20, #OFF_AG_MSG_CNT]
-    sub x12, x11, x10
-    cmp x11, x10
-    csel x12, x12, xzr, hi
-    str x12, [sp, #1040]
-    str w10, [sp, #1036]
-    str wzr, [sp, #1032]
-Ltri_mloop:
-    ldr w9, [sp, #1032]
-    ldr w10, [sp, #1036]
-    cmp w9, w10
-    b.hs Ltri_sbox
-    ldr x11, [sp, #1040]
-    add x10, x11, x9
-    ldr x11, [x20, #OFF_AG_MSG_CNT]
-    cmp x10, x11
-    b.hs Ltri_sbox
-    ldr x12, [x20, #OFF_AG_MSGS]
-    mov w13, #SZ_PM_MSG
-    madd x14, x10, x13, x12
-    ldr w15, [x14, #OFF_MSG_ROLE]
-    cmp w15, #1
-    mov w6, #0x068
-    mov w15, #0x062
-    csel w6, w6, w15, eq
-    ldr w15, [sp, #1028]
-    sub w3, w15, #4
-    cmp w15, #4
-    csel w3, w3, wzr, hi
-    mov x0, x22
-    mov w1, #2
-    add w2, w9, #2
-    ldp x4, x5, [x14, #OFF_MSG_TEXT]
-    bl l_draw_text_c
-    ldr w9, [sp, #1032]
-    add w9, w9, #1
-    str w9, [sp, #1032]
-    b Ltri_mloop
-Ltri_sbox:
-    ldr w9, [sp, #1024]
-    cbz w9, Ltri_pbox
-    ldr w1, [sp, #1028]
-    add w1, w1, #1
-    mov w2, #1
-    mov w3, w9
-    mov w4, w27
-    mov w5, #0x67
-    mov w6, #117
-    bl l_box22
-    ldr w5, [sp, #1016]
-    ldr x6, [sp, #1008]
-    ldr w9, [sp, #1024]
-    ldr w10, [sp, #1028]
-    mov w0, #210
-    add w1, w10, #3
-    mov w2, #3
-    sub w3, w9, #4
-    mov w4, #0x162
-    bl l_tui_fmt_draw
-Ltri_pbox:
-    mov w1, #0
-    add w2, w27, #1
-    mov w3, w25
-    mov w4, #3
-    mov w5, #0x61
-    mov w6, #138
-    bl l_box22
-    mov x0, x22
-    mov w1, #2
-    add w2, w27, #2
-    mov w3, #2
-    add x4, x28, #145
-    mov w5, #2
-    mov w6, #0x161
-    bl l_draw_text_c
-    cmp w25, #6
-    b.ls Ltri_foot
-    mov x0, x22
-    mov w1, #4
-    add w2, w27, #2
-    sub w3, w25, #6
-    add x4, sp, #672
-    mov x5, x23
-    mov w6, #0x068
-    bl l_draw_text_c
-Ltri_foot:
-    ldp x5, x6, [x22, #OFF_SCR_DCELLS]
-    mov w0, #223
-    mov w1, #0
-    sub w2, w26, #1
-    mov w3, w25
-    mov w4, #0x050
-    bl l_tui_fmt_draw
-    mov x0, x22
-    bl _pm_tui_diff_and_emit
-    cbz x0, Ltri_poll
-    mov x2, x0
-    mov w0, #1
-    ldr x1, [x22, #(OFF_SCR_OUTBUF + OFF_BUF_DATA)]
-    bl _pm_write_all
-Ltri_poll:
-    mov w9, #SYS_POLLIN
-    str wzr, [sp, #1000]
-    str w9, [sp, #1004]
-    add x0, sp, #1000
-    mov w1, #1
-    mov w2, #50
-    bl _poll
-    cmp w0, #0
-    b.le Ltri_loop
-    mov w0, #0
-    add x1, sp, #928
-    mov w2, #64
-    bl _read
-    cmp x0, #0
-    b.le Ltri_cleanup
-    mov x25, x0
-    mov x26, #0
-Ltri_inloop:
-    cmp x26, x25
-    b.ge Ltri_loop
-    add x9, sp, #928
-    ldrb w27, [x9, x26]
-    cmp w27, #3
-    b.eq Ltri_cleanup
-    cmp w27, #27
-    b.eq Ltri_cleanup
-    cmp w27, #127
-    b.eq Ltri_bs
-    cmp w27, #8
-    b.eq Ltri_bs
-    cmp w27, #13
-    b.eq Ltri_enter
-    cmp w27, #10
-    b.eq Ltri_enter
-    sub w9, w27, #32
-    cmp w9, #95
-    b.hs Ltri_innext
-    cmp x23, #255
-    b.hs Ltri_innext
-    add x11, sp, #672
-    strb w27, [x11, x23]
-    add x23, x23, #1
-    b Ltri_innext
-Ltri_bs:
-    cbz x23, Ltri_innext
-    sub x23, x23, #1
-    b Ltri_innext
-Ltri_enter:
-    add x11, sp, #672
-    strb wzr, [x11, x23]
-    mov x0, x11
-    add x1, x28, #244
-    bl _strcmp
-    cbz w0, Ltri_cleanup
-    add x0, sp, #672
-    add x1, x28, #250
-    mov w2, #11
-    bl _strncmp
-    cbnz w0, Ltri_e_prompt
-    add x0, sp, #683
-    bl _atol
-    cmp x0, #1
-    mov w9, #1
-    csel x0, x9, x0, lt
-    cmp x0, #2048
-    mov w9, #2048
-    csel x24, x9, x0, gt
-    b Ltri_e_clr
-Ltri_e_prompt:
-    cbz x23, Ltri_e_clr
-    mov x0, x20
-    add x1, sp, #672
-    bl _pm_agent_prompt_text
-Ltri_e_clr:
-    mov x23, #0
-Ltri_innext:
-    add x26, x26, #1
-    b Ltri_inloop
-Ltri_cleanup:
-    mov w0, #1
-    add x1, x28, #172
-    mov w2, #14
-    bl _pm_write_all
-    mov w0, #0
-    mov w1, #SYS_TCSAFLUSH
-    add x2, sp, #32
-    bl _tcsetattr
-    mov x0, x20
-    bl _pm_agent_destroy
-    mov x0, x20
-    bl _free
-    ldr w9, [sp, #1020]
-    cbz w9, Ltri_des_scr
-    mov x0, x21
-    bl _pm_subagent_pool_destroy
-Ltri_des_scr:
-    mov x0, x22
-    bl _pm_tui_screen_destroy
-    mov w0, #0
-    b Ltri_ret
-Ltri_notty:
-    mov w0, #1
-Ltri_ret:
-    b _pm_ep_28
-
 .section __TEXT,__const
 .p2align 3
 l_tui_ro:
     .double 1000.0
-    .word 0x008b9099, 0x00ff8a3d, 0x0022c55e, 0x00ef4444, 0x00f59e0b
-    .word 0x0017181a, 0x001e2023, 0x0030333a, 0x00f2f3f5, 0x00b6bac1
+    .word 0x007e888e, 0x00a798d7, 0x0068b78d, 0x00ea7f81, 0x00cd9a22
+    .word 0x0017181a, 0x001e2023, 0x0030333a, 0x00dee0e1, 0x009da5a9
     .hword 0x250c, 0x2500, 0x2510, 0x2502, 0x0020, 0x2502, 0x2514, 0x2500, 0x2518
     .byte 0x2e, 0x2a, 0x2b, 0x21, 0x78
     .byte 0x31, 0x32, 0x33, 0x34, 0x37
@@ -1127,18 +744,6 @@ l_tui_ro:
     .asciz "\033[38;2;"
     .ascii "\033[?2026h\033[H"
     .ascii "\033[0m\033[?2026l"
+    .byte 0, 0, 0
+    .word 0x00768186
     .asciz "SUBAGENTS"
-    .asciz "TRANSCRIPT"
-    .asciz "PROMPT"
-    .ascii "> "
-    .asciz "NEON"
-    .asciz "w"
-    .ascii "\033[?1049h\033[?25l\033[2J"
-    .ascii "\033[?25h\033[?1049l"
-    .asciz " PI-ASM %s %.1fus F:%llu"
-    .asciz "%u ok %.2fms"
-    .asciz " Esc:quit D:%zu %zuB"
-    .asciz "/quit"
-    .asciz "/subagents "
-
-.zerofill __DATA,__bss,Lg_winch,4,2
