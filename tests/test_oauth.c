@@ -15,111 +15,6 @@ const char *pm_oauth_test_override(const char *name) {
     return getenv(name);
 }
 
-typedef void CURL;
-typedef struct curl_slist curl_slist;
-typedef CURL *(*fn_curl_init)(void);
-typedef int (*fn_curl_setopt)(CURL *, int, ...);
-typedef curl_slist *(*fn_curl_slist_append)(curl_slist *, const char *);
-typedef int (*fn_curl_perform)(CURL *);
-typedef int (*fn_curl_getinfo)(CURL *, int, ...);
-typedef void (*fn_curl_slist_free)(curl_slist *);
-typedef void (*fn_curl_cleanup)(CURL *);
-
-typedef struct {
-    int (*on_bytes)(const char *, size_t, void *);
-    void *ctx;
-    pm_abort_signal_t *sig;
-} stub_http_ctx_t;
-
-static size_t stub_write_cb(char *ptr, size_t size, size_t nmemb, void *userdata) {
-    stub_http_ctx_t *h = (stub_http_ctx_t *)userdata;
-    size_t n = size * nmemb;
-    if (h->sig && pm_is_aborted(h->sig)) return 0;
-    if (h->on_bytes && h->on_bytes(ptr, n, h->ctx) != 0) return 0;
-    return n;
-}
-
-static int stub_prog_cb(void *userdata, int64_t dlt, int64_t dln, int64_t ult, int64_t uln) {
-    (void)dlt;
-    (void)dln;
-    (void)ult;
-    (void)uln;
-    stub_http_ctx_t *h = (stub_http_ctx_t *)userdata;
-    return (h->sig && pm_is_aborted(h->sig)) ? 1 : 0;
-}
-
-__attribute__((weak)) int pm_http_stream(
-    const char *url,
-    const char *const *headers,
-    const char *body,
-    size_t body_len,
-    pm_abort_signal_t *sig,
-    int (*on_bytes)(const char *, size_t, void *),
-    void *ctx,
-    long *status,
-    char *err,
-    size_t err_cap) {
-    static void *lib = NULL;
-    static fn_curl_init c_init = NULL;
-    static fn_curl_setopt c_setopt = NULL;
-    static fn_curl_slist_append c_slist = NULL;
-    static fn_curl_perform c_perf = NULL;
-    static fn_curl_getinfo c_info = NULL;
-    static fn_curl_slist_free c_sfree = NULL;
-    static fn_curl_cleanup c_clean = NULL;
-    if (!lib) {
-        lib = dlopen("/usr/lib/libcurl.4.dylib", RTLD_LAZY);
-        if (!lib) return -1;
-        *(void **)&c_init = dlsym(lib, "curl_easy_init");
-        *(void **)&c_setopt = dlsym(lib, "curl_easy_setopt");
-        *(void **)&c_slist = dlsym(lib, "curl_slist_append");
-        *(void **)&c_perf = dlsym(lib, "curl_easy_perform");
-        *(void **)&c_info = dlsym(lib, "curl_easy_getinfo");
-        *(void **)&c_sfree = dlsym(lib, "curl_slist_free_all");
-        *(void **)&c_clean = dlsym(lib, "curl_easy_cleanup");
-    }
-    if (err && err_cap > 0) err[0] = '\0';
-    if (status) *status = 0;
-    if (!c_init || !url) return -1;
-    CURL *c = c_init();
-    if (!c) return -1;
-    curl_slist *hdrs = NULL;
-    if (headers) {
-        for (size_t i = 0; headers[i]; i++) {
-            hdrs = c_slist(hdrs, headers[i]);
-        }
-    }
-    stub_http_ctx_t h = {on_bytes, ctx, sig};
-    c_setopt(c, 10002, url);
-    c_setopt(c, 10018, "pi-asm/test");
-    if (hdrs) c_setopt(c, 10023, hdrs);
-    if (body) {
-        c_setopt(c, 47, 1L);
-        c_setopt(c, 10015, body);
-        c_setopt(c, 60, (long)body_len);
-    }
-    c_setopt(c, 20011, (void *)stub_write_cb);
-    c_setopt(c, 10001, &h);
-    c_setopt(c, 43, 0L);
-    c_setopt(c, 20219, (void *)stub_prog_cb);
-    c_setopt(c, 10057, &h);
-    c_setopt(c, 78, 10L);
-    c_setopt(c, 13, 15L);
-    c_setopt(c, 99, 1L);
-    c_setopt(c, 52, 0L);
-    int rc = c_perf(c);
-    long code = 0;
-    c_info(c, 2097154, &code);
-    if (status) *status = code;
-    c_clean(c);
-    if (hdrs) c_sfree(hdrs);
-    if (rc != 0) {
-        if (err && err_cap > 0) snprintf(err, err_cap, "curl %d", rc);
-        return -1;
-    }
-    return 0;
-}
-
 static int g_run = 0;
 static int g_fail = 0;
 
@@ -278,14 +173,15 @@ static void *mock_srv_thread(void *arg) {
         sscanf(buf, "%15s %511s", method, path);
         const char *body = hdr_end ? buf + hdr_end : "";
         int status = 200;
-        char rbody[8192];
-        rbody[0] = '\0';
-        s->handle(method, path, buf, body, &status, rbody, sizeof(rbody), s->ctx);
-        char resp[9216];
-        int rn = snprintf(resp, sizeof(resp),
+        char *rbody = (char *)calloc(1, 16384);
+        s->handle(method, path, buf, body, &status, rbody, 16384, s->ctx);
+        char *resp = (char *)malloc(17408);
+        int rn = snprintf(resp, 17408,
             "HTTP/1.1 %d OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s",
             status, strlen(rbody), rbody);
         (void)write(cfd, resp, (size_t)rn);
+        free(resp);
+        free(rbody);
         close(cfd);
     }
     return NULL;
@@ -422,18 +318,19 @@ static void handle_openai_mock(
         st->last_ua[i] = '\0';
     }
     if (strcmp(path, "/oauth/token") == 0) {
-        char jwt[2048];
+        char *jwt = (char *)malloc(12288);
         if (strstr(body, "grant_type=refresh_token")) {
-            make_codex_jwt("acct_refreshed_99", 0, jwt, sizeof(jwt));
+            make_codex_jwt("acct_refreshed_99", 0, jwt, 12288);
             snprintf(resp_body, resp_cap,
                 "{\"access_token\":\"%s\",\"refresh_token\":\"rt_new_codex\",\"expires_in\":3600}",
                 jwt);
         } else {
-            make_codex_jwt("acct_codex_42", st->oversized_token ? 900 : 0, jwt, sizeof(jwt));
+            make_codex_jwt("acct_codex_42", st->oversized_token ? 6400 : 0, jwt, 12288);
             snprintf(resp_body, resp_cap,
                 "{\"access_token\":\"%s\",\"refresh_token\":\"rt_codex_1\",\"expires_in\":3600}",
                 jwt);
         }
+        free(jwt);
         *status_out = 200;
         return;
     }
@@ -1354,7 +1251,6 @@ static int test_chatgpt_strict_guards_and_auth_json_roundtrip(void) {
 }
 
 int pm_run_oauth_tests(void) {
-    (void)pm_neon_sse_scan_line((const uint8_t *)"\n", 1);
     g_run = 0;
     g_fail = 0;
     RUN_OA(test_codex_browser_pkce_and_wrong_state_and_refresh);

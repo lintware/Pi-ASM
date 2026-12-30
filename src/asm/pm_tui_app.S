@@ -56,7 +56,7 @@
 .equ TL_OA_PTR, 536
 .equ TL_LO_IDS, 544
 .equ TL_CRED, 3616
-.equ SZ_TUI_LOGIN, 17712
+.equ SZ_TUI_LOGIN, 29648
 
 .equ OFF_TOA_MTX, 0
 .equ OFF_TOA_TH, 64
@@ -73,7 +73,7 @@
 .equ OFF_TOA_STATUS, 752
 .equ OFF_TOA_PASTE, 1008
 .equ OFF_TOA_CRED, 2032
-.equ SZ_TUI_OAUTH, 16128
+.equ SZ_TUI_OAUTH, 28064
 
 .equ VL_TEXT, 0
 .equ VL_LEN, 8
@@ -708,8 +708,9 @@ Lloc_ret:
 .p2align 2
 l_login_start_oauth:
     mov x9, x30
-    bl _pm_pro_22m
+    bl _pm_pro_24m
     sub sp, sp, #32
+    mov x22, x20
     mov x0, x19
     bl l_login_oauth_cleanup
     bl l_login_ensure
@@ -723,8 +724,10 @@ l_login_start_oauth:
     mov x0, x21
     mov x1, #0
     bl _pthread_mutex_init
-    add x0, x21, #OFF_TOA_PROV
     add x1, x20, #(TL_PROV + OFF_PM_ID)
+    cmp x22, #0
+    csel x1, x22, x1, ne
+    add x0, x21, #OFF_TOA_PROV
     mov w2, #47
     bl _strncpy
     adrp x9, l_oa_cb_show@PAGE
@@ -778,7 +781,7 @@ Llso_fail:
     add x2, x2, Ls_oa_fail@PAGEOFF
     bl l_set_notice
 Llso_ret:
-    b _pm_ep_22
+    b _pm_ep_24
 
 .p2align 2
 l_login_oauth_paste:
@@ -872,7 +875,7 @@ Llot_chk_done:
     bl _pthread_join
     str wzr, [x21, #OFF_TOA_ACTIVE]
     cbnz w23, Llot_err
-    add x0, x21, #OFF_TOA_PROV
+    add x0, x20, #(TL_PROV + OFF_PM_ID)
     add x1, x21, #OFF_TOA_CRED
     bl _pm_auth_write
     mov w24, w0
@@ -1188,15 +1191,12 @@ Llsp_enter:
 Llsp_chk_oa:
     tst w22, #PM_PFLAG_OAUTH_V
     b.eq Llsp_no_meth
-    tst w22, #PM_PFLAG_API_KEY_V
-    b.ne Llsp_oa_meth
-    mov x0, x19
-    bl l_login_start_oauth
-    b Llsp_ret
-Llsp_oa_meth:
     mov w9, #4
     str w9, [x19, #TS_PICK_ON]
     mov w9, #2
+    cmp w23, #9
+    mov w10, #3
+    csel w9, w10, w9, eq
     str w9, [x21, #TL_MCNT]
     str w9, [x19, #TS_PICK_CNT]
     str wzr, [x19, #TS_PICK_SEL]
@@ -1252,8 +1252,27 @@ l_login_pick_method:
     ldr w23, [x21, #(TL_PROV + OFF_PM_FLAGS)]
     tst w23, #PM_PFLAG_OAUTH_V
     b.eq Llpm_cloud
-    cbnz w20, Llpm_oa_key
+    cbnz w20, Llpm_oa_nz
     mov x0, x19
+    mov x1, #0
+    bl l_login_start_oauth
+    b _pm_ep_24
+Llpm_oa_nz:
+    tst w23, #PM_PFLAG_API_KEY_V
+    b.ne Llpm_oa_rad
+    mov x0, x19
+    adrp x1, Ls_id_codex_dev@PAGE
+    add x1, x1, Ls_id_codex_dev@PAGEOFF
+    bl l_login_start_oauth
+    b _pm_ep_24
+Llpm_oa_rad:
+    cmp w22, #9
+    b.ne Llpm_oa_key
+    cmp w20, #1
+    b.ne Llpm_oa_key
+    mov x0, x19
+    adrp x1, Ls_id_rad_dev@PAGE
+    add x1, x1, Ls_id_rad_dev@PAGEOFF
     bl l_login_start_oauth
     b _pm_ep_24
 Llpm_oa_key:
@@ -1979,6 +1998,33 @@ Ldp_row_meth:
     ldr w9, [sp, #236]
     tst w14, #PM_PFLAG_OAUTH_V
     b.eq Ldp_rm_cloud
+    tst w14, #PM_PFLAG_API_KEY_V
+    b.ne Ldp_rm_oa_api
+    adrp x11, Ls_mt_oa_br@PAGE
+    add x11, x11, Ls_mt_oa_br@PAGEOFF
+    adrp x12, Ls_mt_oa_dev@PAGE
+    add x12, x12, Ls_mt_oa_dev@PAGEOFF
+    cmp w9, #0
+    csel x11, x11, x12, eq
+    b Ldp_rm_fmt
+Ldp_rm_oa_api:
+    ldr w15, [x13, #(TL_PROV + OFF_PM_KIND)]
+    cmp w15, #9
+    b.ne Ldp_rm_oa2
+    adrp x11, Ls_mt_oa_br@PAGE
+    add x11, x11, Ls_mt_oa_br@PAGEOFF
+    cmp w9, #1
+    b.ne Ldp_rm_r2
+    adrp x11, Ls_mt_oa_dev@PAGE
+    add x11, x11, Ls_mt_oa_dev@PAGEOFF
+    b Ldp_rm_fmt
+Ldp_rm_r2:
+    cmp w9, #2
+    b.ne Ldp_rm_fmt
+    adrp x11, Ls_mt_oa1@PAGE
+    add x11, x11, Ls_mt_oa1@PAGEOFF
+    b Ldp_rm_fmt
+Ldp_rm_oa2:
     adrp x11, Ls_mt_oa0@PAGE
     add x11, x11, Ls_mt_oa0@PAGEOFF
     adrp x12, Ls_mt_oa1@PAGE
@@ -4770,6 +4816,14 @@ Ls_mt_oa0:
     .asciz "Sign in with account (OAuth)"
 Ls_mt_oa1:
     .asciz "API key"
+Ls_mt_oa_br:
+    .asciz "Sign in with browser (OAuth)"
+Ls_mt_oa_dev:
+    .asciz "Sign in with device code (headless)"
+Ls_id_codex_dev:
+    .asciz "openai-codex-device"
+Ls_id_rad_dev:
+    .asciz "radius-device"
 Ls_oa_prompt:
     .asciz " Sign in to %s \xc2\xb7 Paste redirect URL or code + enter \xc2\xb7 esc to cancel "
 Ls_oa_start:

@@ -2529,6 +2529,9 @@ Lrk_aj_oauth:
     mov x1, x24
     bl _pm_oauth_refresh
     cbnz w0, Lrk_aj_empty
+    mov x0, x22
+    mov x1, x24
+    bl _pm_auth_write
 Lrk_aj_oa_use:
     add x0, x24, #OFF_AC_KEY
     bl _strlen

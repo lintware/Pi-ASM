@@ -14,6 +14,7 @@
 #include <termios.h>
 #include <unistd.h>
 #include <util.h>
+#include <zlib.h>
 
 static int g_tests_run = 0;
 static int g_tests_failed = 0;
@@ -2583,12 +2584,15 @@ static void append_aws_ev(pm_buf_t *b, const char *ev_type, const char *payload)
     size_t plen = strlen(payload);
     size_t hlen = 1 + 11 + 1 + 2 + elen;
     uint32_t total = (uint32_t)(12 + hlen + plen + 4);
+    size_t start = b->len;
     uint8_t hdr[12];
     hdr[0] = (uint8_t)(total >> 24); hdr[1] = (uint8_t)(total >> 16);
     hdr[2] = (uint8_t)(total >> 8);  hdr[3] = (uint8_t)total;
     hdr[4] = (uint8_t)(hlen >> 24);  hdr[5] = (uint8_t)(hlen >> 16);
     hdr[6] = (uint8_t)(hlen >> 8);   hdr[7] = (uint8_t)hlen;
-    hdr[8] = hdr[9] = hdr[10] = hdr[11] = 0;
+    uint32_t pcrc = (uint32_t)crc32(0L, hdr, 8);
+    hdr[8] = (uint8_t)(pcrc >> 24);  hdr[9] = (uint8_t)(pcrc >> 16);
+    hdr[10] = (uint8_t)(pcrc >> 8);  hdr[11] = (uint8_t)pcrc;
     pm_buf_append(b, (const char *)hdr, 12);
     pm_buf_append_char(b, 11);
     pm_buf_append(b, ":event-type", 11);
@@ -2597,7 +2601,8 @@ static void append_aws_ev(pm_buf_t *b, const char *ev_type, const char *payload)
     pm_buf_append_char(b, (char)elen);
     pm_buf_append(b, ev_type, elen);
     pm_buf_append(b, payload, plen);
-    uint8_t crc[4] = { 0, 0, 0, 0 };
+    uint32_t mcrc = (uint32_t)crc32(0L, (const unsigned char *)b->data + start, (uInt)(b->len - start));
+    uint8_t crc[4] = { (uint8_t)(mcrc >> 24), (uint8_t)(mcrc >> 16), (uint8_t)(mcrc >> 8), (uint8_t)mcrc };
     pm_buf_append(b, (const char *)crc, 4);
 }
 
@@ -2932,19 +2937,19 @@ static int test_protocols_google_vertex_and_bedrock_sigv4(void) {
     PM_ASSERT(strcasestr(gsrv.req_headers[0], "x-goog-api-key: AIza_test_goog_01") != NULL, "google x-goog-api-key header");
     PM_ASSERT(strstr(gsrv.req_bodies[1], "\"functionResponse\"") != NULL && strstr(gsrv.req_bodies[1], "CLOUD_PROTO_OK") != NULL, "google functionResponse sent");
 
-    char adc_path[320];
-    snprintf(adc_path, sizeof(adc_path), "%s/adc.json", dir);
-    write_test_file(adc_path, "{\"type\":\"authorized_user\",\"client_id\":\"cid_t\",\"client_secret\":\"csec_t\",\"refresh_token\":\"rtok_t\"}");
     proto_srv_t tok_srv, vx_srv;
     PM_ASSERT(start_proto_srv(&tok_srv, 60, 1, NULL) == 0, "start adc token srv");
     PM_ASSERT(start_proto_srv(&vx_srv, 5, 1, fpath) == 0, "start vertex srv");
+    char adc_path[320], adc_json[512];
+    snprintf(adc_path, sizeof(adc_path), "%s/adc.json", dir);
+    snprintf(adc_json, sizeof(adc_json),
+        "{\"type\":\"authorized_user\",\"client_id\":\"cid_t\",\"client_secret\":\"csec_t\",\"refresh_token\":\"rtok_t\",\"token_uri\":\"http://127.0.0.1:%d/token\"}",
+        tok_srv.port);
+    write_test_file(adc_path, adc_json);
     pthread_t th_tok, th_vx;
     pthread_create(&th_tok, NULL, proto_srv_thread, &tok_srv);
     pthread_create(&th_vx, NULL, proto_srv_thread, &vx_srv);
-    char tok_url[128];
-    snprintf(tok_url, sizeof(tok_url), "http://127.0.0.1:%d/token", tok_srv.port);
     snprintf(url, sizeof(url), "http://127.0.0.1:%d", vx_srv.port);
-    setenv("PM_VERTEX_TOKEN_URL", tok_url, 1);
     setenv("GOOGLE_APPLICATION_CREDENTIALS", adc_path, 1);
     setenv("GOOGLE_CLOUD_PROJECT", "my-gcp-proj", 1);
     setenv("GOOGLE_CLOUD_LOCATION", "us-central1", 1);
@@ -2969,23 +2974,6 @@ static int test_protocols_google_vertex_and_bedrock_sigv4(void) {
     unsetenv("GOOGLE_APPLICATION_CREDENTIALS");
     unsetenv("GOOGLE_CLOUD_PROJECT");
     unsetenv("GOOGLE_CLOUD_LOCATION");
-
-    pm_sigv4_req_t sreq;
-    pm_sigv4_out_t sout;
-    memset(&sreq, 0, sizeof(sreq));
-    sreq.method = "POST";
-    sreq.host = "bedrock-runtime.us-east-1.amazonaws.com";
-    sreq.canonical_uri = "/model/anthropic.claude/converse-stream";
-    sreq.body = "{}";
-    sreq.body_len = 2;
-    sreq.region = "us-east-1";
-    sreq.service = "bedrock";
-    sreq.access_key = "AKIAIOSFODNN7EXAMPLE";
-    sreq.secret_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
-    sreq.amz_date = "20261231T000000Z";
-    PM_ASSERT(pm_aws_sigv4_sign(&sreq, &sout) == 0, "sigv4 sign ok");
-    PM_ASSERT(strcmp(sout.payload_sha256, "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a") == 0, "sigv4 sha256('{}') exact");
-    PM_ASSERT(strstr(sout.auth_header, "Authorization: AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261231/us-east-1/bedrock/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=") != NULL, "sigv4 auth header format exact");
 
     char aws_dir[320], aws_creds[360];
     snprintf(aws_dir, sizeof(aws_dir), "%s/.aws", dir);

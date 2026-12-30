@@ -887,35 +887,13 @@ int pm_auth_lock(const char *auth_path, char *lock_path_out, size_t lock_cap, in
 void pm_auth_unlock(const char *lock_path);
 int pm_auth_read(const char *provider_id, pm_auth_cred_t *out);
 int pm_auth_write(const char *provider_id, const pm_auth_cred_t *cred);
-int pm_auth_write_unlocked(const char *provider_id, const pm_auth_cred_t *cred);
+int pm_auth_write_locked(const char *provider_id, const pm_auth_cred_t *cred);
 int pm_auth_delete(const char *provider_id);
 size_t pm_auth_list(char (*out_ids)[48], uint8_t *out_types, size_t max_items);
 int pm_auth_resolve_value(const char *raw, const pm_auth_cred_t *cred_opt, char *out, size_t out_cap);
 int pm_auth_get_env(const char *provider_id, const char *var_name, char *out, size_t out_cap);
 void pm_auth_zero_cred(pm_auth_cred_t *cred);
 void pm_auth_reset_cmd_cache(void);
-
-typedef struct {
-    const char *method;
-    const char *host;
-    const char *canonical_uri;
-    const char *body;
-    size_t body_len;
-    const char *region;
-    const char *service;
-    const char *access_key;
-    const char *secret_key;
-    const char *session_token;
-    const char *amz_date;
-} pm_sigv4_req_t;
-
-typedef struct {
-    char amz_date[32];
-    char payload_sha256[72];
-    char auth_header[512];
-} pm_sigv4_out_t;
-
-int pm_aws_sigv4_sign(const pm_sigv4_req_t *req, pm_sigv4_out_t *out);
 
 typedef struct {
     pm_model_entry_t *entries;

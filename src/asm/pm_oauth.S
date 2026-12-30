@@ -1948,12 +1948,14 @@ l_codex_parse_token:
     ldp x2, x3, [sp, #32]
     bl l_cred_copy_strict
     cbnz w0, Lcpt_long
-    add x0, x20, #OFF_AC_REFRESH
+    mov w9, #OFF_AC_REFRESH
+    add x0, x20, x9
     mov x1, #CAP_AC_REFRESH
     ldp x2, x3, [sp, #48]
     bl l_cred_copy_strict
     cbnz w0, Lcpt_long
-    add x0, x20, #OFF_AC_EXTRA_ID
+    mov w9, #OFF_AC_EXTRA_ID
+    add x0, x20, x9
     mov x1, #CAP_AC_EXTRA_ID
     ldp x2, x3, [sp, #(72 + OFF_BUF_DATA)]
     bl l_cred_copy_strict
@@ -2662,7 +2664,8 @@ l_refresh_codex:
     mov x9, x30
     bl _pm_pro_26m
     sub sp, sp, #112
-    ldrb w9, [x19, #OFF_AC_REFRESH]
+    mov w9, #OFF_AC_REFRESH
+    ldrb w9, [x19, x9]
     cbz w9, Lrcx_err0
     mov x0, #1
     mov x1, #SZ_PM_AUTH_CRED
@@ -2698,7 +2701,8 @@ l_refresh_codex:
     add x0, sp, #24
     add x1, sp, #96
     mov w2, #OS_P_GT_REF
-    add x3, x19, #OFF_AC_REFRESH
+    mov w9, #OFF_AC_REFRESH
+    add x3, x19, x9
     bl l_form_add
     mov w0, #OS_CODEX_CID
     bl l_os
@@ -2828,7 +2832,8 @@ Lcgpt_acc:
     ldp x2, x3, [sp, #32]
     bl l_cred_copy_strict
     cbnz w0, Lcgpt_long
-    add x0, x22, #OFF_AC_REFRESH
+    mov w9, #OFF_AC_REFRESH
+    add x0, x22, x9
     mov x1, #CAP_AC_REFRESH
     ldp x2, x3, [sp, #48]
     bl l_cred_copy_strict
@@ -2836,12 +2841,14 @@ Lcgpt_acc:
     mov x0, x20
     bl _strlen
     mov x3, x0
-    add x0, x22, #OFF_AC_EXTRA_ID
+    mov w9, #OFF_AC_EXTRA_ID
+    add x0, x22, x9
     mov x1, #CAP_AC_EXTRA_ID
     mov x2, x20
     bl l_cred_copy_strict
     cbnz w0, Lcgpt_long
-    add x0, x22, #OFF_AC_EXTRA_SC
+    mov w9, #OFF_AC_EXTRA_SC
+    add x0, x22, x9
     mov x1, #CAP_AC_EXTRA_SC
     ldp x2, x3, [sp, #64]
     bl l_cred_copy_strict
@@ -3187,9 +3194,11 @@ l_refresh_chatgpt:
     mov x9, x30
     bl _pm_pro_26m
     sub sp, sp, #128
-    ldrb w9, [x19, #OFF_AC_REFRESH]
+    mov w9, #OFF_AC_REFRESH
+    ldrb w9, [x19, x9]
     cbz w9, Lrcg_err0
-    ldrb w9, [x19, #OFF_AC_EXTRA_ID]
+    mov w9, #OFF_AC_EXTRA_ID
+    ldrb w9, [x19, x9]
     cbz w9, Lrcg_err0
     mov x0, #1
     mov x1, #SZ_PM_AUTH_CRED
@@ -3225,12 +3234,14 @@ l_refresh_chatgpt:
     add x0, sp, #24
     add x1, sp, #104
     mov w2, #OS_P_CID
-    add x3, x19, #OFF_AC_EXTRA_ID
+    mov w9, #OFF_AC_EXTRA_ID
+    add x3, x19, x9
     bl l_form_add
     add x0, sp, #24
     add x1, sp, #104
     mov w2, #OS_P_GT_REF
-    add x3, x19, #OFF_AC_REFRESH
+    mov w9, #OFF_AC_REFRESH
+    add x3, x19, x9
     bl l_form_add
     mov w0, #OS_CGPT_RES
     bl l_os
@@ -3261,7 +3272,8 @@ l_refresh_chatgpt:
     cmp x9, #300
     b.ge Lrcg_err
     add x0, sp, #48
-    add x1, x19, #OFF_AC_EXTRA_ID
+    mov w9, #OFF_AC_EXTRA_ID
+    add x1, x19, x9
     mov w2, #0
     mov x3, x20
     mov x4, #0
@@ -3372,14 +3384,16 @@ Lpst_fill:
     ldp x2, x3, [sp, #32]
     bl l_cred_copy_strict
     cbnz w0, Lpst_long
-    add x0, x20, #OFF_AC_REFRESH
+    mov w9, #OFF_AC_REFRESH
+    add x0, x20, x9
     mov x1, #CAP_AC_REFRESH
     ldp x2, x3, [sp, #48]
     bl l_cred_copy_strict
     cbnz w0, Lpst_long
     ldp x2, x3, [sp, #80]
     cbz x3, Lpst_ok
-    add x0, x20, #OFF_AC_EXTRA_SC
+    mov w9, #OFF_AC_EXTRA_SC
+    add x0, x20, x9
     mov x1, #CAP_AC_EXTRA_SC
     bl l_cred_copy_strict
     cbnz w0, Lpst_long
@@ -3815,7 +3829,8 @@ l_refresh_xai:
     mov x9, x30
     bl _pm_pro_26m
     sub sp, sp, #128
-    ldrb w9, [x19, #OFF_AC_REFRESH]
+    mov w9, #OFF_AC_REFRESH
+    ldrb w9, [x19, x9]
     cbz w9, Lrx_err0
     mov x0, #1
     mov x1, #SZ_PM_AUTH_CRED
@@ -3858,7 +3873,8 @@ l_refresh_xai:
     add x0, sp, #24
     add x1, sp, #104
     mov w2, #OS_P_GT_REF
-    add x3, x19, #OFF_AC_REFRESH
+    mov w9, #OFF_AC_REFRESH
+    add x3, x19, x9
     bl l_form_add
     mov w0, #OS_HDR_ACCEPT
     bl l_os
@@ -3884,7 +3900,8 @@ l_refresh_xai:
     add x0, sp, #48
     mov x1, x20
     mov x2, #0
-    add x3, x19, #OFF_AC_REFRESH
+    mov w9, #OFF_AC_REFRESH
+    add x3, x19, x9
     movz x4, #0x0004, lsl #16
     movk x4, #0x93e0
     mov x5, #0
@@ -4158,7 +4175,8 @@ l_refresh_kimi:
     mov x9, x30
     bl _pm_pro_28m
     sub sp, sp, #176
-    ldrb w9, [x19, #OFF_AC_REFRESH]
+    mov w9, #OFF_AC_REFRESH
+    ldrb w9, [x19, x9]
     cbz w9, Lrk_err0
     mov x0, #1
     mov x1, #SZ_PM_AUTH_CRED
@@ -4199,7 +4217,8 @@ l_refresh_kimi:
     add x0, sp, #24
     add x1, sp, #104
     mov w2, #OS_P_GT_REF
-    add x3, x19, #OFF_AC_REFRESH
+    mov w9, #OFF_AC_REFRESH
+    add x3, x19, x9
     bl l_form_add
     mov w0, #OS_HDR_ACCEPT
     bl l_os
@@ -4383,7 +4402,8 @@ Lmmk_app:
     mov x0, x19
     bl _strlen
     mov x3, x0
-    add x0, x22, #OFF_AC_REFRESH
+    mov w9, #OFF_AC_REFRESH
+    add x0, x22, x9
     mov x1, #CAP_AC_REFRESH
     mov x2, x19
     bl l_cred_copy_strict
@@ -4644,14 +4664,16 @@ Llm_fin:
 l_refresh_meta:
     mov x9, x30
     bl _pm_pro_22m
-    ldrb w9, [x19, #OFF_AC_REFRESH]
+    mov w9, #OFF_AC_REFRESH
+    ldrb w9, [x19, x9]
     cbz w9, Lrm_err0
     mov x0, #1
     mov x1, #SZ_PM_AUTH_CRED
     bl _calloc
     mov x20, x0
     cbz x20, Lrm_err0
-    add x0, x19, #OFF_AC_REFRESH
+    mov w9, #OFF_AC_REFRESH
+    add x0, x19, x9
     mov x1, #0
     mov x2, #0
     mov x3, x20
@@ -5478,7 +5500,8 @@ l_refresh_radius:
     mov x9, x30
     bl _pm_pro_26m
     sub sp, sp, #128
-    ldrb w9, [x19, #OFF_AC_REFRESH]
+    mov w9, #OFF_AC_REFRESH
+    ldrb w9, [x19, x9]
     cbz w9, Lrr_err0
     mov x0, #1
     mov x1, #SZ_PM_AUTH_CRED
@@ -5519,7 +5542,8 @@ l_refresh_radius:
     add x0, sp, #24
     add x1, sp, #104
     mov w2, #OS_P_GT_REF
-    add x3, x19, #OFF_AC_REFRESH
+    mov w9, #OFF_AC_REFRESH
+    add x3, x19, x9
     bl l_form_add
     mov w0, #OS_HDR_ACCEPT
     bl l_os

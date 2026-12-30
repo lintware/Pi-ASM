@@ -167,6 +167,7 @@ _pm_neon_sse_scan_line:
 _pm_neon_json_str_end:
     mov w2, #0x22
     mov w3, #0x5c
+    b l_scan_pair
 l_scan_pair:
     mov x4, #0
     dup v0.16b, w2
