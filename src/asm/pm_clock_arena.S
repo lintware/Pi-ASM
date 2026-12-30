@@ -1,14 +1,15 @@
 .section __TEXT,__text,regular,pure_instructions
+.subsections_via_symbols
 
 .globl _pm_cntvct
-.p2align 4
+.p2align 2
 _pm_cntvct:
     isb
     mrs x0, cntvct_el0
     ret
 
 .globl _pm_cntfrq
-.p2align 4
+.p2align 2
 _pm_cntfrq:
     mrs x0, cntfrq_el0
     ret
@@ -39,13 +40,13 @@ Larena_oom:
     ret
 
 .globl _pm_arena_reset
-.p2align 4
+.p2align 2
 _pm_arena_reset:
     str xzr, [x0, #8]
     ret
 
 .globl _pm_slab_alloc
-.p2align 4
+.p2align 2
 _pm_slab_alloc:
 Lslab_alloc_retry:
     ldar x1, [x0]
@@ -70,7 +71,7 @@ Lslab_alloc_empty:
     ret
 
 .globl _pm_slab_free
-.p2align 4
+.p2align 2
 _pm_slab_free:
     cbz x1, Lslab_free_done
     ubfx x2, x1, #0, #48

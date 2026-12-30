@@ -802,6 +802,22 @@ static int test_metal_gpu_parity(void) {
         PM_ASSERT(gpu_idx[i] == cpu_idx, "metal route matches asm dispatch");
     }
     pm_tool_registry_destroy(&reg);
+
+    pm_metal_buf_t *rb = pm_metal_buf_create(65536);
+    PM_ASSERT(rb != NULL, "resident buf");
+    uint8_t *rp = (uint8_t *)pm_metal_buf_data(rb);
+    memset(rp, 'z', 65536);
+    const uint8_t *mpats[4] = { (const uint8_t *)"ALPHA_01", (const uint8_t *)"BETA_02", (const uint8_t *)"GAMMA_03", (const uint8_t *)"DELTA_04" };
+    uint32_t mlens[4] = { 8, 7, 8, 8 };
+    memcpy(rp + 100, mpats[0], mlens[0]);
+    memcpy(rp + 5000, mpats[1], mlens[1]);
+    memcpy(rp + 20000, mpats[2], mlens[2]);
+    memcpy(rp + 60000, mpats[3], mlens[3]);
+    pm_gpu_match_t mm[16];
+    size_t mm_cnt = 0;
+    PM_ASSERT(pm_metal_multi_grep_resident(rb, 65536, mpats, mlens, 4, false, mm, 16, &mm_cnt) == 0, "multi grep");
+    PM_ASSERT(mm_cnt == 4, "multi grep 4 hits");
+    pm_metal_buf_destroy(rb);
     return 0;
 }
 
@@ -1181,6 +1197,40 @@ static int test_subagent_bounded_and_abort_ported(void) {
     return 0;
 }
 
+static int test_session_branch_and_tui_extras(void) {
+    pm_session_t s;
+    pm_session_init(&s, "/tmp", NULL, false);
+    pm_message_t m1 = pm_msg_user("root");
+    pm_message_t m2 = pm_msg_assistant("branch A", PM_STOP_STOP);
+    pm_message_t m3 = pm_msg_assistant("branch B", PM_STOP_STOP);
+    char root_id[40];
+    strncpy(root_id, pm_session_append_message(&s, &m1), 39);
+    root_id[39] = '\0';
+    pm_session_append_message(&s, &m2);
+    PM_ASSERT(pm_session_branch_to(&s, root_id) == 0, "branch to root");
+    pm_session_append_message(&s, &m3);
+    pm_message_t *proj = NULL;
+    size_t pn = pm_session_project(&s, &proj);
+    PM_ASSERT(pn == 2 && strcmp(proj[0].text, "root") == 0 && strcmp(proj[1].text, "branch B") == 0, "branch projection");
+    for (size_t i = 0; i < pn; i++) pm_msg_free(&proj[i]);
+    free(proj);
+    pm_msg_free(&m1);
+    pm_msg_free(&m2);
+    pm_msg_free(&m3);
+    pm_session_destroy(&s);
+
+    pm_tui_screen_t scr;
+    pm_tui_screen_init(&scr, 100, 30);
+    pm_tui_draw_markdown_line(&scr, 2, 1, 80, "# Title with **bold** and `code`", 32, false, 0x001E2023u);
+    uint8_t st[16];
+    for (int i = 0; i < 16; i++) st[i] = (uint8_t)(i % 5);
+    pm_tui_draw_subagent_grid(&scr, 68, 1, 30, 12, st, 16);
+    size_t n = pm_tui_diff_and_emit(&scr);
+    PM_ASSERT(n > 0, "tui markdown + subagent grid emit");
+    pm_tui_screen_destroy(&scr);
+    return 0;
+}
+
 int pm_run_all_tests(void) {
     g_tests_run = 0;
     g_tests_failed = 0;
@@ -1196,6 +1246,7 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_agent_loop_ported);
     RUN_TEST(test_agent_advanced_ported);
     RUN_TEST(test_session_and_compaction_ported);
+    RUN_TEST(test_session_branch_and_tui_extras);
     RUN_TEST(test_subagents_ported);
     RUN_TEST(test_subagent_bounded_and_abort_ported);
     RUN_TEST(test_tui_diff_ported);

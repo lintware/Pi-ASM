@@ -23,6 +23,15 @@ static inline uint swar_has_byte(uint w, uint pat4) {
     return (x - 0x01010101u) & ~x & 0x80808080u;
 }
 
+static inline bool verify_pat(device const uchar *cp, uint pos, device const uchar *pa, uint poff, uint plen, uint ic) {
+    for (uint j = 1; j < plen - 1; j++) {
+        uchar ca = ic ? ascii_lower(cp[pos + j]) : cp[pos + j];
+        uchar cb = ic ? ascii_lower(pa[poff + j]) : pa[poff + j];
+        if (ca != cb) return false;
+    }
+    return true;
+}
+
 kernel void pm_gpu_grep_scan(
     device const uchar *corpus [[buffer(0)]],
     device const uchar *pattern [[buffer(1)]],
@@ -65,42 +74,18 @@ kernel void pm_gpu_grep_scan(
         }
 
         uint end = min(base + 16u, limit);
-        if (params.ignore_case) {
-            for (uint pos = base; pos < end; pos++) {
-                if (ascii_lower(corpus[pos]) != p0) continue;
-                if (plen > 1 && ascii_lower(corpus[pos + last_off]) != plast) continue;
-                bool ok = true;
-                for (uint j = 1; j < last_off; j++) {
-                    if (ascii_lower(corpus[pos + j]) != ascii_lower(pattern[j])) {
-                        ok = false;
-                        break;
-                    }
-                }
-                if (ok) {
-                    uint idx = atomic_fetch_add_explicit(match_count, 1u, memory_order_relaxed);
-                    if (idx < params.max_matches) {
-                        matches[idx].file_id = 0u;
-                        matches[idx].byte_offset = pos;
-                    }
-                }
+        for (uint pos = base; pos < end; pos++) {
+            uchar c0 = params.ignore_case ? ascii_lower(corpus[pos]) : corpus[pos];
+            if (c0 != p0) continue;
+            if (plen > 1) {
+                uchar cl = params.ignore_case ? ascii_lower(corpus[pos + last_off]) : corpus[pos + last_off];
+                if (cl != plast) continue;
             }
-        } else {
-            for (uint pos = base; pos < end; pos++) {
-                if (corpus[pos] != p0) continue;
-                if (plen > 1 && corpus[pos + last_off] != plast) continue;
-                bool ok = true;
-                for (uint j = 1; j < last_off; j++) {
-                    if (corpus[pos + j] != pattern[j]) {
-                        ok = false;
-                        break;
-                    }
-                }
-                if (ok) {
-                    uint idx = atomic_fetch_add_explicit(match_count, 1u, memory_order_relaxed);
-                    if (idx < params.max_matches) {
-                        matches[idx].file_id = 0u;
-                        matches[idx].byte_offset = pos;
-                    }
+            if (plen <= 2 || verify_pat(corpus, pos, pattern, 0u, plen, params.ignore_case)) {
+                uint idx = atomic_fetch_add_explicit(match_count, 1u, memory_order_relaxed);
+                if (idx < params.max_matches) {
+                    matches[idx].file_id = 0u;
+                    matches[idx].byte_offset = pos;
                 }
             }
         }
@@ -181,39 +166,25 @@ kernel void pm_gpu_subagent_reduce(
     uint simd_lane [[thread_index_in_simdgroup]],
     uint simd_id [[simdgroup_index_in_threadgroup]])
 {
-    uint c = 0, f = 0, a = 0, r = 0;
+    uint4 st = uint4(0u);
     ulong tok = 0, tc = 0, lat = 0;
 
     if (gid < count) {
         SubagentSlot s = slots[gid];
-        c = (s.status == 2u) ? 1u : 0u;
-        f = (s.status == 3u) ? 1u : 0u;
-        a = (s.status == 4u) ? 1u : 0u;
-        r = (s.status == 1u) ? 1u : 0u;
+        st = uint4(s.status == 2u, s.status == 3u, s.status == 4u, s.status == 1u);
         tok = s.tokens;
         tc = (ulong)s.tool_calls;
         lat = s.latency_ticks;
     }
 
-    c = simd_sum(c);
-    f = simd_sum(f);
-    a = simd_sum(a);
-    r = simd_sum(r);
+    st = uint4(simd_sum(st.x), simd_sum(st.y), simd_sum(st.z), simd_sum(st.w));
 
-    threadgroup uint sg_c[32];
-    threadgroup uint sg_f[32];
-    threadgroup uint sg_a[32];
-    threadgroup uint sg_r[32];
+    threadgroup uint4 sg[32];
     threadgroup ulong tg_tok[256];
     threadgroup ulong tg_tc[256];
     threadgroup ulong tg_lat[256];
 
-    if (simd_lane == 0) {
-        sg_c[simd_id] = c;
-        sg_f[simd_id] = f;
-        sg_a[simd_id] = a;
-        sg_r[simd_id] = r;
-    }
+    if (simd_lane == 0) sg[simd_id] = st;
     tg_tok[tid] = tok;
     tg_tc[tid] = tc;
     tg_lat[tid] = lat;
@@ -230,17 +201,12 @@ kernel void pm_gpu_subagent_reduce(
 
     if (tid == 0) {
         uint num_sg = (tg_size + 31u) / 32u;
-        uint tc_c = 0, tc_f = 0, tc_a = 0, tc_r = 0;
-        for (uint i = 0; i < num_sg; i++) {
-            tc_c += sg_c[i];
-            tc_f += sg_f[i];
-            tc_a += sg_a[i];
-            tc_r += sg_r[i];
-        }
-        partials[tg_id].total_completed = tc_c;
-        partials[tg_id].total_failed = tc_f;
-        partials[tg_id].total_aborted = tc_a;
-        partials[tg_id].total_running = tc_r;
+        uint4 acc = uint4(0u);
+        for (uint i = 0; i < num_sg; i++) acc += sg[i];
+        partials[tg_id].total_completed = acc.x;
+        partials[tg_id].total_failed = acc.y;
+        partials[tg_id].total_aborted = acc.z;
+        partials[tg_id].total_running = acc.w;
         partials[tg_id].total_tokens = tg_tok[0];
         partials[tg_id].total_tool_calls = tg_tc[0];
         partials[tg_id].max_latency_ticks = tg_lat[0];
@@ -283,4 +249,80 @@ kernel void pm_gpu_batch_route(
         idx = (idx + 1UL) & mask;
     }
     out_indices[gid] = result;
+}
+
+struct MultiGrepParams {
+    uint corpus_len;
+    uint pat_count;
+    uint ignore_case;
+    uint max_matches;
+    uint pat_offsets[8];
+    uint pat_lens[8];
+    uint p0_packed[8];
+};
+
+kernel void pm_gpu_multi_grep_scan(
+    device const uchar *corpus [[buffer(0)]],
+    device const uchar *pats [[buffer(1)]],
+    constant MultiGrepParams &params [[buffer(2)]],
+    device atomic_uint *match_count [[buffer(3)]],
+    device GrepMatch *matches [[buffer(4)]],
+    uint gid [[thread_position_in_grid]],
+    uint grid_threads [[threads_per_grid]])
+{
+    uint clen = params.corpus_len;
+    uint pc = params.pat_count;
+    if (pc == 0 || pc > 8 || clen == 0) return;
+
+    uint num_u4 = (clen + 15u) >> 4;
+    device const uint4 *corpus_u4 = (device const uint4 *)corpus;
+
+    for (uint vidx = gid; vidx < num_u4; vidx += grid_threads) {
+        uint base = vidx << 4;
+        uint hit_mask = 0u;
+        if (base + 16u <= clen) {
+            uint4 v = corpus_u4[vidx];
+            if (params.ignore_case) {
+                v.x |= 0x20202020u;
+                v.y |= 0x20202020u;
+                v.z |= 0x20202020u;
+                v.w |= 0x20202020u;
+            }
+            for (uint k = 0; k < pc; k++) {
+                uint p4 = params.p0_packed[k];
+                uint m = swar_has_byte(v.x, p4) | swar_has_byte(v.y, p4) | swar_has_byte(v.z, p4) | swar_has_byte(v.w, p4);
+                if (m != 0u) hit_mask |= (1u << k);
+            }
+            if (hit_mask == 0u) continue;
+        } else {
+            hit_mask = (1u << pc) - 1u;
+        }
+
+        uint end = min(base + 16u, clen);
+        for (uint k = 0; k < pc; k++) {
+            if ((hit_mask & (1u << k)) == 0u) continue;
+            uint plen = params.pat_lens[k];
+            uint poff = params.pat_offsets[k];
+            if (plen == 0 || base + plen > clen) continue;
+            uint last_off = plen - 1;
+            uchar p0 = params.ignore_case ? ascii_lower(pats[poff]) : pats[poff];
+            uchar plast = params.ignore_case ? ascii_lower(pats[poff + last_off]) : pats[poff + last_off];
+            uint lim = min(end, clen - plen + 1);
+            for (uint pos = base; pos < lim; pos++) {
+                uchar c0 = params.ignore_case ? ascii_lower(corpus[pos]) : corpus[pos];
+                if (c0 != p0) continue;
+                if (plen > 1) {
+                    uchar cl = params.ignore_case ? ascii_lower(corpus[pos + last_off]) : corpus[pos + last_off];
+                    if (cl != plast) continue;
+                }
+                if (plen <= 2 || verify_pat(corpus, pos, pats, poff, plen, params.ignore_case)) {
+                    uint idx = atomic_fetch_add_explicit(match_count, 1u, memory_order_relaxed);
+                    if (idx < params.max_matches) {
+                        matches[idx].file_id = k;
+                        matches[idx].byte_offset = pos;
+                    }
+                }
+            }
+        }
+    }
 }

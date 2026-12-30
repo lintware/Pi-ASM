@@ -1,9 +1,12 @@
 #include "pi_metal.h"
+#include <errno.h>
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <unistd.h>
 
 _Static_assert(offsetof(pm_arena_t, base) == 0, "pm_arena_t.base");
 _Static_assert(offsetof(pm_arena_t, offset) == 8, "pm_arena_t.offset");
@@ -110,11 +113,17 @@ void pm_slab_destroy(pm_slab_t *slab) {
     memset(slab, 0, sizeof(*slab));
 }
 
-int pm_spsc_init(pm_spsc_ring_t *ring, size_t capacity_pow2) {
-    if (capacity_pow2 < 2 || (capacity_pow2 & (capacity_pow2 - 1)) != 0) return -1;
+static void *alloc_pow2_aligned(size_t cap, size_t elem_sz) {
+    if (cap < 2 || (cap & (cap - 1)) != 0) return NULL;
     void *mem = NULL;
-    if (posix_memalign(&mem, PM_CACHELINE, capacity_pow2 * sizeof(uint64_t)) != 0) return -1;
-    memset(mem, 0, capacity_pow2 * sizeof(uint64_t));
+    if (posix_memalign(&mem, PM_CACHELINE, cap * elem_sz) != 0) return NULL;
+    memset(mem, 0, cap * elem_sz);
+    return mem;
+}
+
+int pm_spsc_init(pm_spsc_ring_t *ring, size_t capacity_pow2) {
+    void *mem = alloc_pow2_aligned(capacity_pow2, sizeof(uint64_t));
+    if (!mem) return -1;
     ring->mask = capacity_pow2 - 1;
     ring->slots = (uint64_t *)mem;
     atomic_store_explicit(&ring->head, 0, memory_order_relaxed);
@@ -128,14 +137,10 @@ void pm_spsc_destroy(pm_spsc_ring_t *ring) {
 }
 
 int pm_mpmc_init(pm_mpmc_ring_t *ring, size_t capacity_pow2) {
-    if (capacity_pow2 < 2 || (capacity_pow2 & (capacity_pow2 - 1)) != 0) return -1;
-    void *mem = NULL;
-    if (posix_memalign(&mem, PM_CACHELINE, capacity_pow2 * sizeof(pm_mpmc_slot_t)) != 0) return -1;
+    void *mem = alloc_pow2_aligned(capacity_pow2, sizeof(pm_mpmc_slot_t));
+    if (!mem) return -1;
     pm_mpmc_slot_t *slots = (pm_mpmc_slot_t *)mem;
-    for (size_t i = 0; i < capacity_pow2; i++) {
-        atomic_store_explicit(&slots[i].seq, i, memory_order_relaxed);
-        slots[i].data = 0;
-    }
+    for (size_t i = 0; i < capacity_pow2; i++) atomic_store_explicit(&slots[i].seq, i, memory_order_relaxed);
     ring->mask = capacity_pow2 - 1;
     ring->slots = slots;
     atomic_store_explicit(&ring->enqueue_pos, 0, memory_order_relaxed);
@@ -149,10 +154,8 @@ void pm_mpmc_destroy(pm_mpmc_ring_t *ring) {
 }
 
 int pm_ws_init(pm_ws_deque_t *deque, size_t capacity_pow2) {
-    if (capacity_pow2 < 2 || (capacity_pow2 & (capacity_pow2 - 1)) != 0) return -1;
-    void *mem = NULL;
-    if (posix_memalign(&mem, PM_CACHELINE, capacity_pow2 * sizeof(uint64_t)) != 0) return -1;
-    memset(mem, 0, capacity_pow2 * sizeof(uint64_t));
+    void *mem = alloc_pow2_aligned(capacity_pow2, sizeof(uint64_t));
+    if (!mem) return -1;
     deque->mask = capacity_pow2 - 1;
     deque->slots = (uint64_t *)mem;
     atomic_store_explicit(&deque->bottom, 0, memory_order_relaxed);
@@ -165,6 +168,7 @@ void pm_ws_destroy(pm_ws_deque_t *deque) {
     memset(deque, 0, sizeof(*deque));
 }
 
+__attribute__((noinline))
 void pm_buf_init(pm_buf_t *b, size_t initial_cap) {
     if (initial_cap < 64) initial_cap = 64;
     b->data = (char *)malloc(initial_cap);
@@ -173,6 +177,7 @@ void pm_buf_init(pm_buf_t *b, size_t initial_cap) {
     if (b->data) b->data[0] = '\0';
 }
 
+__attribute__((noinline))
 void pm_buf_free(pm_buf_t *b) {
     free(b->data);
     b->data = NULL;
@@ -180,11 +185,13 @@ void pm_buf_free(pm_buf_t *b) {
     b->cap = 0;
 }
 
+__attribute__((noinline))
 void pm_buf_clear(pm_buf_t *b) {
     b->len = 0;
     if (b->data) b->data[0] = '\0';
 }
 
+__attribute__((noinline))
 void pm_buf_reserve(pm_buf_t *b, size_t extra) {
     size_t need = b->len + extra + 1;
     if (need <= b->cap) return;
@@ -196,6 +203,7 @@ void pm_buf_reserve(pm_buf_t *b, size_t extra) {
     b->cap = ncap;
 }
 
+__attribute__((noinline))
 void pm_buf_append(pm_buf_t *b, const char *s, size_t len) {
     if (len == 0) return;
     pm_buf_reserve(b, len);
@@ -204,26 +212,25 @@ void pm_buf_append(pm_buf_t *b, const char *s, size_t len) {
     b->data[b->len] = '\0';
 }
 
+__attribute__((noinline))
 void pm_buf_append_cstr(pm_buf_t *b, const char *s) {
     if (!s) return;
     pm_buf_append(b, s, strlen(s));
 }
 
+__attribute__((noinline))
 void pm_buf_append_char(pm_buf_t *b, char c) {
     pm_buf_reserve(b, 1);
     b->data[b->len++] = c;
     b->data[b->len] = '\0';
 }
 
+__attribute__((noinline))
 void pm_buf_append_u64(pm_buf_t *b, uint64_t v) {
-    char tmp[32];
-    if (v <= UINT32_MAX) {
-        size_t n = pm_u32_to_ascii_asm(tmp, (uint32_t)v);
-        pm_buf_append(b, tmp, n);
-        return;
-    }
-    int n = snprintf(tmp, sizeof(tmp), "%llu", (unsigned long long)v);
-    if (n > 0) pm_buf_append(b, tmp, (size_t)n);
+    char tmp[24];
+    int i = 24;
+    do { tmp[--i] = (char)('0' + (v % 10u)); v /= 10u; } while (v);
+    pm_buf_append(b, tmp + i, (size_t)(24 - i));
 }
 
 void pm_buf_append_i64(pm_buf_t *b, int64_t v) {
@@ -235,6 +242,7 @@ void pm_buf_append_i64(pm_buf_t *b, int64_t v) {
     }
 }
 
+__attribute__((noinline))
 void pm_buf_append_json_str(pm_buf_t *b, const char *s, size_t len) {
     pm_buf_reserve(b, len * 6 + 2);
     b->data[b->len++] = '"';
@@ -242,4 +250,25 @@ void pm_buf_append_json_str(pm_buf_t *b, const char *s, size_t len) {
     b->len += written;
     b->data[b->len++] = '"';
     b->data[b->len] = '\0';
+}
+
+__attribute__((noinline))
+void pm_buf_append_fmt(pm_buf_t *b, const char *fmt, ...) {
+    char tmp[320];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(tmp, sizeof(tmp), fmt, ap);
+    va_end(ap);
+    if (n > 0) pm_buf_append(b, tmp, (size_t)n < sizeof(tmp) ? (size_t)n : sizeof(tmp) - 1);
+}
+
+__attribute__((noinline))
+int pm_write_all(int fd, const void *buf, size_t len) {
+    for (size_t off = 0; off < len;) {
+        ssize_t n = write(fd, (const char *)buf + off, len - off);
+        if (n < 0) { if (errno == EINTR) continue; return errno; }
+        if (!n) break;
+        off += (size_t)n;
+    }
+    return 0;
 }

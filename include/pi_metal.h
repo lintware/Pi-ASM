@@ -120,6 +120,7 @@ int pm_ws_pop(pm_ws_deque_t *deque, uint64_t *out);
 int pm_ws_steal(pm_ws_deque_t *deque, uint64_t *out);
 
 size_t pm_neon_json_scan(const uint8_t *buf, size_t len, uint32_t *out_pos, size_t max_pos);
+int64_t pm_neon_json_str_end(const uint8_t *buf, size_t len);
 int64_t pm_neon_sse_scan_line(const uint8_t *buf, size_t len);
 size_t pm_json_escape_copy(char *dst, size_t dst_cap, const char *src, size_t src_len);
 
@@ -199,6 +200,10 @@ void pm_buf_append_char(pm_buf_t *b, char c);
 void pm_buf_append_u64(pm_buf_t *b, uint64_t v);
 void pm_buf_append_i64(pm_buf_t *b, int64_t v);
 void pm_buf_append_json_str(pm_buf_t *b, const char *s, size_t len);
+void pm_buf_append_fmt(pm_buf_t *b, const char *fmt, ...);
+int pm_write_all(int fd, const void *buf, size_t len);
+size_t pm_utf8_encode(uint32_t cp, char *out);
+size_t pm_utf8_decode(const char *s, size_t len, uint32_t *cp);
 
 pm_json_val_t *pm_json_parse(pm_arena_t *arena, const char *src, size_t len, const char **err_out);
 pm_json_val_t *pm_json_parse_streaming(pm_arena_t *arena, const char *src, size_t len);
@@ -590,6 +595,7 @@ const char *pm_session_append_message(pm_session_t *s, const pm_message_t *msg);
 const char *pm_session_append_compaction(pm_session_t *s, const char *summary, const char *first_kept_id, uint64_t tokens_before);
 const char *pm_session_append_context_edit(pm_session_t *s, const char *target_id, const char *replacement_text);
 const char *pm_session_append_label(pm_session_t *s, const char *target_id, const char *label);
+int pm_session_branch_to(pm_session_t *s, const char *entry_id);
 size_t pm_session_project(const pm_session_t *s, pm_message_t **out_msgs);
 uint64_t pm_estimate_tokens_msg(const pm_message_t *m);
 uint64_t pm_estimate_context_tokens(const pm_message_t *msgs, size_t count);
@@ -638,6 +644,7 @@ int pm_subagent_run_batch(
     pm_abort_signal_t *signal,
     pm_subagent_result_t *results_out);
 void pm_subagent_results_free(pm_subagent_result_t *results, size_t count);
+size_t pm_subagent_run_demo(pm_subagent_pool_t *pool, const char *cwd, const char *prompt, size_t count, pm_stream_fn fn, double *elapsed_ms);
 
 typedef struct {
     uint32_t file_id;
@@ -699,6 +706,17 @@ int pm_metal_grep_resident(
     size_t max_matches,
     size_t *out_count);
 
+int pm_metal_multi_grep_resident(
+    pm_metal_buf_t *corpus_buf,
+    size_t corpus_len,
+    const uint8_t *const *patterns,
+    const uint32_t *pat_lens,
+    size_t pat_count,
+    bool ignore_case,
+    pm_gpu_match_t *out_matches,
+    size_t max_matches,
+    size_t *out_count);
+
 int pm_metal_batch_hash_score(
     const uint8_t *corpus,
     const uint32_t *doc_offsets,
@@ -742,8 +760,11 @@ void pm_tui_clear(pm_tui_screen_t *s, uint32_t bg);
 void pm_tui_put_cell(pm_tui_screen_t *s, uint32_t x, uint32_t y, uint32_t ch, uint32_t fg, uint32_t bg, uint16_t attrs);
 void pm_tui_draw_text(pm_tui_screen_t *s, uint32_t x, uint32_t y, uint32_t max_w, const char *utf8, size_t len, uint32_t fg, uint32_t bg, uint16_t attrs);
 void pm_tui_draw_box(pm_tui_screen_t *s, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t border_fg, uint32_t bg, const char *title);
+void pm_tui_draw_markdown_line(pm_tui_screen_t *s, uint32_t x, uint32_t y, uint32_t max_w, const char *line, size_t len, bool in_code_block, uint32_t bg);
+void pm_tui_draw_subagent_grid(pm_tui_screen_t *s, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint8_t *states, size_t count);
 size_t pm_tui_diff_and_emit(pm_tui_screen_t *s);
 int pm_tui_run_interactive(const char *cwd, bool demo_subagents);
+pm_message_t pm_default_mock_stream(const pm_message_t *msgs, size_t cnt, pm_abort_signal_t *sig, void (*on_delta)(const char *, size_t, void *), void *dctx, void *ctx);
 
 int pm_run_cli(int argc, char **argv);
 int pm_run_all_tests(void);

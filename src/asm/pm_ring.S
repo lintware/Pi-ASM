@@ -1,4 +1,5 @@
 .section __TEXT,__text,regular,pure_instructions
+.subsections_via_symbols
 
 .globl _pm_spsc_push
 .p2align 4
@@ -46,7 +47,7 @@ Lspsc_pop_empty:
     ret
 
 .globl _pm_mpmc_push
-.p2align 4
+.p2align 2
 _pm_mpmc_push:
     ldr x2, [x0, #0]
     ldr x3, [x0, #8]
@@ -75,7 +76,7 @@ Lmpmc_push_full:
     ret
 
 .globl _pm_mpmc_pop
-.p2align 4
+.p2align 2
 _pm_mpmc_pop:
     ldr x2, [x0, #0]
     ldr x3, [x0, #8]
@@ -130,7 +131,7 @@ Lws_push_full:
     ret
 
 .globl _pm_ws_pop
-.p2align 4
+.p2align 2
 _pm_ws_pop:
     add x2, x0, #128
     add x3, x0, #256
@@ -164,7 +165,7 @@ Lws_pop_fail:
     ret
 
 .globl _pm_ws_steal
-.p2align 4
+.p2align 2
 _pm_ws_steal:
     add x2, x0, #256
     add x3, x0, #128

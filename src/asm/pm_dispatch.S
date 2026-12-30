@@ -1,4 +1,5 @@
 .section __TEXT,__text,regular,pure_instructions
+.subsections_via_symbols
 
 .globl _pm_tool_dispatch_asm
 .p2align 4

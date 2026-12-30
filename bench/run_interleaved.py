@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import gzip
 import json
 import os
 import shutil
@@ -8,10 +9,11 @@ import sys
 import tempfile
 import time
 
-TRIALS = int(os.environ.get("PM_TRIALS", "7"))
+TRIALS = int(os.environ.get("PM_TRIALS", "5"))
 PM_BIN = os.path.abspath(sys.argv[1])
-PI_ROOT = os.path.abspath(sys.argv[2])
-PI_WORKLOAD = os.path.abspath(sys.argv[3])
+PM_BENCH = os.path.abspath(sys.argv[2])
+PI_ROOT = os.path.abspath(sys.argv[3])
+PI_WORKLOAD = os.path.abspath(sys.argv[4])
 NODE_BIN = os.environ.get("NODE_BIN", "/opt/homebrew/bin/node")
 PI_CLI = os.path.join(PI_ROOT, "dist/bundle/cli.js")
 ENV = dict(os.environ)
@@ -45,8 +47,7 @@ def stats(vals):
 
 
 def interleave_cli(name, pi_cmd, pm_cmd):
-    pi_ms, pm_ms = [], []
-    pi_rss, pm_rss = [], []
+    pi_ms, pm_ms, pi_rss, pm_rss = [], [], [], []
     for _ in range(TRIALS):
         t_pi, r_pi, o_pi = run_timed_cmd(pi_cmd)
         t_pm, r_pm, o_pm = run_timed_cmd(pm_cmd)
@@ -67,13 +68,79 @@ def interleave_cli(name, pi_cmd, pm_cmd):
     }
 
 
-def interleave_json(name, pi_args, pm_args, metric_key, verify_keys=()):
-    pi_vals, pm_vals = [], []
-    pi_rss, pm_rss = [], []
-    last_pi, last_pm = None, None
+def run_rpc_session(cmd, msgs):
+    t_spawn0 = time.perf_counter()
+    p = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        bufsize=1,
+        env=ENV,
+    )
+    p.stdin.write('{"type":"get_state"}\n')
+    p.stdin.flush()
+    warm = p.stdout.readline()
+    assert warm and '"success":true' in warm, f"warmup failed for {cmd}: {warm!r}"
+    t_warm = (time.perf_counter() - t_spawn0) * 1000.0
+
+    t0 = time.perf_counter()
+    ok_n = 0
+    err_n = 0
+    for msg in msgs:
+        p.stdin.write(msg + "\n")
+        p.stdin.flush()
+        line = p.stdout.readline()
+        obj = json.loads(line)
+        if obj.get("success") is True:
+            ok_n += 1
+        else:
+            err_n += 1
+    dt_ms = (time.perf_counter() - t0) * 1000.0
+    p.stdin.close()
+    p.wait(timeout=10)
+    return t_warm, dt_ms, ok_n, err_n
+
+
+def interleave_rpc():
+    msgs = (
+        ['{"type":"get_state"}'] * 20
+        + ['{"type":"abort"}'] * 10
+        + ["not-json"] * 10
+        + ['{"type":"no_such_cmd"}'] * 10
+    )
+    pi_rt, pm_rt, pi_boot, pm_boot = [], [], [], []
     for _ in range(TRIALS):
+        b_pi, r_pi, ok_pi, er_pi = run_rpc_session([NODE_BIN, PI_CLI, "--mode", "rpc", "--no-session"], msgs)
+        b_pm, r_pm, ok_pm, er_pm = run_rpc_session([PM_BIN, "--mode", "rpc", "--no-session"], msgs)
+        assert ok_pi == 30 and er_pi == 20, f"pi rpc counts {ok_pi}/{er_pi}"
+        assert ok_pm == 30 and er_pm == 20, f"pm rpc counts {ok_pm}/{er_pm}"
+        pi_boot.append(b_pi)
+        pm_boot.append(b_pm)
+        pi_rt.append(r_pi)
+        pm_rt.append(r_pm)
+    med_pi = statistics.median(pi_rt)
+    med_pm = statistics.median(pm_rt)
+    return {
+        "name": "rpc_roundtrip_50",
+        "messages": len(msgs),
+        "pi_boot_ms": stats(pi_boot),
+        "pm_boot_ms": stats(pm_boot),
+        "pi": stats(pi_rt),
+        "pm": stats(pm_rt),
+        "speedup": round(med_pi / med_pm, 2) if med_pm > 0 else 0.0,
+        "boot_speedup": round(statistics.median(pi_boot) / statistics.median(pm_boot), 2),
+    }
+
+
+def interleave_json(name, pi_args, pm_args, metric_key, verify_keys=(), trials=None):
+    n_tr = trials or TRIALS
+    pi_vals, pm_vals, pi_rss, pm_rss = [], [], [], []
+    last_pi, last_pm = None, None
+    for _ in range(n_tr):
         _, r_pi, o_pi = run_timed_cmd([NODE_BIN, PI_WORKLOAD] + pi_args)
-        _, r_pm, o_pm = run_timed_cmd([PM_BIN, "--bench"] + pm_args)
+        _, r_pm, o_pm = run_timed_cmd([PM_BENCH] + pm_args)
         j_pi = json.loads(o_pi.splitlines()[-1])
         j_pm = json.loads(o_pm.splitlines()[-1])
         for k in verify_keys:
@@ -118,10 +185,36 @@ def make_file_workspace():
     return d
 
 
+def make_dir_tree(n_dirs, files_per_dir):
+    d = tempfile.mkdtemp(prefix="pm-bench-tree-")
+    for di in range(n_dirs):
+        sub = os.path.join(d, f"pkg_{di:02d}", f"sub_{di % 4}")
+        os.makedirs(sub, exist_ok=True)
+        for fi in range(files_per_dir):
+            ext = "ts" if (fi % 2 == 0) else "txt"
+            with open(os.path.join(sub, f"mod_{fi:03d}.{ext}"), "w") as f:
+                f.write("export const x = 1;\n")
+    return d
+
+
+def make_multi_edit_workspace():
+    d = tempfile.mkdtemp(prefix="pm-bench-medit-")
+    for i in range(30):
+        lines = [f"export const LINE_{k} = {k};" for k in range(200)]
+        lines[20] = "const ALPHA = 100;"
+        lines[100] = "const BETA = 200;"
+        lines[180] = "const GAMMA = 300;"
+        with open(os.path.join(d, f"medit_{i:03d}.ts"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+    return d
+
+
 def main():
+    bin_bytes = open(PM_BIN, "rb").read()
     report = {
         "trials": TRIALS,
-        "pm_binary_bytes": os.path.getsize(PM_BIN),
+        "pm_binary_bytes": len(bin_bytes),
+        "pm_binary_gzip9_bytes": len(gzip.compress(bin_bytes, compresslevel=9)),
         "host": subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip(),
         "ncpu": int(subprocess.check_output(["sysctl", "-n", "hw.ncpu"], text=True).strip()),
         "macos": subprocess.check_output(["sw_vers", "-productVersion"], text=True).strip(),
@@ -129,64 +222,69 @@ def main():
         "node_version": subprocess.check_output([NODE_BIN, "-v"], text=True).strip(),
     }
 
-    report["cold_version"] = interleave_cli(
-        "cold_startup_version",
-        [NODE_BIN, PI_CLI, "--version"],
-        [PM_BIN, "--version"],
-    )
-    report["cold_help"] = interleave_cli(
-        "cold_startup_help",
-        [NODE_BIN, PI_CLI, "--help"],
-        [PM_BIN, "--help"],
-    )
+    report["cold_version"] = interleave_cli("cold_startup_version", [NODE_BIN, PI_CLI, "--version"], [PM_BIN, "--version"])
+    report["cold_help"] = interleave_cli("cold_startup_help", [NODE_BIN, PI_CLI, "--help"], [PM_BIN, "--help"])
 
-    report["tool_dispatch_1"] = interleave_json(
-        "tool_dispatch_1", ["tool_dispatch", "1"], ["tool_dispatch", "1"], "ns_per_op", ("checksum",)
-    )
-    report["tool_dispatch_1k"] = interleave_json(
-        "tool_dispatch_1k", ["tool_dispatch", "1000"], ["tool_dispatch", "1000"], "total_ms", ("checksum",)
-    )
-    report["tool_dispatch_10k"] = interleave_json(
-        "tool_dispatch_10k", ["tool_dispatch", "10000"], ["tool_dispatch", "10000"], "total_ms", ("checksum",)
-    )
-    report["tool_dispatch_100k"] = interleave_json(
-        "tool_dispatch_100k", ["tool_dispatch", "100000"], ["tool_dispatch", "100000"], "total_ms", ("checksum",)
-    )
+    report["tool_dispatch_1"] = interleave_json("tool_dispatch_1", ["tool_dispatch", "1"], ["tool_dispatch", "1"], "ns_per_op", ("checksum",))
+    report["tool_dispatch_1k"] = interleave_json("tool_dispatch_1k", ["tool_dispatch", "1000"], ["tool_dispatch", "1000"], "total_ms", ("checksum",))
+    report["tool_dispatch_10k"] = interleave_json("tool_dispatch_10k", ["tool_dispatch", "10000"], ["tool_dispatch", "10000"], "total_ms", ("checksum",))
+    report["tool_dispatch_100k"] = interleave_json("tool_dispatch_100k", ["tool_dispatch", "100000"], ["tool_dispatch", "100000"], "total_ms", ("checksum",))
 
     ws = make_file_workspace()
     try:
-        report["file_tools"] = interleave_json(
-            "file_tools", ["file_tools", ws], ["file_tools", ws], "total_ms"
-        )
+        report["file_tools"] = interleave_json("file_tools", ["file_tools", ws], ["file_tools", ws], "total_ms")
     finally:
         shutil.rmtree(ws, ignore_errors=True)
 
-    report["events_10k"] = interleave_json(
-        "events_10k", ["events", "10000"], ["events", "10000"], "total_ms"
-    )
+    tsm = make_dir_tree(5, 10)
+    tlg = make_dir_tree(40, 50)
+    try:
+        report["dir_walk_small"] = interleave_json("dir_walk_50", ["dir_walk", tsm], ["dir_walk", tsm], "total_ms", ("ts_count", "txt_count"))
+        report["dir_walk_large"] = interleave_json("dir_walk_2000", ["dir_walk", tlg], ["dir_walk", tlg], "total_ms", ("ts_count", "txt_count"))
+    finally:
+        shutil.rmtree(tsm, ignore_errors=True)
+        shutil.rmtree(tlg, ignore_errors=True)
 
-    for n in ("16", "64", "256", "1024"):
-        report[f"subagents_{n}"] = interleave_json(
-            f"subagents_{n}", ["subagents", n], ["subagents", n], "total_ms", ("completed",)
-        )
+    mws = make_multi_edit_workspace()
+    try:
+        report["multi_edit"] = interleave_json("multi_edit_30f_180h", ["multi_edit", mws], ["multi_edit", mws], "total_ms", ("ops",))
+    finally:
+        shutil.rmtree(mws, ignore_errors=True)
 
-    report["tui_static"] = interleave_json(
-        "tui_static_300f", ["tui"], ["tui"], "static_ms_per_frame"
-    )
-    report["tui_editor"] = interleave_json(
-        "tui_editor_300f", ["tui"], ["tui"], "editor_ms_per_frame"
-    )
+    report["bash_exec"] = interleave_json("bash_exec_20", ["bash_exec", "20"], ["bash_exec", "20"], "total_ms", ("completed",))
+    report["rpc_roundtrip"] = interleave_rpc()
+
+    report["events_10k"] = interleave_json("events_10k", ["events", "10000"], ["events", "10000"], "total_ms")
+    report["session_tree"] = interleave_json("session_tree_500", ["session_tree"], ["session_tree"], "total_ms", ("projected",))
+
+    for n in ("1000", "10000", "100000"):
+        report[f"mem_scale_{n}"] = interleave_json(f"mem_scale_{n}", ["mem_scaling", n], ["mem_scaling", n], "total_ms", ("chars",))
+
+    for n in ("100", "1000"):
+        report[f"multi_turn_{n}"] = interleave_json(f"multi_turn_{n}", ["multi_turn", n], ["multi_turn", n], "total_ms", ("turns", "tool_calls"))
+
+    for n in ("16", "64", "256", "1024", "4096"):
+        report[f"subagents_{n}"] = interleave_json(f"subagents_{n}", ["subagents", n], ["subagents", n], "total_ms", ("completed",))
+
+    report["subagents_skewed"] = interleave_json("subagents_skewed_256", ["subagents_skewed"], ["subagents_skewed"], "total_ms", ("completed", "hash_xor"))
+    report["subagents_cancel"] = interleave_json("subagents_cancel_512", ["subagents_cancel"], ["subagents_cancel"], "total_ms")
+    report["subagents_backpressure"] = interleave_json("subagents_bp_1024", ["subagents_backpressure"], ["subagents_backpressure"], "total_ms", ("completed",))
+
+    report["tui_static"] = interleave_json("tui_static_300f", ["tui"], ["tui"], "static_ms_per_frame")
+    report["tui_editor"] = interleave_json("tui_editor_300f", ["tui"], ["tui"], "editor_ms_per_frame")
+    for sub in ("resize", "scroll", "stream", "markdown", "dashboard"):
+        report[f"tui_{sub}"] = interleave_json(f"tui_{sub}", ["tui_ext", sub], ["tui_ext", sub], "ms_per_frame")
 
     micro_samples = []
     for _ in range(TRIALS):
-        _, _, o = run_timed_cmd([PM_BIN, "--bench", "micro"])
+        _, _, o = run_timed_cmd([PM_BENCH, "micro"])
         micro_samples.append(json.loads(o.splitlines()[-1]))
     report["pm_micro"] = micro_samples
 
     metal_pm_samples, metal_pi_samples = [], []
     for _ in range(TRIALS):
         _, _, o_pi = run_timed_cmd([NODE_BIN, PI_WORKLOAD, "metal_ref"])
-        _, _, o_pm = run_timed_cmd([PM_BIN, "--bench", "metal"])
+        _, _, o_pm = run_timed_cmd([PM_BENCH, "metal"])
         metal_pi_samples.append(json.loads(o_pi.splitlines()[-1]))
         metal_pm_samples.append(json.loads(o_pm.splitlines()[-1]))
     report["metal_pi"] = metal_pi_samples

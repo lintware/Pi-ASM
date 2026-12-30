@@ -1,7 +1,8 @@
 .section __TEXT,__text,regular,pure_instructions
+.subsections_via_symbols
 
 .globl _pm_fnv1a64
-.p2align 4
+.p2align 2
 _pm_fnv1a64:
     movz x2, #0x2325
     movk x2, #0x8422, lsl #16
@@ -93,7 +94,7 @@ Lcrc_done:
     ret
 
 .globl _pm_neon_memchr
-.p2align 4
+.p2align 2
 _pm_neon_memchr:
     cbz x1, Lmc_notfound
     dup v0.16b, w2
@@ -164,7 +165,7 @@ Lmc_ret:
     ret
 
 .globl _pm_neon_count_byte
-.p2align 4
+.p2align 2
 _pm_neon_count_byte:
     mov x3, #0
     cbz x1, Lcb_done
@@ -227,7 +228,7 @@ Lcb_done:
     ret
 
 .globl _pm_neon_memeq
-.p2align 4
+.p2align 2
 _pm_neon_memeq:
     cmp x2, #64
     b.lo Lmeq_16
@@ -287,7 +288,7 @@ Lmeq_no:
     ret
 
 .globl _pm_neon_find_substr
-.p2align 4
+.p2align 2
 _pm_neon_find_substr:
     cbz x3, Lfs_zero
     cmp x3, x1
@@ -401,11 +402,12 @@ Lfs_scalar_loop:
     ldrb w11, [x10, x8]
     cmp w11, w6
     b.ne Lfs_scalar_next
+    mov x15, x8
     add x9, x0, x8
     mov x16, #1
 Lfs_sverify:
     cmp x16, x4
-    b.hs Lfs_found_scalar
+    b.hs Lfs_found
     ldrb w17, [x9, x16]
     ldrb w12, [x2, x16]
     cmp w17, w12
@@ -422,12 +424,9 @@ Lfs_none:
 Lfs_found:
     mov x0, x15
     ret
-Lfs_found_scalar:
-    mov x0, x8
-    ret
 
 .globl _pm_neon_to_lower
-.p2align 4
+.p2align 2
 _pm_neon_to_lower:
     movi v0.16b, #0x41
     movi v1.16b, #0x5a
