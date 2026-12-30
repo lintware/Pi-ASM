@@ -2287,9 +2287,10 @@ l_run_auth_cmd:
     cbnz w23, Lrac_cl0
     mov x24, #0
     sub x25, x21, #1
+    mov w26, #0
 Lrac_rd:
     cmp x24, x25
-    b.hs Lrac_wait
+    b.hs Lrac_ovf_chk
     ldr w0, [sp, #0]
     add x1, x20, x24
     sub x2, x25, x24
@@ -2298,6 +2299,21 @@ Lrac_rd:
     b.le Lrac_wait
     add x24, x24, x0
     b Lrac_rd
+Lrac_ovf_chk:
+    ldr w0, [sp, #0]
+    add x1, sp, #56
+    mov x2, #1
+    bl _read
+    cmp x0, #0
+    b.le Lrac_wait
+    ldrb w10, [sp, #56]
+    cmp w10, #0x0a
+    b.eq Lrac_ovf_chk
+    cmp w10, #0x0d
+    b.eq Lrac_ovf_chk
+    cmp w10, #0x20
+    b.eq Lrac_ovf_chk
+    mov w26, #1
 Lrac_wait:
     ldr w0, [sp, #0]
     bl _close
@@ -2305,6 +2321,7 @@ Lrac_wait:
     add x1, sp, #52
     mov w2, #0
     bl _waitpid
+    cbnz w26, Lrac_ovf
 Lrac_tr:
     cbz x24, Lrac_term
     sub x9, x24, #1
@@ -2321,6 +2338,12 @@ Lrac_tr1:
 Lrac_term:
     strb wzr, [x20, x24]
     mov w0, w24
+    b _pm_ep_26
+Lrac_ovf:
+    mov x0, x20
+    mov x1, x21
+    bl _pm_zero
+    mov w0, #-1
     b _pm_ep_26
 Lrac_cl0:
     ldr w0, [sp, #0]
@@ -2416,6 +2439,10 @@ Lrgtk_kv:
     add x1, x1, Lcs_k_apik@PAGEOFF
     bl _strcmp
     cbnz w0, Lrgtk_l
+    add x0, sp, #192
+    bl _strlen
+    cmp x0, x21
+    b.hs Lrgtk_ovf
     mov x0, x20
     add x1, sp, #192
     mov x2, x21
@@ -2423,6 +2450,20 @@ Lrgtk_kv:
     cmp w26, #2
     b.eq Lrgtk_done
     b Lrgtk_l
+Lrgtk_ovf:
+    add x0, sp, #192
+    mov w1, #192
+    bl _pm_zero
+    mov x0, x22
+    mov x1, x23
+    bl _pm_zero
+    mov x0, x22
+    bl _free
+    mov x0, x20
+    mov x1, x21
+    bl _pm_zero
+    mov w0, #-1
+    b _pm_ep_28
 Lrgtk_done:
     add x0, sp, #192
     mov w1, #192
@@ -2604,9 +2645,32 @@ Lrk_env_direct:
     cbz w9, Lrk_chk_eo
     b Lrk_copy_ret
 Lrk_std_env:
+    ldrb w9, [x19, #OFF_PCFG_ASRC]
+    cbnz w9, Lrk_chk_eo
+    ldr x22, [x19, #OFF_PCFG_PNAME]
+    cbz x22, Lrk_std_noname
+    ldrb w9, [x22]
+    cbz w9, Lrk_std_noname
+    mov x0, x22
+    adrp x1, Lcs_anth@PAGE
+    add x1, x1, Lcs_anth@PAGEOFF
+    bl _strcasecmp
+    cbz w0, Lrk_std_anth
+    mov x0, x22
+    adrp x1, Lcs_oai@PAGE
+    add x1, x1, Lcs_oai@PAGEOFF
+    bl _strcasecmp
+    cbz w0, Lrk_std_oai
+    b Lrk_chk_eo
+Lrk_std_noname:
     ldr w9, [x19, #OFF_PCFG_KIND]
     cmp w9, #1
-    b.ne Lrk_std_oai
+    b.eq Lrk_std_anth
+    cmp w9, #2
+    ccmp w9, #3, #4, ne
+    b.eq Lrk_std_oai
+    b Lrk_chk_eo
+Lrk_std_anth:
     adrp x0, Lcs_env_atoken@PAGE
     add x0, x0, Lcs_env_atoken@PAGEOFF
     bl _getenv
@@ -2696,8 +2760,10 @@ Lrk_oc:
     add x2, sp, #48
     bl _pm_json_get_str
     cbz w0, Lrk_oc_cl
-    mov x0, x20
     ldp x1, x2, [sp, #48]
+    cmp x2, x21
+    b.hs Lrk_oc_ovf
+    mov x0, x20
     mov x3, x21
     bl l_scpy_n
 Lrk_oc_cl:
@@ -2710,6 +2776,19 @@ Lrk_oc_cl:
     bl _free
     mov x0, x20
     bl _strlen
+    b _pm_ep_26
+Lrk_oc_ovf:
+    add x0, sp, #16
+    bl _pm_arena_destroy
+    mov x0, x24
+    mov x1, x25
+    bl _pm_zero
+    mov x0, x24
+    bl _free
+    mov x0, x20
+    mov x1, x21
+    bl _pm_zero
+    mov w0, #-1
     b _pm_ep_26
 Lrk_pi:
     add x0, sp, #112
@@ -2752,8 +2831,10 @@ Lrk_pi:
     add x2, sp, #48
     bl _pm_json_get_str
     cbz w0, Lrk_pi_cl
-    mov x0, x20
     ldp x1, x2, [sp, #48]
+    cmp x2, x21
+    b.hs Lrk_pi_ovf
+    mov x0, x20
     mov x3, x21
     bl l_scpy_n
     ldp x0, x1, [sp, #48]
@@ -2764,7 +2845,11 @@ Lrk_pi:
     cbz x0, Lrk_pi_cl
     ldrb w9, [x0]
     cbz w9, Lrk_pi_cl
-    mov x1, x0
+    mov x22, x0
+    bl _strlen
+    cmp x0, x21
+    b.hs Lrk_pi_ovf
+    mov x1, x22
     mov x0, x20
     mov x2, x21
     bl l_scpy
@@ -2778,6 +2863,19 @@ Lrk_pi_cl:
     bl _free
     mov x0, x20
     bl _strlen
+    b _pm_ep_26
+Lrk_pi_ovf:
+    add x0, sp, #16
+    bl _pm_arena_destroy
+    mov x0, x24
+    mov x1, x25
+    bl _pm_zero
+    mov x0, x24
+    bl _free
+    mov x0, x20
+    mov x1, x21
+    bl _pm_zero
+    mov w0, #-1
     b _pm_ep_26
 Lrk_copy_ret:
     mov x24, x0

@@ -24,7 +24,8 @@ Lcurl_opts:
     .word PM_CURLOPT_XFERINFOFUNCTION
     .word PM_CURLOPT_XFERINFODATA
     .word PM_CURLOPT_CONNECTTIMEOUT
-    .word PM_CURLOPT_TIMEOUT
+    .word PM_CURLOPT_LOW_SPEED_LIMIT
+    .word PM_CURLOPT_LOW_SPEED_TIME
     .word PM_CURLOPT_NOSIGNAL
 Lty_ch:
     .byte 0x2a, 0x23, 0x3f, 0x5b
@@ -1317,10 +1318,84 @@ Limg_fail:
     b _pm_ep_28
 
 .p2align 2
+l_anth_norm_id:
+    mov x9, x30
+    bl _pm_pro_22m
+    cbz x19, Lani_def
+    ldrb w9, [x19]
+    cbz w9, Lani_def
+    mov x0, x19
+    bl _strlen
+    mov x21, x0
+    mov x22, #47
+    cmp x21, #64
+    csel x22, x21, x22, ls
+    mov x9, #0
+Lani_loop:
+    cmp x9, x22
+    b.hs Lani_after
+    ldrb w10, [x19, x9]
+    sub w11, w10, #0x30
+    cmp w11, #10
+    b.lo Lani_ok
+    sub w11, w10, #0x41
+    cmp w11, #26
+    b.lo Lani_ok
+    sub w11, w10, #0x61
+    cmp w11, #26
+    b.lo Lani_ok
+    cmp w10, #0x2d
+    b.eq Lani_ok
+    cmp w10, #0x5f
+    b.eq Lani_ok
+    mov w10, #0x5f
+Lani_ok:
+    strb w10, [x20, x9]
+    add x9, x9, #1
+    b Lani_loop
+Lani_after:
+    cmp x21, #64
+    b.hi Lani_hash
+    strb wzr, [x20, x22]
+    mov x0, x20
+    b _pm_ep_22
+Lani_hash:
+    mov w10, #0x5f
+    strb w10, [x20, #47]
+    mov x0, x19
+    mov x1, x21
+    bl _pm_fnv1a64
+    adrp x11, Luea_hex@PAGE
+    add x11, x11, Luea_hex@PAGEOFF
+    mov x9, #0
+Lani_hex:
+    cmp x9, #16
+    b.hs Lani_hdone
+    lsr x10, x0, #60
+    ldrb w12, [x11, x10]
+    add x13, x9, #48
+    strb w12, [x20, x13]
+    lsl x0, x0, #4
+    add x9, x9, #1
+    b Lani_hex
+Lani_hdone:
+    strb wzr, [x20, #64]
+    mov x0, x20
+    b _pm_ep_22
+Lani_def:
+    movz x9, #0x6f74
+    movk x9, #0x6c6f, lsl #16
+    movk x9, #0x5f75, lsl #32
+    movk x9, #0x0030, lsl #48
+    str x9, [x20]
+    mov x0, x20
+    b _pm_ep_22
+
+.p2align 2
 l_prov_build_body:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #64
+    sub sp, sp, #144
     mov x23, x4
     mov x24, x5
     mov w25, w6
@@ -1475,8 +1550,11 @@ Lpbb_a_tcl:
     ldr x10, [x27, #OFF_MSG_TCS]
     add x10, x10, x25, lsl #5
     str x10, [sp, #48]
+    ldr x0, [x10, #OFF_TC_ID]
+    add x1, sp, #64
+    bl l_anth_norm_id
     mov w1, #PS_J_BLK_TU
-    ldr x2, [x10, #OFF_TC_ID]
+    mov x2, x0
     bl l_bkv19
     ldr x10, [sp, #48]
     mov w1, #PS_J_K_NAME
@@ -1513,8 +1591,11 @@ Lpbb_a_trl:
     b.ne Lpbb_a_tre
     add x1, sp, #40
     bl l_comma19
+    ldr x0, [x27, #OFF_MSG_TCID]
+    add x1, sp, #64
+    bl l_anth_norm_id
     mov w1, #PS_J_BLK_TR
-    ldr x2, [x27, #OFF_MSG_TCID]
+    mov x2, x0
     bl l_bkv19
     mov w1, #PS_J_K_CONT
     ldp x2, x3, [x27, #OFF_MSG_TEXT]
@@ -1933,6 +2014,22 @@ Lphp_hl:
     b.hs Lphp_opts
     ldr x1, [x20, w28, uxtw #3]
     cbz x1, Lphp_hnx
+    mov x9, x1
+Lphp_hcrlf:
+    ldrb w10, [x9], #1
+    cbz w10, Lphp_hadd
+    cmp w10, #0x0d
+    ccmp w10, #0x0a, #4, ne
+    b.ne Lphp_hcrlf
+    mov x0, x26
+    ldr x9, [x25, #OFF_CF_CLEANUP]
+    blr x9
+    cbz x27, Lphp_m1
+    mov x0, x27
+    ldr x9, [x25, #OFF_CF_SLIST_FREE]
+    blr x9
+    b Lphp_m1
+Lphp_hadd:
     mov x0, x27
     ldr x9, [x25, #OFF_CF_SLIST_APP]
     blr x9
@@ -2227,6 +2324,16 @@ Lhs_no_st0:
 Lhs_no_er0:
     cbz x19, Lhs_m1
     bl l_pstr_ensure
+    mov x9, x19
+Lhs_ucrlf:
+    ldrb w10, [x9], #1
+    cbz w10, Lhs_cload
+    cmp w10, #0x0d
+    ccmp w10, #0x0a, #4, ne
+    b.ne Lhs_ucrlf
+    mov w0, #PS_ERR_HDR_CRLF
+    b Lhs_err_ps
+Lhs_cload:
     bl l_curl_load
     cbnz w0, Lhs_init
     mov w0, #PS_ERR_CURL
@@ -2256,11 +2363,13 @@ Lhs_hcrlf:
     mov x0, x27
     ldr x9, [x26, #OFF_CF_CLEANUP]
     blr x9
-    cbz x28, Lhs_m1
+    cbz x28, Lhs_hcrlf_err
     mov x0, x28
     ldr x9, [x26, #OFF_CF_SLIST_FREE]
     blr x9
-    b Lhs_m1
+Lhs_hcrlf_err:
+    mov w0, #PS_ERR_HDR_CRLF
+    b Lhs_err_ps
 Lhs_hadd:
     mov x0, x28
     ldr x9, [x26, #OFF_CF_SLIST_APP]
@@ -2355,8 +2464,13 @@ Lhs_cbs:
     bl l_curl_vcall
     mov x0, x28
     mov x1, x27
-    mov w2, #PM_CURLOPT_TIMEOUT
-    mov x3, #300
+    mov w2, #PM_CURLOPT_LOW_SPEED_LIMIT
+    mov x3, #1
+    bl l_curl_vcall
+    mov x0, x28
+    mov x1, x27
+    mov w2, #PM_CURLOPT_LOW_SPEED_TIME
+    mov x3, #120
     bl l_curl_vcall
     mov x0, x28
     mov x1, x27
@@ -2563,7 +2677,12 @@ Lpst_key_std:
     mov x25, x0
     cbz x25, Lpst_key_empty
     ldrb w9, [x25]
-    cbnz w9, Lpst_key_done
+    cbz w9, Lpst_key_empty
+    mov x0, x25
+    bl _strlen
+    cmp x0, #PM_AUTH_KEY_MAX_V
+    b.hs Lpst_key_ovf
+    b Lpst_key_done
 Lpst_key_empty:
     mov x25, #0
 Lpst_key_done:
@@ -2769,6 +2888,23 @@ Lpst_hdr_oc:
     mov x26, x0
 Lpst_hdr_key:
     cbz x25, Lpst_opts
+    mov x9, x25
+Lpst_hk_crlf:
+    ldrb w10, [x9], #1
+    cbz w10, Lpst_hk_ok
+    cmp w10, #0x0d
+    ccmp w10, #0x0a, #4, ne
+    b.ne Lpst_hk_crlf
+    mov x0, x21
+    ldr x9, [x20, #OFF_CF_CLEANUP]
+    blr x9
+    mov x0, x26
+    ldr x9, [x20, #OFF_CF_SLIST_FREE]
+    blr x9
+    mov w0, #PS_ERR_HDR_CRLF
+    bl l_prov_err_ps
+    b Lpst_clean
+Lpst_hk_ok:
     add x0, sp, #80
     mov x1, #128
     bl _pm_buf_init
@@ -2835,16 +2971,17 @@ Lpst_opts:
     add x9, x9, l_curl_prog_cb@PAGEOFF
     stp x9, x28, [sp, #64]
     mov x9, #30
-    mov x10, #300
+    mov x10, #1
     stp x9, x10, [sp, #80]
-    mov x9, #1
-    str x9, [sp, #96]
+    mov x9, #120
+    mov x10, #1
+    stp x9, x10, [sp, #96]
     ldr x25, [x20, #OFF_CF_SETOPT]
     adrp x24, Lcurl_opts@PAGE
     add x24, x24, Lcurl_opts@PAGEOFF
     mov x27, #0
 Lpst_opt_loop:
-    cmp x27, #13
+    cmp x27, #14
     b.hs Lpst_opt_done
     ldr w2, [x24, x27, lsl #2]
     ldr x3, [sp, x27, lsl #3]

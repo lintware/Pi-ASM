@@ -3164,6 +3164,319 @@ static int test_http_stream_and_large_tokens(void) {
     return 0;
 }
 
+static int anth_id_valid_64(const char *s, size_t n) {
+    if (!s || n == 0 || n > 64) return 0;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        int ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+                 (c >= 'a' && c <= 'z') || c == '_' || c == '-';
+        if (!ok) return 0;
+    }
+    return 1;
+}
+
+typedef struct {
+    int listen_fd;
+    char req_body[16384];
+} anth_norm_srv_t;
+
+static void *anth_norm_srv_thread(void *arg) {
+    anth_norm_srv_t *s = (anth_norm_srv_t *)arg;
+    int cfd = accept(s->listen_fd, NULL, NULL);
+    if (cfd < 0) return NULL;
+    char buf[16384];
+    size_t total = 0;
+    size_t content_len = 0;
+    char *hdr_end = NULL;
+    while (total + 1 < sizeof(buf)) {
+        ssize_t n = read(cfd, buf + total, sizeof(buf) - 1 - total);
+        if (n <= 0) break;
+        total += (size_t)n;
+        buf[total] = '\0';
+        if (!hdr_end) {
+            hdr_end = strstr(buf, "\r\n\r\n");
+            if (hdr_end) {
+                char *cl = strcasestr(buf, "Content-Length:");
+                if (cl && cl < hdr_end) content_len = (size_t)strtoull(cl + 15, NULL, 10);
+            }
+        }
+        if (hdr_end && (total - (size_t)(hdr_end + 4 - buf)) >= content_len) break;
+    }
+    if (hdr_end) {
+        size_t blen = total - (size_t)(hdr_end + 4 - buf);
+        if (blen >= sizeof(s->req_body)) blen = sizeof(s->req_body) - 1;
+        memcpy(s->req_body, hdr_end + 4, blen);
+        s->req_body[blen] = '\0';
+    }
+    const char *sse =
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":5}}}\n\n"
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n"
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}\n\n"
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    char resp[2048];
+    int rn = snprintf(resp, sizeof(resp),
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s",
+        strlen(sse), sse);
+    ssize_t wr = write(cfd, resp, (size_t)rn);
+    (void)wr;
+    close(cfd);
+    return NULL;
+}
+
+static int test_review_fixes_15_12_23_26(void) {
+    char dir[256];
+    snprintf(dir, sizeof(dir), "/tmp/pm_revfix_%d", (int)getpid());
+    rm_rf_dir(dir);
+    mkdir(dir, 0700);
+    char pi_dir[320], ag_dir[352], mpath[384];
+    snprintf(pi_dir, sizeof(pi_dir), "%s/.pi", dir);
+    snprintf(ag_dir, sizeof(ag_dir), "%s/.pi/agent", dir);
+    snprintf(mpath, sizeof(mpath), "%s/models.json", ag_dir);
+    mkdir(pi_dir, 0700);
+    mkdir(ag_dir, 0700);
+
+    const char *old_home = getenv("HOME");
+    const char *old_dir = getenv("PI_CODING_AGENT_DIR");
+    const char *old_oai = getenv("OPENAI_API_KEY");
+    const char *old_anth = getenv("ANTHROPIC_API_KEY");
+    const char *old_gem = getenv("GEMINI_API_KEY");
+    char saved_home[256] = {0}, saved_dir[256] = {0}, saved_oai[256] = {0}, saved_anth[256] = {0}, saved_gem[256] = {0};
+    if (old_home) snprintf(saved_home, sizeof(saved_home), "%s", old_home);
+    if (old_dir) snprintf(saved_dir, sizeof(saved_dir), "%s", old_dir);
+    if (old_oai) snprintf(saved_oai, sizeof(saved_oai), "%s", old_oai);
+    if (old_anth) snprintf(saved_anth, sizeof(saved_anth), "%s", old_anth);
+    if (old_gem) snprintf(saved_gem, sizeof(saved_gem), "%s", old_gem);
+
+    setenv("HOME", dir, 1);
+    unsetenv("PI_CODING_AGENT_DIR");
+    unsetenv("PM_ENV_ONLY");
+    setenv("OPENAI_API_KEY", "sk-wrong-openai-secret", 1);
+    setenv("ANTHROPIC_API_KEY", "sk-wrong-anth-secret", 1);
+
+    write_test_file(mpath,
+        "{\"providers\":{"
+        "\"mygw\":{\"baseUrl\":\"http://127.0.0.1:9/v1\",\"api\":\"openai-completions\",\"apiKey\":\"literal-mygw-key\",\"models\":[{\"id\":\"mygw-1\"}]},"
+        "\"nokeygw\":{\"baseUrl\":\"http://127.0.0.1:9/v1\",\"api\":\"openai-completions\",\"models\":[{\"id\":\"nokey-1\"}]}"
+        "}}");
+
+    pm_model_catalog_t cat;
+    pm_catalog_init(&cat);
+    pm_provider_config_t cfg;
+    char *kbuf = (char *)calloc(1, PM_AUTH_KEY_MAX);
+    PM_ASSERT(kbuf != NULL, "alloc kbuf");
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.provider_name = "mygw";
+    cfg.model = "mygw-1";
+    PM_ASSERT(pm_catalog_apply_cfg(&cat, &cfg), "apply custom models.json mygw");
+    int kl = pm_catalog_resolve_key(&cfg, kbuf, PM_AUTH_KEY_MAX);
+    PM_ASSERT(kl == (int)strlen("literal-mygw-key") && strcmp(kbuf, "literal-mygw-key") == 0,
+              "#15 custom provider resolves its own literal models.json key, not OPENAI_API_KEY");
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.provider_name = "nokeygw";
+    cfg.model = "nokey-1";
+    PM_ASSERT(pm_catalog_apply_cfg(&cat, &cfg), "apply custom nokeygw");
+    kl = pm_catalog_resolve_key(&cfg, kbuf, PM_AUTH_KEY_MAX);
+    PM_ASSERT(kl == 0 && kbuf[0] == '\0', "#15 custom provider without key never receives OPENAI_API_KEY");
+
+    static const struct { pm_provider_kind_t k; const char *name; } non_oai[] = {
+        { PM_PROV_AZURE_RESPONSES, "azure" },
+        { PM_PROV_GOOGLE, "google" },
+        { PM_PROV_VERTEX, "google-vertex" },
+        { PM_PROV_MISTRAL, "mistral" },
+        { PM_PROV_BEDROCK, "amazon-bedrock" },
+        { PM_PROV_PI_MESSAGES, "radius" },
+        { PM_PROV_OPENAI, "mygw" },
+        { PM_PROV_ANTHROPIC, "mygw" },
+    };
+    for (size_t i = 0; i < sizeof(non_oai) / sizeof(non_oai[0]); i++) {
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.kind = non_oai[i].k;
+        cfg.provider_name = non_oai[i].name;
+        kl = pm_catalog_resolve_key(&cfg, kbuf, PM_AUTH_KEY_MAX);
+        PM_ASSERT(kl == 0 && kbuf[0] == '\0', "#15 non-openai/anthropic provider never falls back to OPENAI_API_KEY or ANTHROPIC_API_KEY");
+    }
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.kind = PM_PROV_OPENAI;
+    cfg.provider_name = "openai";
+    kl = pm_catalog_resolve_key(&cfg, kbuf, PM_AUTH_KEY_MAX);
+    PM_ASSERT(kl > 0 && strcmp(kbuf, "sk-wrong-openai-secret") == 0, "#15 real openai still resolves OPENAI_API_KEY");
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.kind = PM_PROV_ANTHROPIC;
+    cfg.provider_name = "anthropic";
+    kl = pm_catalog_resolve_key(&cfg, kbuf, PM_AUTH_KEY_MAX);
+    PM_ASSERT(kl > 0 && strcmp(kbuf, "sk-wrong-anth-secret") == 0, "#15 real anthropic still resolves ANTHROPIC_API_KEY");
+
+    char *big_key = (char *)malloc(9001);
+    PM_ASSERT(big_key != NULL, "alloc 9000B key");
+    memset(big_key, 'K', 9000);
+    big_key[9000] = '\0';
+    setenv("GEMINI_API_KEY", big_key, 1);
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.kind = PM_PROV_GOOGLE;
+    cfg.provider_name = "google";
+    cfg.api_key_env = "GEMINI_API_KEY";
+    kbuf[0] = 'X';
+    kl = pm_catalog_resolve_key(&cfg, kbuf, PM_AUTH_KEY_MAX);
+    PM_ASSERT(kl < 0 && kbuf[0] == '\0', "#23 9000B GEMINI_API_KEY returns -1 instead of truncating to 8191");
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.provider_name = "mygw";
+    cfg.model = "mygw-1";
+    PM_ASSERT(pm_catalog_apply_cfg(&cat, &cfg), "reapply mygw for small buf test");
+    char tiny[8];
+    tiny[0] = 'X';
+    kl = pm_catalog_resolve_key(&cfg, tiny, sizeof(tiny));
+    PM_ASSERT(kl < 0 && tiny[0] == '\0', "#23 models.json literal key exceeding out_cap returns -1");
+
+    int lfd = socket(AF_INET, SOCK_STREAM, 0);
+    int opt = 1;
+    setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    struct sockaddr_in sin;
+    memset(&sin, 0, sizeof(sin));
+    sin.sin_family = AF_INET;
+    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sin.sin_port = 0;
+    PM_ASSERT(bind(lfd, (struct sockaddr *)&sin, sizeof(sin)) == 0 && listen(lfd, 4) == 0, "bind revfix srv");
+    socklen_t slen = sizeof(sin);
+    getsockname(lfd, (struct sockaddr *)&sin, &slen);
+    int port = ntohs(sin.sin_port);
+    char url[128], errbuf[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1/messages", port);
+
+    const char *bad_hdr_crlf[] = { "Authorization: Bearer tok\r\nX-Evil: 1", NULL };
+    const char *bad_hdr_lf[] = { "X-Custom: ok\nInjected: 1", NULL };
+    pm_buf_t out;
+    pm_buf_init(&out, 32);
+    long status = 0;
+    int rc = pm_http_stream(url, bad_hdr_crlf, "{}", 2, NULL, http_stream_collect_cb, &out, &status, errbuf, sizeof(errbuf));
+    PM_ASSERT(rc < 0 && strstr(errbuf, "CR") != NULL, "#12 pm_http_stream rejects CRLF header with error message");
+    rc = pm_http_stream(url, bad_hdr_lf, "{}", 2, NULL, http_stream_collect_cb, &out, &status, errbuf, sizeof(errbuf));
+    PM_ASSERT(rc < 0 && strstr(errbuf, "CR") != NULL, "#12 pm_http_stream rejects LF header with error message");
+    pm_buf_free(&out);
+
+    setenv("TEST_CRLF_KEY", "made-up\r\nX-Evil: 1", 1);
+    pm_message_t umsg = pm_msg_user("hi");
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.kind = PM_PROV_ANTHROPIC;
+    cfg.base_url = url;
+    cfg.model = "claude-sonnet-4-20250514";
+    cfg.provider_name = "anthropic";
+    cfg.api_key_env = "TEST_CRLF_KEY";
+    pm_message_t m_crlf_a = pm_provider_stream(&umsg, 1, NULL, NULL, NULL, &cfg);
+    PM_ASSERT(m_crlf_a.stop_reason == PM_STOP_ERROR && m_crlf_a.error_message && strstr(m_crlf_a.error_message, "CR") != NULL,
+              "#12 Anthropic provider_stream rejects CR/LF in API key");
+    pm_msg_free(&m_crlf_a);
+
+    cfg.kind = PM_PROV_OPENAI;
+    cfg.provider_name = "openai";
+    pm_message_t m_crlf_o = pm_provider_stream(&umsg, 1, NULL, NULL, NULL, &cfg);
+    PM_ASSERT(m_crlf_o.stop_reason == PM_STOP_ERROR && m_crlf_o.error_message && strstr(m_crlf_o.error_message, "CR") != NULL,
+              "#12 OpenAI provider_stream rejects CR/LF in API key");
+    pm_msg_free(&m_crlf_o);
+    unsetenv("TEST_CRLF_KEY");
+
+    cfg.api_key_env = "GEMINI_API_KEY";
+    pm_message_t m_big = pm_provider_stream(&umsg, 1, NULL, NULL, NULL, &cfg);
+    PM_ASSERT(m_big.stop_reason == PM_STOP_ERROR && m_big.error_message && strstr(m_big.error_message, "length") != NULL,
+              "#23 provider_stream returns clear error on 9000B key");
+    pm_msg_free(&m_big);
+
+    struct pollfd pfd;
+    pfd.fd = lfd;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    PM_ASSERT(poll(&pfd, 1, 0) == 0, "#12/#23 zero network connections attempted for rejected keys/headers");
+
+    char long_a[128], long_b[128];
+    memset(long_a, 'a', 70);
+    memcpy(long_a, "call_long_", 10);
+    strcpy(long_a + 70, "|item_ALPHA_01234567890123456789");
+    memset(long_b, 'a', 70);
+    memcpy(long_b, "call_long_", 10);
+    strcpy(long_b + 70, "|item_BETA__98765432109876543210");
+
+    pm_message_t hist[5];
+    memset(hist, 0, sizeof(hist));
+    hist[0] = pm_msg_user("cross-model turn");
+    hist[1] = pm_msg_assistant("", PM_STOP_TOOL_USE);
+    pm_msg_add_tool_call(&hist[1], "call_1|fc_2", "read", "{\"path\":\"a\"}");
+    pm_msg_add_tool_call(&hist[1], long_a, "read", "{\"path\":\"b\"}");
+    pm_msg_add_tool_call(&hist[1], long_b, "read", "{\"path\":\"c\"}");
+    const char *tr_ids_in[3] = { "call_1|fc_2", long_a, long_b };
+    const char *tr_txts[3] = { "ok1", "ok2", "ok3" };
+    for (int i = 0; i < 3; i++) {
+        hist[2 + i].role = PM_ROLE_TOOL_RESULT;
+        hist[2 + i].tool_call_id = strdup(tr_ids_in[i]);
+        hist[2 + i].tool_name = strdup("read");
+        hist[2 + i].text = strdup(tr_txts[i]);
+        hist[2 + i].text_len = strlen(tr_txts[i]);
+        hist[2 + i].is_error = false;
+    }
+
+    anth_norm_srv_t asrv;
+    memset(&asrv, 0, sizeof(asrv));
+    asrv.listen_fd = lfd;
+    pthread_t th;
+    pthread_create(&th, NULL, anth_norm_srv_thread, &asrv);
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.kind = PM_PROV_ANTHROPIC;
+    cfg.base_url = url;
+    cfg.model = "claude-sonnet-4-20250514";
+    cfg.provider_name = "anthropic";
+    pm_message_t m_ok = pm_provider_stream(hist, 5, NULL, NULL, NULL, &cfg);
+    pthread_join(th, NULL);
+    PM_ASSERT(m_ok.stop_reason == PM_STOP_STOP, "#26 Anthropic loopback succeeded with foreign tool IDs");
+    pm_msg_free(&m_ok);
+
+    pm_arena_t arena;
+    pm_arena_init(&arena, 65536);
+    pm_json_val_t *root = pm_json_parse(&arena, asrv.req_body, strlen(asrv.req_body), NULL);
+    PM_ASSERT(root != NULL, "#26 parsed Anthropic request JSON");
+    const pm_json_val_t *msgs = pm_json_obj_get(root, "messages");
+    PM_ASSERT(msgs && msgs->type == PM_JSON_ARRAY && msgs->v.arr.count == 3, "#26 3 messages in Anthropic body");
+    const pm_json_val_t *asst_c = pm_json_obj_get(msgs->v.arr.items[1], "content");
+    const pm_json_val_t *tr_c = pm_json_obj_get(msgs->v.arr.items[2], "content");
+    PM_ASSERT(asst_c && asst_c->type == PM_JSON_ARRAY && asst_c->v.arr.count == 3, "#26 3 tool_use blocks");
+    PM_ASSERT(tr_c && tr_c->type == PM_JSON_ARRAY && tr_c->v.arr.count == 3, "#26 3 tool_result blocks");
+
+    pm_str_t tu_ids[3], tr_ids[3];
+    for (int i = 0; i < 3; i++) {
+        PM_ASSERT(pm_json_get_str(asst_c->v.arr.items[i], "id", &tu_ids[i]), "#26 tool_use id present");
+        PM_ASSERT(pm_json_get_str(tr_c->v.arr.items[i], "tool_use_id", &tr_ids[i]), "#26 tool_result tool_use_id present");
+        PM_ASSERT(anth_id_valid_64(tu_ids[i].ptr, tu_ids[i].len), "#26 tool_use id matches [A-Za-z0-9_-]{1,64}");
+        PM_ASSERT(anth_id_valid_64(tr_ids[i].ptr, tr_ids[i].len), "#26 tool_result id matches [A-Za-z0-9_-]{1,64}");
+        PM_ASSERT(tu_ids[i].len == tr_ids[i].len && memcmp(tu_ids[i].ptr, tr_ids[i].ptr, tu_ids[i].len) == 0,
+                  "#26 tool_result tool_use_id matches normalized tool_use id");
+    }
+    PM_ASSERT(tu_ids[0].len == strlen("call_1_fc_2") && memcmp(tu_ids[0].ptr, "call_1_fc_2", tu_ids[0].len) == 0,
+              "#26 pipe in call_1|fc_2 normalized to call_1_fc_2");
+    PM_ASSERT(tu_ids[1].len == 64 && tu_ids[2].len == 64, "#26 oversized IDs clamped to 64 chars");
+    PM_ASSERT(memcmp(tu_ids[1].ptr, tu_ids[2].ptr, 64) != 0, "#26 oversized IDs with same 70-char prefix stay distinct");
+
+    pm_arena_destroy(&arena);
+    for (int i = 0; i < 5; i++) pm_msg_free(&hist[i]);
+    pm_msg_free(&umsg);
+    close(lfd);
+    free(big_key);
+    free(kbuf);
+    pm_catalog_free(&cat);
+    pm_catalog_reset_global();
+    if (saved_home[0]) setenv("HOME", saved_home, 1); else unsetenv("HOME");
+    if (saved_dir[0]) setenv("PI_CODING_AGENT_DIR", saved_dir, 1); else unsetenv("PI_CODING_AGENT_DIR");
+    if (saved_oai[0]) setenv("OPENAI_API_KEY", saved_oai, 1); else unsetenv("OPENAI_API_KEY");
+    if (saved_anth[0]) setenv("ANTHROPIC_API_KEY", saved_anth, 1); else unsetenv("ANTHROPIC_API_KEY");
+    if (saved_gem[0]) setenv("GEMINI_API_KEY", saved_gem, 1); else unsetenv("GEMINI_API_KEY");
+    rm_rf_dir(dir);
+    return 0;
+}
+
 static int test_skill_prompt(void) {
     char path[] = "/tmp/pi-skill-XXXXXX";
     int fd = mkstemp(path);
@@ -3221,6 +3534,7 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_protocols_responses_azure_mistral_radius);
     RUN_TEST(test_protocols_google_vertex_and_bedrock_sigv4);
     RUN_TEST(test_http_stream_and_large_tokens);
+    RUN_TEST(test_review_fixes_15_12_23_26);
     printf("pi-metal tests: %d passed, %d failed\n", g_tests_run - g_tests_failed, g_tests_failed);
     return g_tests_failed == 0 ? 0 : 1;
 }
