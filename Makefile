@@ -40,9 +40,6 @@ $(BUILD)/pm_auth_blob_z.inc: src/asm/pack_auth.py | $(BUILD)
 $(BUILD)/pm_oauth_blob_z.inc: src/asm/pack_oauth.py | $(BUILD)
 	python3 src/asm/pack_oauth.py $@
 
-$(BUILD)/pm_tools_blob_z.inc: src/asm/pack_tools.py | $(BUILD)
-	python3 src/asm/pack_tools.py $@
-
 $(BUILD)/pm_common_blob_z.inc: src/asm/pack_common.py | $(BUILD)
 	python3 src/asm/pack_common.py $(BUILD)/pm_common_defs.inc $@
 
@@ -73,7 +70,7 @@ $(BUILD)/asm_pm_auth.o: src/asm/pm_auth.S $(BUILD)/pm_auth_blob_z.inc include/pm
 $(BUILD)/asm_pm_oauth.o: src/asm/pm_oauth.S $(BUILD)/pm_oauth_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-$(BUILD)/asm_pm_tools.o: src/asm/pm_tools.S $(BUILD)/pm_tools_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
+$(BUILD)/asm_pm_tools.o: src/asm/pm_tools.S $(BUILD)/pm_common_defs.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
 $(BUILD)/asm_pm_google.o: src/asm/pm_google.S $(BUILD)/pm_clouds_blob_z.inc include/pm_asm_abi.inc | $(BUILD)

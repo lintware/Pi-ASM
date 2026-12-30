@@ -1,44 +1,8 @@
 .include "pm_asm_abi.inc"
-.include "pm_tools_blob_z.inc"
+.include "pm_common_defs.inc"
 
 .section __TEXT,__text,regular,pure_instructions
 .subsections_via_symbols
-
-.p2align 2
-l_tools_init:
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    ldar x16, [x17]
-    cmp x16, #2
-    b.eq Lti_done
-    mov x16, #PM_TOOLS_BLOB_RAW_LEN
-    adrp x15, Lpm_tools_blob_z@PAGE
-    add x15, x15, Lpm_tools_blob_z@PAGEOFF
-    mov x14, #PM_TOOLS_BLOB_Z_LEN
-    b _pm_zlib_unpack_once
-Lti_done:
-    ret
-
-.p2align 2
-l_ts_x0:
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x0, x17, w0, uxtw
-    ret
-
-.p2align 2
-l_ts_x1:
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x1, x17, w1, uxtw
-    ret
-
-.p2align 2
-l_ts_x2:
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x2, x17, w2, uxtw
-    ret
 
 .p2align 2
 l_str_or_ts:
@@ -47,45 +11,27 @@ l_str_or_ts:
     cbnz w9, Lsot_ret
 Lsot_ts:
     mov w0, w1
-    b l_ts_x0
+    b _pm_sp
 Lsot_ret:
     ret
 
 .p2align 2
 l_ts_err:
+    mov x10, x30
+    bl _pm_sp
+    mov x30, x10
     mov x8, x19
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x0, x17, w0, uxtw
     b _pm_tool_result_err
 
 .p2align 2
-l_ts_bcs:
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x1, x17, w1, uxtw
-    b _pm_buf_append_cstr
-
-.p2align 2
-l_ts_jog:
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x1, x17, w1, uxtw
-    b _pm_json_obj_get
-
-.p2align 2
-l_ts_cmp:
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x1, x17, w1, uxtw
-    b _strcmp
-
-.p2align 2
 l_ts_snpr3:
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x2, x17, w2, uxtw
-    stp x29, x30, [sp, #-16]!
+    mov x10, x30
+    mov x11, x0
+    mov w0, w2
+    bl _pm_sp
+    mov x2, x0
+    mov x0, x11
+    stp x29, x10, [sp, #-16]!
     mov x29, sp
     sub sp, sp, #32
     stp x3, x4, [sp, #0]
@@ -97,50 +43,23 @@ l_ts_snpr3:
 
 .p2align 2
 l_join_opt_slash:
+    mov x10, x30
+    mov x11, x0
     mov w9, #TS_SLASH
-    mov w10, #TS_EMPTY
+    mov w0, #TS_EMPTY
     cmp w4, #0
-    csel w4, w9, w10, ne
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x4, x17, w4, uxtw
+    csel w0, w9, w0, ne
+    bl _pm_sp
+    mov x4, x0
+    mov x0, x11
+    mov x30, x10
     mov w2, #TS_PCT_SSS
     b l_ts_snpr3
 
 .p2align 2
-l_tjgs:
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x1, x17, w1, uxtw
-    b _pm_json_get_str
-
-.p2align 2
-l_tjgn:
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x1, x17, w1, uxtw
-    b _pm_json_get_num
-
-.p2align 2
-l_tjgb:
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x1, x17, w1, uxtw
-    b _pm_json_get_bool
-
-.p2align 2
-l_tcstr_next:
-    ldrb w9, [x0], #1
-    cbnz w9, l_tcstr_next
-    ret
-
-.p2align 2
 l_free_mask_zero:
     mov x9, x30
-    bl _pm_pro_24
-    mov x19, x0
-    mov w20, w1
-    mov x21, x2
+    bl _pm_pro_22m
     mov x22, #0
 Lfmz_lp:
     cbz w20, Lfmz_z
@@ -155,7 +74,7 @@ Lfmz_z:
     mov x0, x19
     mov x1, x21
     bl _pm_zero
-    b _pm_ep_24
+    b _pm_ep_22
 
 .p2align 2
 l_chk_aborted:
@@ -226,10 +145,9 @@ Lide_chk:
     and w9, w9, #SYS_S_IFMT
     cmp w9, #SYS_S_IFDIR
     cset w0, eq
-    b Lide_ret
+    b _pm_ep_20
 Lide_neg:
     mov w0, #-1
-Lide_ret:
     b _pm_ep_20
 Lide_yes:
     mov w0, #1
@@ -240,10 +158,13 @@ Lide_no:
 
 .p2align 2
 l_buf_fmt:
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x1, x17, w1, uxtw
-    stp x29, x30, [sp, #-16]!
+    mov x10, x30
+    mov x11, x0
+    mov w0, w1
+    bl _pm_sp
+    mov x1, x0
+    mov x0, x11
+    stp x29, x10, [sp, #-16]!
     mov x29, sp
     sub sp, sp, #48
     stp x2, x3, [sp, #0]
@@ -281,17 +202,15 @@ l_fcntl3:
 l_errf2:
     mov x9, x30
     bl _pm_pro_20
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x0, x17, w0, uxtw
-    sub sp, sp, #544
-    stp x1, x2, [sp, #0]
-    mov x2, x0
-    add x0, sp, #16
+    sub sp, sp, #512
+    mov x4, x2
+    mov x3, x1
+    mov w2, w0
+    mov x0, sp
     mov x1, #512
-    bl _snprintf
+    bl l_ts_snpr3
     mov x8, x19
-    add x0, sp, #16
+    mov x0, sp
     bl _pm_tool_result_err
     b _pm_ep_20
 
@@ -309,33 +228,27 @@ Lere_have:
     mov w0, w22
     bl _strerror
     mov x2, x0
-    mov x1, x21
-    cbnz x21, Lere_go
-    mov x1, x0
-Lere_go:
+    cmp x21, #0
+    csel x1, x21, x0, ne
     mov w0, w20
     bl l_errf2
     b _pm_ep_22
 
 .p2align 2
 l_fmtdup3:
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x0, x17, w0, uxtw
-    stp x29, x30, [sp, #-16]!
-    mov x29, sp
-    sub sp, sp, #352
-    stp x1, x2, [sp, #0]
-    str x3, [sp, #16]
-    mov x2, x0
-    add x0, sp, #32
+    mov x9, x30
+    bl _pm_pro_20
+    sub sp, sp, #320
+    mov x5, x3
+    mov x4, x2
+    mov x3, x1
+    mov w2, w0
+    mov x0, sp
     mov x1, #320
-    bl _snprintf
-    add x0, sp, #32
+    bl l_ts_snpr3
+    mov x0, sp
     bl _strdup
-    mov sp, x29
-    ldp x29, x30, [sp], #16
-    ret
+    b _pm_ep_20
 
 .p2align 2
 l_set_eres_err:
@@ -357,7 +270,7 @@ _pm_trunc_free:
 _pm_format_size:
     stp x29, x30, [sp, #-16]!
     mov x29, sp
-    bl l_tools_init
+    bl _pm_str_ensure
     cmp x0, #1024
     b.hs Lfs_large
     mov x3, x0
@@ -374,10 +287,9 @@ Lfs_large:
     csel w10, w10, w11, lo
     mov w11, #TS_KB
     mov w12, #TS_MB
-    csel w4, w11, w12, lo
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x4, x17, w4, uxtw
+    csel w0, w11, w12, lo
+    bl _pm_sp
+    mov x4, x0
     ucvtf d1, w10
     fdiv d0, d0, d1
     fmov x3, d0
@@ -393,9 +305,7 @@ Lfs_call:
 l_count_lines_in:
     cbz x1, Lcli_zero
     mov x9, x30
-    bl _pm_pro_20
-    mov x19, x0
-    mov x20, x1
+    bl _pm_pro_20m
     mov w2, #10
     bl _pm_neon_count_byte
     sub x9, x20, #1
@@ -415,10 +325,7 @@ l_split_lines:
     ret
 Lsl_nonempty:
     mov x9, x30
-    bl _pm_pro_26
-    mov x19, x0
-    mov x20, x1
-    mov x21, x2
+    bl _pm_pro_26m
     mov w2, #10
     bl _pm_neon_count_byte
     add x0, x0, #1
@@ -455,18 +362,13 @@ Lsl_done:
 .p2align 2
 l_trunc_init:
     mov x9, x30
-    bl _pm_pro_24
-    bl l_tools_init
-    mov x19, x8
-    mov x20, x0
+    bl _pm_pro_24s
+    bl _pm_str_ensure
     cbnz x20, Lti_hp
     mov w0, #TS_EMPTY
-    bl l_ts_x0
+    bl _pm_sp
     mov x20, x0
 Lti_hp:
-    mov x21, x1
-    mov x22, x2
-    mov x23, x3
     mov x0, x19
     mov x1, #SZ_PM_TRUNC
     bl _pm_zero
@@ -485,26 +387,38 @@ Lti_hp:
     mov x0, x20
     mov x1, x21
     bl _strndup
-    str x0, [x19, #OFF_TR_CONTENT]
-    str x21, [x19, #OFF_TR_LEN]
+    stp x0, x21, [x19, #OFF_TR_CONTENT]
     str x21, [x19, #OFF_TR_OUT_BYTES]
     str x24, [x19, #OFF_TR_OUT_LINES]
     mov x0, #0
-    b Lti_ret
+    b _pm_ep_24
 Lti_need:
     mov x0, x20
-Lti_ret:
+    b _pm_ep_24
+
+.p2align 2
+l_trunc_finish:
+    mov x9, x30
+    bl _pm_pro_24
+    mov x20, x1
+    mov w21, w2
+    mov x22, x3
+    mov w23, w4
+    bl _strndup
+    stp x0, x20, [x19, #OFF_TR_CONTENT]
+    str x20, [x19, #OFF_TR_OUT_BYTES]
+    mov w9, #1
+    strb w9, [x19, #OFF_TR_TRUNCATED]
+    str w21, [x19, #OFF_TR_BY]
+    str x22, [x19, #OFF_TR_OUT_LINES]
+    strb w23, [x19, #OFF_TR_PARTIAL]
     b _pm_ep_24
 
 .globl _pm_truncate_head
 .p2align 2
 _pm_truncate_head:
     mov x9, x30
-    bl _pm_pro_28
-    mov x19, x8
-    mov x21, x1
-    mov x22, x2
-    mov x23, x3
+    bl _pm_pro_28s
     bl l_trunc_init
     mov x20, x0
     cbz x20, Lth_ret
@@ -518,14 +432,14 @@ _pm_truncate_head:
     cmp x9, x23
     b.ls Lth_scan_init
     mov w0, #TS_EMPTY
-    bl l_ts_x0
-    bl _strdup
-    str x0, [x19, #OFF_TR_CONTENT]
+    bl _pm_sp
+    mov x1, #0
+    mov w2, #2
+    mov x3, #0
+    mov w4, #0
+    bl l_trunc_finish
     mov w9, #1
-    strb w9, [x19, #OFF_TR_TRUNCATED]
     strb w9, [x19, #OFF_TR_FIRST_EXC]
-    mov w9, #2
-    str w9, [x19, #OFF_TR_BY]
     b Lth_ret
 Lth_scan_init:
     mov x24, #0
@@ -557,14 +471,10 @@ Lth_take:
 Lth_scan_done:
     mov x0, x20
     mov x1, x25
-    bl _strndup
-    str x0, [x19, #OFF_TR_CONTENT]
-    str x25, [x19, #OFF_TR_LEN]
-    str x25, [x19, #OFF_TR_OUT_BYTES]
-    mov w9, #1
-    strb w9, [x19, #OFF_TR_TRUNCATED]
-    str w27, [x19, #OFF_TR_BY]
-    str x26, [x19, #OFF_TR_OUT_LINES]
+    mov w2, w27
+    mov x3, x26
+    mov w4, #0
+    bl l_trunc_finish
 Lth_ret:
     b _pm_ep_28
 
@@ -572,11 +482,7 @@ Lth_ret:
 .p2align 2
 _pm_truncate_tail:
     mov x9, x30
-    bl _pm_pro_28
-    mov x19, x8
-    mov x21, x1
-    mov x22, x2
-    mov x23, x3
+    bl _pm_pro_28s
     bl l_trunc_init
     mov x20, x0
     cbz x20, Ltt_ret
@@ -634,17 +540,11 @@ Ltt_accept:
     b Ltt_loop
 Ltt_done:
     add x0, x20, x24
-    sub x28, x21, x24
-    mov x1, x28
-    bl _strndup
-    str x0, [x19, #OFF_TR_CONTENT]
-    str x28, [x19, #OFF_TR_LEN]
-    str x28, [x19, #OFF_TR_OUT_BYTES]
-    mov w9, #1
-    strb w9, [x19, #OFF_TR_TRUNCATED]
-    str w26, [x19, #OFF_TR_BY]
-    str x25, [x19, #OFF_TR_OUT_LINES]
-    strb w27, [x19, #OFF_TR_PARTIAL]
+    sub x1, x21, x24
+    mov w2, w26
+    mov x3, x25
+    mov w4, w27
+    bl l_trunc_finish
 Ltt_ret:
     b _pm_ep_28
 
@@ -659,12 +559,9 @@ Ltl_fit_dup:
     b _strndup
 Ltl_cut:
     mov x9, x30
-    bl _pm_pro_22
-    bl l_tools_init
+    bl _pm_pro_22m
+    bl _pm_str_ensure
     sub sp, sp, #32
-    mov x19, x0
-    mov x20, x3
-    mov x21, x2
 Ltl_utf8:
     cbz x21, Ltl_utf8_done
     ldrb w9, [x19, x21]
@@ -683,10 +580,10 @@ Ltl_utf8_done:
     bl _pm_buf_append
     mov x0, sp
     mov w1, #TS_TRUNC_SFX
-    bl l_ts_bcs
-    cbz x20, Ltl_no_flag
+    bl _pm_bcs
+    cbz x22, Ltl_no_flag
     mov w9, #1
-    strb w9, [x20]
+    strb w9, [x22]
 Ltl_no_flag:
     ldr x0, [sp, #OFF_BUF_DATA]
     b _pm_ep_22
@@ -702,37 +599,31 @@ _pm_tool_result_free:
 .p2align 2
 _pm_tool_result_ok:
     mov x9, x30
-    bl _pm_pro_22
-    bl l_tools_init
-    mov x19, x8
-    mov x20, x0
-    mov x21, x1
+    bl _pm_pro_24s
+    bl _pm_str_ensure
     mov x0, x19
     mov x1, #SZ_PM_TOOL_RES
     bl _pm_zero
     cbnz x20, Ltro_has_txt
     mov w0, #TS_EMPTY
-    bl l_ts_x0
+    bl _pm_sp
     mov x20, x0
 Ltro_has_txt:
     mov x0, x20
     mov x1, x21
     bl _strndup
-    str x0, [x19, #OFF_TRES_TEXT]
-    str x21, [x19, #OFF_TRES_TEXT_LEN]
-    b _pm_ep_22
+    stp x0, x21, [x19, #OFF_TRES_TEXT]
+    b _pm_ep_24
 
 .globl _pm_tool_result_err
 .p2align 2
 _pm_tool_result_err:
     mov x9, x30
-    bl _pm_pro_20
-    bl l_tools_init
-    mov x19, x8
-    mov x20, x0
+    bl _pm_pro_24s
+    bl _pm_str_ensure
     cbnz x20, Ltre_has_msg
     mov w0, #TS_TOOL_ERR
-    bl l_ts_x0
+    bl _pm_sp
     mov x20, x0
 Ltre_has_msg:
     mov x0, x20
@@ -743,77 +634,73 @@ Ltre_has_msg:
     bl _pm_tool_result_ok
     mov w9, #1
     strb w9, [x19, #OFF_TRES_IS_ERR]
-    b _pm_ep_20
+    b _pm_ep_24
 
 .p2align 2
 l_resolve_path:
     mov x9, x30
-    bl _pm_pro_22
-    mov x19, x2
-    mov x20, x3
-    mov x22, x1
+    bl _pm_pro_22m
     mov w1, #TS_DOT
     bl l_str_or_ts
-    mov x21, x0
-    cbz x22, Lrp_use_base
-    ldrb w9, [x22]
+    mov x19, x0
+    cbz x20, Lrp_use_base
+    ldrb w9, [x20]
     cbz w9, Lrp_use_base
     cmp w9, #46
     b.ne Lrp_chk_at
-    ldrb w10, [x22, #1]
+    ldrb w10, [x20, #1]
     cbz w10, Lrp_use_base
 Lrp_chk_at:
     cmp w9, #64
     b.ne Lrp_chk_sl
-    add x22, x22, #1
-    ldrb w9, [x22]
+    add x20, x20, #1
+    ldrb w9, [x20]
 Lrp_chk_sl:
     cmp w9, #47
     b.ne Lrp_chk_tilde
     mov w2, #TS_PCT_S
-    mov x3, x22
+    mov x3, x20
     b Lrp_fmt
 Lrp_chk_tilde:
     cmp w9, #126
     b.ne Lrp_join
-    ldrb w10, [x22, #1]
+    ldrb w10, [x20, #1]
     cbz w10, Lrp_home
     cmp w10, #47
     b.ne Lrp_join
 Lrp_home:
     mov w0, #TS_HOME
-    bl l_ts_x0
-    bl _getenv
+    bl _pm_senv
     cbz x0, Lrp_join
     mov x3, x0
     mov w2, #TS_PCT_SS
-    add x4, x22, #1
+    add x4, x20, #1
     b Lrp_fmt
 Lrp_join:
     mov w2, #TS_PCT_S_SL_S
-    mov x3, x21
-    mov x4, x22
+    mov x3, x19
+    mov x4, x20
     b Lrp_fmt
 Lrp_use_base:
     mov w2, #TS_PCT_S
-    mov x3, x21
+    mov x3, x19
 Lrp_fmt:
-    mov x0, x19
-    mov x1, x20
+    mov x0, x21
+    mov x1, x22
     bl l_ts_snpr3
     b _pm_ep_22
 
 .p2align 2
 l_detect_image_mime:
     mov x9, x30
-    bl _pm_pro_26
-    mov x19, x0
-    mov x20, x1
-    adrp x9, Ltools_bss@PAGE
-    add x9, x9, Ltools_bss@PAGEOFF
-    add x21, x9, #TS_IMG_SIGS
-    add x22, x9, #TS_IMG_MIMES
-    add x23, x9, #TS_IMG_OFFS
+    bl _pm_pro_26m
+    bl _pm_str_base
+    mov w9, #TS_IMG_SIGS
+    add x21, x0, x9
+    mov w9, #TS_IMG_MIMES
+    add x22, x0, x9
+    mov w9, #TS_IMG_OFFS
+    add x23, x0, x9
     mov x24, #0
 Ldim_loop:
     cmp x24, #6
@@ -832,42 +719,40 @@ Ldim_loop:
     cbnz w0, Ldim_next
     cmp x24, #4
     b.ne Ldim_hit
+    mov w0, #TS_RIFF
+    bl _pm_sp
+    mov x1, x0
     mov x0, x19
-    mov w1, #TS_RIFF
-    bl l_ts_x1
     mov x2, #4
     bl _memcmp
     cbnz w0, Ldim_next
 Ldim_hit:
     mov x0, x22
-    b Ldim_ret
+    b _pm_ep_26
 Ldim_next:
     add x21, x21, x25
     add x21, x21, #1
     mov x0, x22
-    bl l_tcstr_next
+    bl _pm_cstr_next
     mov x22, x0
     add x24, x24, #1
     b Ldim_loop
 Ldim_none:
     mov x0, #0
-Ldim_ret:
     b _pm_ep_26
 
 .p2align 2
 l_read_whole_file:
     mov x9, x30
-    bl _pm_pro_26
+    bl _pm_pro_26m
     sub sp, sp, #160
-    mov x19, x1
-    mov x20, x2
+    mov x26, x21
     mov x24, #0
     mov w22, #0
     mov w1, #SYS_O_RDONLY
     bl _open
     mov w21, w0
     tbnz w21, #31, Lrwf_errno
-    mov w0, w21
     mov x1, sp
     bl _fstat
     cbnz w0, Lrwf_errno
@@ -908,12 +793,12 @@ Lrwf_eof:
     mov w0, w21
     bl _close
     strb wzr, [x24, x25]
-    str x25, [x19]
-    cbz x20, Lrwf_ok
-    str wzr, [x20]
-Lrwf_ok:
+    str x25, [x20]
+    cbz x26, Lrwf_ret_ok
+    str wzr, [x26]
+Lrwf_ret_ok:
     mov x0, x24
-    b Lrwf_ret
+    b _pm_ep_26
 Lrwf_oom:
     mov w22, #SYS_ENOMEM
     b Lrwf_fail
@@ -927,58 +812,49 @@ Lrwf_fail:
 Lrwf_noclose:
     mov x0, x24
     bl _free
-    cbz x20, Lrwf_null
-    str w22, [x20]
+    cbz x26, Lrwf_null
+    str w22, [x26]
 Lrwf_null:
     mov x0, #0
-Lrwf_ret:
     b _pm_ep_26
 
 .p2align 2
 l_write_whole_file:
     mov x9, x30
-    bl _pm_pro_24
+    bl _pm_pro_24m
     sub sp, sp, #16
-    mov x19, x2
-    mov x20, x3
-    mov x21, x4
+    mov x23, x4
     mov x9, #0x1a4
     str x9, [sp, #0]
     bl _open
-    mov w22, w0
-    tbnz w22, #31, Lwwf_open_err
-    mov w0, w22
-    mov x1, x19
-    mov x2, x20
+    mov w24, w0
+    tbnz w24, #31, Lwwf_open_err
+    mov x1, x21
+    mov x2, x22
     bl _pm_write_all
-    mov w23, w0
-    mov w0, w22
+    mov w21, w0
+    mov w0, w24
     bl _close
-    cbz w23, Lwwf_ok
-    cbz x21, Lwwf_ret_m1
-    str w23, [x21]
+    cbz w21, Lwwf_ok
+    cbz x23, Lwwf_ret_m1
+    str w21, [x23]
     b Lwwf_ret_m1
 Lwwf_open_err:
-    cbz x21, Lwwf_ret_m1
+    cbz x23, Lwwf_ret_m1
     bl ___error
     ldr w9, [x0]
-    str w9, [x21]
+    str w9, [x23]
 Lwwf_ret_m1:
     mov w0, #-1
-    b Lwwf_ret
+    b _pm_ep_24
 Lwwf_ok:
     mov w0, #0
-Lwwf_ret:
     b _pm_ep_24
 
 .p2align 2
 l_find_nth_nl:
     mov x9, x30
-    bl _pm_pro_26
-    mov x19, x0
-    mov x20, x1
-    mov x21, x2
-    mov x22, x3
+    bl _pm_pro_26m
     mov w23, w4
     mov x24, #0
 Lfnn_loop:
@@ -1003,27 +879,25 @@ Lfnn_next:
     b Lfnn_loop
 Lfnn_ret_len:
     mov x0, x20
-    b Lfnn_ret
+    b _pm_ep_26
 Lfnn_done:
     mov x0, x21
-Lfnn_ret:
     b _pm_ep_26
 
 .globl _pm_exec_read
 .p2align 2
 _pm_exec_read:
     mov x9, x30
-    bl _pm_pro_28
-    bl l_tools_init
+    bl _pm_pro_28s
+    bl _pm_str_ensure
     sub sp, sp, #800
-    mov x19, x8
-    mov x20, x1
-    mov x21, x6
-    mov x22, x0
     strb w4, [sp, #768]
     strb w5, [sp, #769]
-    str x2, [sp, #776]
-    str x3, [sp, #784]
+    str x22, [sp, #776]
+    str x23, [sp, #784]
+    mov x22, x20
+    mov x20, x21
+    mov x21, x6
     mov x0, x21
     bl l_chk_aborted
     cbnz w0, Ler_ret
@@ -1070,7 +944,7 @@ Ler_not_ab1:
     add x0, x19, #OFF_TRES_IMG_MIME
     mov x1, x24
     mov x2, #31
-    bl _strncpy
+    bl _pm_strcpy_n
     b Ler_ret
 Ler_text:
     mov x0, x22
@@ -1211,11 +1085,12 @@ Ler_make_res:
     ldrb w9, [sp, #(512 + OFF_TR_TRUNCATED)]
     cbz w9, Ler_cleanup
     ldr w9, [sp, #(512 + OFF_TR_BY)]
-    mov w1, #TS_LINES
+    mov w0, #TS_LINES
     mov w10, #TS_BYTES
     cmp w9, #1
-    csel w1, w1, w10, eq
-    bl l_ts_x1
+    csel w0, w0, w10, eq
+    bl _pm_sp
+    mov x1, x0
     mov w0, #TS_DETAILS_JSON
     mov x2, x26
     ldr x3, [sp, #(512 + OFF_TR_OUT_LINES)]
@@ -1230,8 +1105,7 @@ Ler_ret:
 .p2align 2
 l_mkdir_p:
     mov x9, x30
-    bl _pm_pro_20
-    mov x19, x0
+    bl _pm_pro_20m
     ldrb w9, [x19]
     cbz w9, Lmp_final
     add x20, x19, #1
@@ -1252,7 +1126,7 @@ Lmp_loop:
     mov w9, #47
     strb w9, [x20]
     mov w0, #-1
-    b Lmp_ret
+    b _pm_ep_20
 Lmp_restore:
     mov w9, #47
     strb w9, [x20]
@@ -1269,41 +1143,35 @@ Lmp_final:
     cmp w9, #SYS_EEXIST
     cset w0, ne
     neg w0, w0
-    b Lmp_ret
+    b _pm_ep_20
 Lmp_ok:
     mov w0, #0
-Lmp_ret:
     b _pm_ep_20
 
 .globl _pm_exec_write
 .p2align 2
 _pm_exec_write:
     mov x9, x30
-    bl _pm_pro_24
-    bl l_tools_init
+    bl _pm_pro_24s
+    bl _pm_str_ensure
     sub sp, sp, #528
-    mov x19, x8
-    mov x20, x1
-    mov x21, x2
-    mov x22, x3
-    mov x23, x0
     mov x0, x4
     bl l_chk_aborted
     cbnz w0, Lew_ret
-    mov x0, x23
-    mov x1, x20
+    mov x0, x20
+    mov x1, x21
     mov x2, sp
     mov x3, #512
     bl l_resolve_path
     mov x0, sp
     mov w1, #47
     bl _strrchr
-    mov x23, x0
-    cbz x23, Lew_write
+    mov x24, x0
+    cbz x24, Lew_write
     mov x9, sp
-    cmp x23, x9
+    cmp x24, x9
     b.ls Lew_write
-    strb wzr, [x23]
+    strb wzr, [x24]
     mov x0, sp
     bl l_mkdir_p
     cbz w0, Lew_mkdir_ok
@@ -1314,13 +1182,13 @@ _pm_exec_write:
     b Lew_ret
 Lew_mkdir_ok:
     mov w9, #47
-    strb w9, [x23]
+    strb w9, [x24]
 Lew_write:
     str wzr, [sp, #512]
     mov x0, sp
     mov w1, #(SYS_O_WRONLY | SYS_O_CREAT | SYS_O_TRUNC)
-    mov x2, x21
-    mov x3, x22
+    mov x2, x22
+    mov x3, x23
     add x4, sp, #512
     bl l_write_whole_file
     cbz w0, Lew_ok
@@ -1331,7 +1199,7 @@ Lew_write:
     b Lew_ret
 Lew_ok:
     mov w0, #TS_WROTE_OK
-    mov x1, x20
+    mov x1, x21
     bl l_ok_fmt
 Lew_ret:
     b _pm_ep_24
@@ -1339,10 +1207,7 @@ Lew_ret:
 .p2align 2
 l_normalize_to_lf:
     mov x9, x30
-    bl _pm_pro_22
-    mov x19, x0
-    mov x20, x1
-    mov x21, x2
+    bl _pm_pro_22m
     add x0, x20, #1
     bl _malloc
     mov x9, #0
@@ -1378,23 +1243,21 @@ l_norm_str_field:
     mov x1, x10
     mov x0, x9
     cbnz x0, Lnsf_go
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x0, x17, #TS_EMPTY
+    mov x11, x30
+    mov w0, #TS_EMPTY
+    bl _pm_sp
+    mov x30, x11
 Lnsf_go:
     b l_normalize_to_lf
 
 .p2align 2
 l_normalize_fuzzy:
     mov x9, x30
-    bl _pm_pro_24
+    bl _pm_pro_24m
     sub sp, sp, #32
-    mov x19, x0
-    mov x20, x1
-    mov x21, x2
-    adrp x23, Ltools_bss@PAGE
-    add x23, x23, Ltools_bss@PAGEOFF
-    add x23, x23, #TS_FUZZY_TBL
+    mov w0, #TS_FUZZY_TBL
+    bl _pm_sp
+    mov x23, x0
     mov x0, sp
     add x1, x20, #16
     bl _pm_buf_init
@@ -1413,12 +1276,9 @@ Lnf_trim:
     sub x11, x10, #1
     ldrb w12, [x9, x11]
     cmp w12, #32
-    b.eq Lnf_trim_dec
-    cmp w12, #9
-    b.eq Lnf_trim_dec
-    cmp w12, #13
+    ccmp w12, #9, #4, ne
+    ccmp w12, #13, #4, ne
     b.ne Lnf_trim_done
-Lnf_trim_dec:
     mov x10, x11
     b Lnf_trim
 Lnf_trim_done:
@@ -1497,11 +1357,8 @@ l_cmp_matched_edit:
 .p2align 2
 l_emit_seg_lines:
     mov x9, x30
-    bl _pm_pro_28
-    mov x19, x0
-    mov x20, x1
-    uxtb w21, w2
-    mov x22, x3
+    bl _pm_pro_28m
+    uxtb w21, w21
     mov x23, x4
     mov x24, x5
     mov x25, #0
@@ -1555,11 +1412,9 @@ l_gen_edit_diff_patch:
     stp x5, x6, [sp, #72]
     str x7, [sp, #88]
     mov x0, sp
-    mov x1, #512
-    bl _pm_buf_init
-    add x0, sp, #24
-    mov x1, #512
-    bl _pm_buf_init
+    mov w1, #2
+    mov x2, #512
+    bl _pm_buf_init_n
     add x0, sp, #24
     mov w1, #TS_PATCH_HDR
     mov x2, x22
@@ -1633,7 +1488,7 @@ Lgedp_has_fl:
     cbz x22, Lgedp_no_gap
     mov x0, sp
     mov w1, #TS_DIFF_GAP
-    bl l_ts_bcs
+    bl _pm_bcs
 Lgedp_no_gap:
     add x0, sp, #24
     mov w1, #TS_HUNK_HDR
@@ -1694,7 +1549,7 @@ _pm_edit_apply_result_free:
 _pm_apply_edits_text:
     mov x9, x30
     bl _pm_pro_28
-    bl l_tools_init
+    bl _pm_str_ensure
     sub sp, sp, #144
     mov x19, x8
     mov x21, x0
@@ -1726,10 +1581,11 @@ Laet_bom_set:
     add x21, x21, #3
     sub x22, x22, #3
 Laet_body_ok:
+    mov w0, #TS_CRLF
+    bl _pm_sp
+    mov x2, x0
     mov x0, x21
     mov x1, x22
-    mov w2, #TS_CRLF
-    bl l_ts_x2
     mov x3, #2
     bl _pm_neon_find_substr
     cmp x0, #0
@@ -1958,9 +1814,10 @@ Laet_reencode:
     bl _pm_buf_init
     ldrb w9, [sp, #112]
     cbz w9, Laet_re_loop_init
+    mov w0, #TS_UTF8_BOM
+    bl _pm_sp
+    mov x1, x0
     add x0, sp, #24
-    mov w1, #TS_UTF8_BOM
-    bl l_ts_x1
     mov x2, #3
     bl _pm_buf_append
 Laet_re_loop_init:
@@ -2017,14 +1874,15 @@ l_edit_err_code:
     mov x20, x0
     cmp w1, #SYS_ENOENT
     b.ne Leec_chk_acc
-    mov w2, #TS_ENOENT
+    mov w0, #TS_ENOENT
     b Leec_ts
 Leec_chk_acc:
     cmp w1, #SYS_EACCES
     b.ne Leec_strerr
-    mov w2, #TS_EACCES
+    mov w0, #TS_EACCES
 Leec_ts:
-    bl l_ts_x2
+    bl _pm_sp
+    mov x2, x0
     b Leec_emit
 Leec_strerr:
     mov w0, w1
@@ -2040,25 +1898,20 @@ Leec_emit:
 .p2align 2
 _pm_exec_edit:
     mov x9, x30
-    bl _pm_pro_26
-    bl l_tools_init
+    bl _pm_pro_26s
+    bl _pm_str_ensure
     sub sp, sp, #576
-    mov x19, x8
-    mov x20, x1
-    mov x21, x2
-    mov x22, x3
-    mov x23, x4
-    mov x24, x0
-    mov x0, x23
+    mov x24, x4
+    mov x0, x24
     bl l_chk_aborted
     cbnz w0, Lee_ret
-    cbnz x22, Lee_has_edits
+    cbnz x23, Lee_has_edits
     mov w0, #TS_EDITS_EMPTY
     bl l_ts_err
     b Lee_ret
 Lee_has_edits:
-    mov x0, x24
-    mov x1, x20
+    mov x0, x20
+    mov x1, x21
     mov x2, sp
     mov x3, #512
     bl l_resolve_path
@@ -2068,7 +1921,7 @@ Lee_has_edits:
     cbz w0, Lee_read
     bl ___error
     ldr w1, [x0]
-    mov x0, x20
+    mov x0, x21
     bl l_edit_err_code
     b Lee_ret
 Lee_read:
@@ -2078,25 +1931,25 @@ Lee_read:
     add x1, sp, #560
     add x2, sp, #568
     bl l_read_whole_file
-    mov x24, x0
-    cbnz x24, Lee_apply
-    mov x0, x20
+    mov x25, x0
+    cbnz x25, Lee_apply
+    mov x0, x21
     ldr w1, [sp, #568]
     bl l_edit_err_code
     b Lee_ret
 Lee_apply:
     add x8, sp, #512
-    mov x0, x24
+    mov x0, x25
     ldr x1, [sp, #560]
-    mov x2, x21
-    mov x3, x22
-    mov x4, x20
+    mov x2, x22
+    mov x3, x23
+    mov x4, x21
     bl _pm_apply_edits_text
-    mov x0, x24
+    mov x0, x25
     bl _free
     ldr x0, [sp, #(512 + OFF_ERES_ERR)]
     cbnz x0, Lee_ap_err
-    mov x0, x23
+    mov x0, x24
     bl l_chk_aborted
     cbnz w0, Lee_ap_free
     mov x0, sp
@@ -2106,7 +1959,7 @@ Lee_apply:
     add x4, sp, #568
     bl l_write_whole_file
     cbz w0, Lee_ok
-    mov x0, x20
+    mov x0, x21
     ldr w1, [sp, #568]
     bl l_edit_err_code
     b Lee_ap_free
@@ -2119,8 +1972,8 @@ Lee_ap_free:
     b Lee_ret
 Lee_ok:
     mov w0, #TS_EDIT_OK
-    mov x1, x22
-    mov x2, x20
+    mov x1, x23
+    mov x2, x21
     bl l_ok_fmt
     ldr x9, [sp, #(512 + OFF_ERES_DIFF)]
     str x9, [x19, #OFF_TRES_DIFF]
@@ -2142,8 +1995,21 @@ l_finalize_truncated_list:
     mov x20, x0
     mov w21, w1
     mov x22, x2
-    mov x23, x3
+    mov w23, w3
     mov w24, w4
+    cbnz x5, Lftl_nonempty
+    mov x0, x20
+    bl _pm_buf_free
+    mov w0, w6
+    bl _pm_sp
+    mov x20, x0
+    bl _strlen
+    mov x1, x0
+    mov x0, x20
+    mov x8, x19
+    bl _pm_tool_result_ok
+    b _pm_ep_26
+Lftl_nonempty:
     mov x8, sp
     ldp x0, x1, [x20, #OFF_BUF_DATA]
     mov x2, #-1
@@ -2164,13 +2030,15 @@ l_finalize_truncated_list:
     cbz w10, Lftl_done
     add x0, sp, #80
     mov w1, #TS_NL_NL_LB
-    bl l_ts_bcs
+    bl _pm_bcs
     mov w25, #0
     cbz w21, Lftl_chk_tr
+    mov w0, w23
+    bl _pm_sp
+    mov x3, x0
     add x0, sp, #80
     mov w1, #TS_LIM_REACHED
     mov x2, x22
-    mov x3, x23
     bl l_buf_fmt
     mov w25, #1
 Lftl_chk_tr:
@@ -2180,11 +2048,12 @@ Lftl_chk_tr:
     add x1, sp, #104
     mov x2, #24
     bl _pm_format_size
-    mov w2, #TS_DOT_SP
+    mov w0, #TS_DOT_SP
     mov w9, #TS_EMPTY
     cmp w25, #0
-    csel w2, w2, w9, ne
-    bl l_ts_x2
+    csel w0, w0, w9, ne
+    bl _pm_sp
+    mov x2, x0
     add x0, sp, #80
     mov w1, #TS_SZ_LIM
     add x3, sp, #104
@@ -2192,11 +2061,12 @@ Lftl_chk_tr:
     mov w25, #1
 Lftl_chk_lt:
     cbz w24, Lftl_close
-    mov w2, #TS_DOT_SP
+    mov w0, #TS_DOT_SP
     mov w9, #TS_EMPTY
     cmp w25, #0
-    csel w2, w2, w9, ne
-    bl l_ts_x2
+    csel w0, w0, w9, ne
+    bl _pm_sp
+    mov x2, x0
     add x0, sp, #80
     mov w1, #TS_SOME_TRUNC
     mov x3, #PM_GREP_MAX_LINE_CHARS_V
@@ -2216,7 +2086,7 @@ Lftl_done:
 l_prep_path_stat:
     mov x9, x30
     bl _pm_pro_24
-    bl l_tools_init
+    bl _pm_str_ensure
     mov x20, x3
     mov x21, x4
     mov x22, x0
@@ -2225,7 +2095,7 @@ l_prep_path_stat:
     bl l_chk_aborted
     cbz w0, Lpps_okab
     mov w0, #0
-    b Lpps_ret
+    b _pm_ep_24
 Lpps_okab:
     mov x0, x23
     mov w1, #TS_DOT
@@ -2243,10 +2113,9 @@ Lpps_okab:
     mov x1, x20
     bl l_errf2
     mov w0, #0
-    b Lpps_ret
+    b _pm_ep_24
 Lpps_ok:
     mov w0, #1
-Lpps_ret:
     b _pm_ep_24
 
 .p2align 2
@@ -2339,11 +2208,12 @@ Lls_grow_ok:
     add x1, sp, #512
     mov w2, #0
     bl l_is_dir_entry
-    mov w2, #TS_SLASH
-    mov w9, #TS_EMPTY
+    mov w9, #TS_SLASH
+    mov w10, #TS_EMPTY
     cmp w0, #1
-    csel w2, w2, w9, eq
-    bl l_ts_x2
+    csel w0, w9, w10, eq
+    bl _pm_sp
+    mov x2, x0
     mov w0, #TS_PCT_SS
     mov x1, x26
     bl l_fmtdup3
@@ -2385,24 +2255,14 @@ Lls_free_nm:
 Lls_emit_done:
     mov x0, x24
     bl _free
-    cbnz x23, Lls_fin
-    add x0, sp, #1424
-    bl _pm_buf_free
-    mov x8, x19
-    mov w0, #TS_EMPTY_DIR
-    bl l_ts_x0
-    mov x1, #17
-    bl _pm_tool_result_ok
-    b Lls_ret
-Lls_fin:
     add x0, sp, #1424
     cmp x23, x21
     cset w1, hi
     mov x2, x21
-    adrp x3, Ltools_bss@PAGE
-    add x3, x3, Ltools_bss@PAGEOFF
-    add x3, x3, #TS_ENTRIES
+    mov w3, #TS_ENTRIES
     mov w4, #0
+    mov x5, x23
+    mov w6, #TS_EMPTY_DIR
     bl l_finalize_truncated_list
 Lls_ret:
     b _pm_ep_28
@@ -2410,11 +2270,8 @@ Lls_ret:
 .p2align 2
 l_glob_match:
     mov x9, x30
-    bl _pm_pro_26
+    bl _pm_pro_26m
     sub sp, sp, #768
-    mov x19, x0
-    mov x20, x1
-    mov w21, w2
     mov w22, #SYS_FNM_CASEFOLD
     cmp w21, #0
     csel w22, w22, wzr, ne
@@ -2442,9 +2299,10 @@ Lgm_lead_loop:
     add x23, x0, #1
     b Lgm_lead_loop
 Lgm_chk_mid:
+    mov w0, #TS_MID_GLOB
+    bl _pm_sp
+    mov x1, x0
     mov x0, x19
-    mov w1, #TS_MID_GLOB
-    bl l_ts_x1
     bl _strstr
     mov x23, x0
     cbz x23, Lgm_fnm
@@ -2494,13 +2352,12 @@ Lgm_fnm:
     bl _fnmatch
     cmp w0, #0
     cset w0, eq
-    b Lgm_ret
+    b _pm_ep_26
 Lgm_ret1:
     mov w0, #1
-    b Lgm_ret
+    b _pm_ep_26
 Lgm_ret0:
     mov w0, #0
-Lgm_ret:
     b _pm_ep_26
 
 .p2align 2
@@ -2515,12 +2372,8 @@ Lwt_early:
     ret
 Lwt_enter:
     mov x9, x30
-    bl _pm_pro_28
+    bl _pm_pro_28m
     sub sp, sp, #1424
-    mov x19, x0
-    mov x20, x1
-    mov x21, x2
-    mov x22, x3
     mov x23, x4
     mov x24, x5
     mov x0, sp
@@ -2546,21 +2399,9 @@ Lwt_chk_stop1:
     cbnz w9, Lwt_close
     add x27, x26, #OFF_DIRENT_NAME
     mov x0, x27
-    mov w1, #TS_DOT
-    bl l_ts_cmp
-    cbz w0, Lwt_loop
-    mov x0, x27
-    mov w1, #TS_DOTDOT
-    bl l_ts_cmp
-    cbz w0, Lwt_loop
-    mov x0, x27
-    mov w1, #TS_DOTGIT
-    bl l_ts_cmp
-    cbz w0, Lwt_loop
-    mov x0, x27
-    mov w1, #TS_NODE_MODS
-    bl l_ts_cmp
-    cbz w0, Lwt_loop
+    mov w1, #TS_SKIP_DIRS
+    bl _pm_cstr_table_match
+    tbz w0, #31, Lwt_loop
     add x0, sp, #768
     mov x1, #512
     mov x3, x20
@@ -2657,7 +2498,7 @@ _pm_exec_find:
     cbz w0, Lef_ret
     cbnz x20, Lef_strip
     mov w0, #TS_STAR
-    bl l_ts_x0
+    bl _pm_sp
     mov x20, x0
 Lef_strip:
     ldrb w9, [x20, #0]
@@ -2697,9 +2538,10 @@ Lef_lim_ok:
     add x0, sp, #688
     mov x1, #2048
     bl _pm_buf_init
+    mov w0, #TS_EMPTY
+    bl _pm_sp
+    mov x1, x0
     mov x0, sp
-    mov w1, #TS_EMPTY
-    bl l_ts_x1
     mov x2, x22
     add x3, sp, #666
     adrp x4, l_on_find_entry@PAGE
@@ -2708,29 +2550,18 @@ Lef_lim_ok:
     bl l_walk_tree
     mov x0, x22
     bl l_chk_aborted
-    cbz w0, Lef_not_ab
+    cbz w0, Lef_fin
     add x0, sp, #688
     bl _pm_buf_free
-    b Lef_ret
-Lef_not_ab:
-    ldr x9, [sp, #680]
-    cbnz x9, Lef_fin
-    add x0, sp, #688
-    bl _pm_buf_free
-    mov x8, x19
-    mov w0, #TS_NO_FILES
-    bl l_ts_x0
-    mov x1, #31
-    bl _pm_tool_result_ok
     b Lef_ret
 Lef_fin:
     add x0, sp, #688
     ldrb w1, [sp, #666]
     ldr x2, [sp, #672]
-    adrp x3, Ltools_bss@PAGE
-    add x3, x3, Ltools_bss@PAGEOFF
-    add x3, x3, #TS_RESULTS
+    mov w3, #TS_RESULTS
     mov w4, #0
+    ldr x5, [sp, #680]
+    mov w6, #TS_NO_FILES
     bl l_finalize_truncated_list
 Lef_ret:
     b _pm_ep_24
@@ -2738,10 +2569,7 @@ Lef_ret:
 .p2align 2
 l_line_matches_grep:
     mov x9, x30
-    bl _pm_pro_24
-    mov x19, x0
-    mov x20, x1
-    mov x21, x2
+    bl _pm_pro_24m
     ldrb w9, [x19, #49]
     cbz w9, Llmg_slow
     ldrb w10, [x19, #48]
@@ -2753,7 +2581,7 @@ l_line_matches_grep:
     bl _pm_neon_find_substr
     cmp x0, #0
     cset w0, ge
-    b Llmg_ret
+    b _pm_ep_24
 Llmg_slow:
     add x0, x21, #1
     bl _malloc
@@ -2790,7 +2618,6 @@ Llmg_free:
     mov x0, x22
     bl _free
     mov w0, w23
-Llmg_ret:
     b _pm_ep_24
 
 .p2align 2
@@ -2935,11 +2762,12 @@ Lgf_ctx_loop:
 Lgf_ll_ok:
     stp x13, x14, [sp, #48]
     ldr x9, [x19, #(96 + OFF_BUF_LEN)]
-    mov w2, #TS_NL
+    mov w0, #TS_NL
     mov w12, #TS_EMPTY
     cmp x9, #0
-    csel w2, w2, w12, ne
-    bl l_ts_x2
+    csel w0, w0, w12, ne
+    bl _pm_sp
+    mov x2, x0
     add x0, x19, #96
     mov w1, #TS_GREP_PFX
     mov x3, x20
@@ -2988,10 +2816,7 @@ Lgf_ret:
 l_on_grep_entry:
     cbnz w3, Loge_early
     mov x9, x30
-    bl _pm_pro_24
-    mov x19, x0
-    mov x20, x1
-    mov x21, x2
+    bl _pm_pro_24m
     mov x22, x4
     ldr x23, [x22, #8]
     cbz x23, Loge_run
@@ -3043,7 +2868,7 @@ _pm_exec_grep:
     bl _pm_zero
     cbnz x20, Leg_pat_ok
     mov w0, #TS_EMPTY
-    bl l_ts_x0
+    bl _pm_sp
     mov x20, x0
 Leg_pat_ok:
     str x20, [x28, #0]
@@ -3052,9 +2877,10 @@ Leg_pat_ok:
     str x0, [x28, #16]
     str x21, [x28, #8]
     strb w22, [x28, #48]
+    mov w0, #TS_REGEX_META
+    bl _pm_sp
+    mov x1, x0
     mov x0, x20
-    mov w1, #TS_REGEX_META
-    bl l_ts_x1
     bl _strpbrk
     cmp w23, #0
     cset w10, ne
@@ -3107,9 +2933,10 @@ Leg_run:
     and w9, w9, #SYS_S_IFMT
     cmp w9, #SYS_S_IFDIR
     b.ne Leg_single
+    mov w0, #TS_EMPTY
+    bl _pm_sp
+    mov x1, x0
     mov x0, sp
-    mov w1, #TS_EMPTY
-    bl l_ts_x1
     mov x2, x27
     add x3, x28, #51
     adrp x4, l_on_grep_entry@PAGE
@@ -3138,29 +2965,18 @@ Leg_free_pl:
     bl _free
     mov x0, x27
     bl l_chk_aborted
-    cbz w0, Leg_not_ab
+    cbz w0, Leg_fin
     add x0, x28, #96
     bl _pm_buf_free
-    b Leg_ret
-Leg_not_ab:
-    ldr x9, [x28, #40]
-    cbnz x9, Leg_fin
-    add x0, x28, #96
-    bl _pm_buf_free
-    mov x8, x19
-    mov w0, #TS_NO_MATCHES
-    bl l_ts_x0
-    mov x1, #16
-    bl _pm_tool_result_ok
     b Leg_ret
 Leg_fin:
     add x0, x28, #96
     ldrb w1, [x28, #51]
     ldr x2, [x28, #32]
-    adrp x3, Ltools_bss@PAGE
-    add x3, x3, Ltools_bss@PAGEOFF
-    add x3, x3, #TS_MATCHES
+    mov w3, #TS_MATCHES
     ldrb w4, [x28, #52]
+    ldr x5, [x28, #40]
+    mov w6, #TS_NO_MATCHES
     bl l_finalize_truncated_list
 Leg_ret:
     b _pm_ep_28
@@ -3169,13 +2985,9 @@ Leg_ret:
 .p2align 2
 _pm_exec_bash:
     mov x9, x30
-    bl _pm_pro_28
-    bl l_tools_init
+    bl _pm_pro_28s
+    bl _pm_str_ensure
     sub sp, sp, #2432
-    mov x19, x8
-    mov x21, x1
-    mov x22, x2
-    mov x23, x3
     fmov x26, d0
     cbz x23, Leb_not_ab0
     ldarb w9, [x23]
@@ -3184,6 +2996,7 @@ _pm_exec_bash:
     bl l_ts_err
     b Leb_ret
 Leb_not_ab0:
+    mov x0, x20
     mov w1, #TS_DOT
     bl l_str_or_ts
     mov x20, x0
@@ -3216,32 +3029,32 @@ Leb_def_shell:
     b Leb_ret
 Leb_prep_cmd:
     mov x25, x21
-    str xzr, [sp, #2272]
-    str xzr, [sp, #2280]
-    str xzr, [sp, #2288]
+    add x28, sp, #2272
+    stp xzr, xzr, [x28]
+    str xzr, [x28, #16]
     cbz x22, Leb_pipe
     ldr x9, [x22, #OFF_BOPTS_PREFIX]
     cbz x9, Leb_pipe
     ldrb w10, [x9]
     cbz w10, Leb_pipe
-    add x0, sp, #2272
+    mov x0, x28
     mov x1, #256
     bl _pm_buf_init
-    add x0, sp, #2272
+    mov x0, x28
     ldr x1, [x22, #OFF_BOPTS_PREFIX]
     bl _pm_buf_append_cstr
-    add x0, sp, #2272
+    mov x0, x28
     mov w1, #10
     bl _pm_buf_append_char
-    add x0, sp, #2272
+    mov x0, x28
     mov x1, x21
     bl _pm_buf_append_cstr
-    ldr x25, [sp, #(2272 + OFF_BUF_DATA)]
+    ldr x25, [x28, #OFF_BUF_DATA]
 Leb_pipe:
     add x0, sp, #2392
     bl _pipe
     cbz w0, Leb_spawn
-    add x0, sp, #2272
+    mov x0, x28
     bl _pm_buf_free
 Leb_exec_fail:
     mov w0, #TS_EXEC_FAIL
@@ -3256,23 +3069,25 @@ Leb_spawn:
     mov w1, #SYS_F_SETFD
     mov w2, #SYS_FD_CLOEXEC
     bl l_fcntl3
-    add x0, sp, #2376
+    add x27, sp, #2376
+    mov x0, x27
     bl _posix_spawn_file_actions_init
-    add x0, sp, #2376
+    mov x0, x27
     mov x1, x20
     bl _posix_spawn_file_actions_addchdir_np
-    add x0, sp, #2376
+    mov w0, #TS_DEV_NULL
+    bl _pm_sp
+    mov x2, x0
+    mov x0, x27
     mov w1, #0
-    mov w2, #TS_DEV_NULL
-    bl l_ts_x2
     mov w3, #SYS_O_RDONLY
     mov w4, #0
     bl _posix_spawn_file_actions_addopen
-    add x0, sp, #2376
+    mov x0, x27
     ldr w1, [sp, #2396]
     mov w2, #1
     bl _posix_spawn_file_actions_adddup2
-    add x0, sp, #2376
+    mov x0, x27
     ldr w1, [sp, #2396]
     mov w2, #2
     bl _posix_spawn_file_actions_adddup2
@@ -3282,7 +3097,7 @@ Leb_spawn:
     mov w1, #SYS_POSIX_SPAWN_SETPGROUP
     bl _posix_spawnattr_setflags
     mov w0, #TS_DASH_C
-    bl l_ts_x0
+    bl _pm_sp
     str x24, [sp, #2344]
     str x0, [sp, #2352]
     str x25, [sp, #2360]
@@ -3293,20 +3108,20 @@ Leb_spawn:
     ldr x5, [x5]
     add x0, sp, #2408
     mov x1, x24
-    add x2, sp, #2376
+    mov x2, x27
     add x3, sp, #2384
     add x4, sp, #2344
     bl _posix_spawn
-    mov w28, w0
-    add x0, sp, #2376
+    mov w24, w0
+    mov x0, x27
     bl _posix_spawn_file_actions_destroy
     add x0, sp, #2384
     bl _posix_spawnattr_destroy
     ldr w0, [sp, #2396]
     bl _close
-    add x0, sp, #2272
+    mov x0, x28
     bl _pm_buf_free
-    cbz w28, Leb_spawn_ok
+    cbz w24, Leb_spawn_ok
     ldr w0, [sp, #2392]
     bl _close
     b Leb_exec_fail
@@ -3415,29 +3230,30 @@ Leb_trunc:
     bl _pm_truncate_tail
     add x0, sp, #2296
     bl _pm_buf_free
-    add x0, sp, #2320
+    add x28, sp, #2320
+    mov x0, x28
     ldr x1, [sp, #(2192 + OFF_TR_LEN)]
     add x1, x1, #96
     bl _pm_buf_init
     ldrh w9, [sp, #2416]
-    orr w28, w9, w27
+    orr w24, w9, w27
     ldr x2, [sp, #(2192 + OFF_TR_LEN)]
     cbz x2, Leb_empty_out
-    add x0, sp, #2320
+    mov x0, x28
     ldr x1, [sp, #(2192 + OFF_TR_CONTENT)]
     bl _pm_buf_append
     b Leb_free_tr
 Leb_empty_out:
-    cbnz w28, Leb_free_tr
-    add x0, sp, #2320
+    cbnz w24, Leb_free_tr
+    mov x0, x28
     mov w1, #TS_NO_OUTPUT
-    bl l_ts_bcs
+    bl _pm_bcs
 Leb_free_tr:
     add x0, sp, #2192
     bl _pm_trunc_free
     ldrb w9, [sp, #2416]
     cbz w9, Leb_chk_ab_msg
-    add x0, sp, #2320
+    mov x0, x28
     mov w1, #TS_CMD_TIMEOUT
     mov x2, x26
     bl l_buf_fmt
@@ -3445,26 +3261,26 @@ Leb_free_tr:
 Leb_chk_ab_msg:
     ldrb w9, [sp, #2417]
     cbz w9, Leb_chk_code_msg
-    add x0, sp, #2320
+    mov x0, x28
     mov w1, #TS_CMD_AB_NL
-    bl l_ts_bcs
+    bl _pm_bcs
     b Leb_finish
 Leb_chk_code_msg:
     cbz w27, Leb_finish
-    add x0, sp, #2320
+    mov x0, x28
     mov w1, #TS_CMD_EXIT
     sxtw x2, w27
     bl l_buf_fmt
 Leb_finish:
-    cbz w28, Leb_res_ok
+    cbz w24, Leb_res_ok
     mov x8, x19
-    ldr x0, [sp, #(2320 + OFF_BUF_DATA)]
+    ldr x0, [x28, #OFF_BUF_DATA]
     bl _pm_tool_result_err
-    add x0, sp, #2320
+    mov x0, x28
     bl _pm_buf_free
     b Leb_ret
 Leb_res_ok:
-    add x0, sp, #2320
+    mov x0, x28
     bl l_ok_from_buf
 Leb_ret:
     b _pm_ep_28
@@ -3472,19 +3288,11 @@ Leb_ret:
 .p2align 2
 l_jstr_p:
     mov x9, x30
-    bl _pm_pro_24
+    bl _pm_pro_24m
     sub sp, sp, #16
-    mov x0, x20
-    adrp x17, Ltools_bss@PAGE
-    add x17, x17, Ltools_bss@PAGEOFF
-    add x1, x17, w1, uxtw
-    add x9, x17, w2, uxtw
-    cmp w2, #0
-    csel x21, x9, xzr, ne
-    mov x22, x3
     stp xzr, xzr, [sp]
     mov x2, sp
-    bl _pm_json_get_str
+    bl _pm_jgs
     cbz w0, Ljp_def
     ldp x1, x9, [sp]
     mov x10, #511
@@ -3495,19 +3303,19 @@ l_jstr_p:
     bl _memcpy
     strb wzr, [x22, x23]
     mov w0, #1
-    b Ljp_ret
+    b _pm_ep_24
 Ljp_def:
-    cbz x21, Ljp_false
+    cbz w21, Ljp_false
+    mov w0, w21
+    bl _pm_sp
+    mov x1, x0
     mov x0, x22
-    mov x1, #512
-    mov w2, #TS_PCT_S
-    mov x3, x21
-    bl l_ts_snpr3
+    mov x2, #511
+    bl _pm_strcpy_n
     mov w0, #1
-    b Ljp_ret
+    b _pm_ep_24
 Ljp_false:
     mov w0, #0
-Ljp_ret:
     b _pm_ep_24
 
 .p2align 2
@@ -3518,7 +3326,7 @@ l_get_jlim:
     str d0, [sp, #16]
     mov w1, #TS_LIMIT
     add x2, sp, #16
-    bl l_tjgn
+    bl _pm_jgn
     ldr d0, [sp, #16]
     fcmp d0, #0.0
     b.le Lgj_one
@@ -3533,12 +3341,9 @@ Lgj_ret:
 .p2align 2
 l_tool_read_exec:
     mov x9, x30
-    bl _pm_pro_24
+    bl _pm_pro_24s
     sub sp, sp, #528
-    mov x19, x8
-    mov x20, x1
-    mov x21, x2
-    mov x22, x3
+    mov x0, x21
     mov w1, #TS_PATH
     mov w2, #0
     mov x3, sp
@@ -3550,25 +3355,25 @@ l_tool_read_exec:
 Ltre_has_p:
     str xzr, [sp, #512]
     str xzr, [sp, #520]
-    mov x0, x20
+    mov x0, x21
     mov w1, #TS_OFFSET
     add x2, sp, #512
-    bl l_tjgn
-    mov w23, w0
-    mov x0, x20
+    bl _pm_jgn
+    mov w24, w0
+    mov x0, x21
     mov w1, #TS_LIMIT
     add x2, sp, #520
-    bl l_tjgn
+    bl _pm_jgn
     mov w5, w0
     ldr d0, [sp, #512]
     ldr d1, [sp, #520]
     fcvtzs x2, d0
     fcvtzs x3, d1
     mov x8, x19
-    mov x0, x21
+    mov x0, x22
     mov x1, sp
-    mov w4, w23
-    mov x6, x22
+    mov w4, w24
+    mov x6, x23
     bl _pm_exec_read
 Ltre_ret:
     b _pm_ep_24
@@ -3576,23 +3381,20 @@ Ltre_ret:
 .p2align 2
 l_tool_write_exec:
     mov x9, x30
-    bl _pm_pro_22
+    bl _pm_pro_24s
     sub sp, sp, #528
-    mov x19, x8
-    mov x20, x1
-    mov x21, x2
-    mov x22, x3
     str xzr, [sp, #512]
     str xzr, [sp, #520]
+    mov x0, x21
     mov w1, #TS_PATH
     mov w2, #0
     mov x3, sp
     bl l_jstr_p
     cbz w0, Ltwe_miss
-    mov x0, x20
+    mov x0, x21
     mov w1, #TS_CONTENT
     add x2, sp, #512
-    bl l_tjgs
+    bl _pm_jgs
     cbnz w0, Ltwe_run
 Ltwe_miss:
     mov w0, #TS_MISSING_PARAM
@@ -3600,28 +3402,26 @@ Ltwe_miss:
     b Ltwe_ret
 Ltwe_run:
     mov x8, x19
-    mov x0, x21
+    mov x0, x22
     mov x1, sp
     ldr x2, [sp, #512]
     ldr x3, [sp, #520]
-    mov x4, x22
+    mov x4, x23
     bl _pm_exec_write
 Ltwe_ret:
-    b _pm_ep_22
+    b _pm_ep_24
 
 .p2align 2
 l_tool_edit_prepare_args:
     mov x9, x30
-    bl _pm_pro_28
-    mov x19, x0
-    mov x20, x1
+    bl _pm_pro_28m
     mov x0, x20
     mov w1, #TS_OLDTEXT
-    bl l_ts_jog
+    bl _pm_jog
     mov x21, x0
     mov x0, x20
     mov w1, #TS_NEWTEXT
-    bl l_ts_jog
+    bl _pm_jog
     mov x22, x0
     cbz x21, Ltepa_orig
     cbz x22, Ltepa_orig
@@ -3632,7 +3432,7 @@ l_tool_edit_prepare_args:
     b.ne Ltepa_orig
     mov x0, x20
     mov w1, #TS_EDITS
-    bl l_ts_jog
+    bl _pm_jog
     mov x23, x0
     mov x24, #0
     cbz x23, Ltepa_alloc
@@ -3653,17 +3453,19 @@ Ltepa_alloc:
     bl _pm_zero
     mov x0, x20
     mov w1, #TS_PATH
-    bl l_ts_jog
+    bl _pm_jog
     mov x27, x0
+    bl _pm_str_base
+    mov x20, x0
     add x19, x26, #96
     add x28, x26, #192
-    adrp x9, Ltools_bss@PAGE
-    add x9, x9, Ltools_bss@PAGEOFF
-    add x10, x9, #TS_OLDTEXT
+    mov w9, #TS_OLDTEXT
+    add x10, x20, x9
     mov x11, #7
     stp x10, x11, [x19, #0]
     str x21, [x19, #16]
-    add x10, x9, #TS_NEWTEXT
+    mov w9, #TS_NEWTEXT
+    add x10, x20, x9
     stp x10, x11, [x19, #24]
     str x22, [x19, #40]
     mov w12, #5
@@ -3683,15 +3485,15 @@ Ltepa_si:
     str w15, [x14, #OFF_JVAL_TYPE]
     str x28, [x14, #OFF_JVAL_ARR_ITEMS]
     stp x25, x25, [x14, #OFF_JVAL_ARR_COUNT]
-    adrp x9, Ltools_bss@PAGE
-    add x9, x9, Ltools_bss@PAGEOFF
-    add x10, x9, #TS_EDITS
+    mov w9, #TS_EDITS
+    add x10, x20, x9
     mov x11, #5
     stp x10, x11, [x19, #48]
     str x14, [x19, #64]
     mov x24, #1
     cbz x27, Ltepa_fin
-    add x10, x9, #TS_PATH
+    mov w9, #TS_PATH
+    add x10, x20, x9
     mov x11, #4
     stp x10, x11, [x19, #72]
     str x27, [x19, #88]
@@ -3703,80 +3505,76 @@ Ltepa_fin:
     add x10, x19, #48
     str x10, [x0, #OFF_JVAL_OBJ_ENTRIES]
     stp x24, x24, [x0, #OFF_JVAL_OBJ_COUNT]
-    b Ltepa_ret
+    b _pm_ep_28
 Ltepa_orig:
     mov x0, x20
-Ltepa_ret:
     b _pm_ep_28
 
 .p2align 2
 l_tool_edit_exec:
     mov x9, x30
-    bl _pm_pro_28
+    bl _pm_pro_28s
     sub sp, sp, #512
-    mov x19, x8
-    mov x20, x1
-    mov x21, x2
-    mov x22, x3
-    mov x0, x20
+    mov x0, x21
     mov w1, #TS_EDITS
-    bl l_ts_jog
-    mov x23, x0
+    bl _pm_jog
+    mov x24, x0
+    mov x0, x21
     mov w1, #TS_PATH
     mov w2, #0
     mov x3, sp
     bl l_jstr_p
     cbz w0, Ltee_inv
-    cbz x23, Ltee_inv
-    ldr w9, [x23, #OFF_JVAL_TYPE]
+    cbz x24, Ltee_inv
+    ldr w9, [x24, #OFF_JVAL_TYPE]
     cmp w9, #4
     b.ne Ltee_inv
-    ldr x24, [x23, #OFF_JVAL_ARR_COUNT]
-    cbnz x24, Ltee_alloc
+    ldr x25, [x24, #OFF_JVAL_ARR_COUNT]
+    cbnz x25, Ltee_alloc
 Ltee_inv:
     mov w0, #TS_INV_EDIT
     bl l_ts_err
     b Ltee_ret
 Ltee_alloc:
-    mov x0, x24
+    mov x0, x25
     mov x1, #SZ_PM_EDIT_OP
     bl _calloc
-    mov x25, x0
-    mov x26, #0
+    mov x26, x0
+    mov x27, #0
 Ltee_loop:
-    cmp x26, x24
+    cmp x27, x25
     b.hs Ltee_exec
-    ldr x9, [x23, #OFF_JVAL_ARR_ITEMS]
-    ldr x27, [x9, x26, lsl #3]
-    add x28, x25, x26, lsl #5
-    mov x0, x27
+    ldr x9, [x24, #OFF_JVAL_ARR_ITEMS]
+    ldr x28, [x9, x27, lsl #3]
+    add x20, x26, x27, lsl #5
+    mov x0, x28
     mov w1, #TS_OLDTEXT
-    add x2, x28, #OFF_EOP_OLD
-    bl l_tjgs
+    add x2, x20, #OFF_EOP_OLD
+    bl _pm_jgs
     cbz w0, Ltee_bad_item
-    mov x0, x27
+    mov x0, x28
     mov w1, #TS_NEWTEXT
-    add x2, x28, #OFF_EOP_NEW
-    bl l_tjgs
+    add x2, x20, #OFF_EOP_NEW
+    bl _pm_jgs
     cbnz w0, Ltee_next
 Ltee_bad_item:
-    mov x0, x25
+    mov x0, x26
     bl _free
     mov w0, #TS_EDIT_MISS_TXT
     bl l_ts_err
     b Ltee_ret
 Ltee_next:
-    add x26, x26, #1
+    add x27, x27, #1
     b Ltee_loop
 Ltee_exec:
     mov x8, x19
-    mov x0, x21
+    mov x0, x22
     mov x1, sp
-    mov x2, x25
-    mov x3, x24
-    mov x4, x22
+    mov x2, x26
+    mov x3, x25
+    mov x4, x23
     bl _pm_exec_edit
-    mov x0, x25
+    mov x0, x26
     bl _free
 Ltee_ret:
     b _pm_ep_28
@@ -3784,36 +3582,30 @@ Ltee_ret:
 .p2align 2
 l_tool_ls_exec:
     mov x9, x30
-    bl _pm_pro_22
+    bl _pm_pro_24s
     sub sp, sp, #512
-    mov x19, x8
-    mov x20, x1
-    mov x21, x2
-    mov x22, x3
+    mov x0, x21
     mov w1, #TS_PATH
     mov w2, #TS_DOT
     mov x3, sp
     bl l_jstr_p
-    mov x0, x20
+    mov x0, x21
     mov x1, #PM_LS_DEFAULT_LIMIT_V
     bl l_get_jlim
     mov x2, x0
     mov x8, x19
-    mov x0, x21
+    mov x0, x22
     mov x1, sp
-    mov x3, x22
+    mov x3, x23
     bl _pm_exec_ls
-    b _pm_ep_22
+    b _pm_ep_24
 
 .p2align 2
 l_tool_find_exec:
     mov x9, x30
-    bl _pm_pro_22
+    bl _pm_pro_24s
     sub sp, sp, #1024
-    mov x19, x8
-    mov x20, x1
-    mov x21, x2
-    mov x22, x3
+    mov x0, x21
     mov w1, #TS_PATTERN
     mov w2, #0
     mov x3, sp
@@ -3823,32 +3615,30 @@ l_tool_find_exec:
     bl l_ts_err
     b Ltfe_ret
 Ltfe_has_pat:
+    mov x0, x21
     mov w1, #TS_PATH
     mov w2, #TS_DOT
     add x3, sp, #512
     bl l_jstr_p
-    mov x0, x20
+    mov x0, x21
     mov x1, #PM_FIND_DEFAULT_LIMIT_V
     bl l_get_jlim
     mov x3, x0
     mov x8, x19
-    mov x0, x21
+    mov x0, x22
     mov x1, sp
     add x2, sp, #512
-    mov x4, x22
+    mov x4, x23
     bl _pm_exec_find
 Ltfe_ret:
-    b _pm_ep_22
+    b _pm_ep_24
 
 .p2align 2
 l_tool_grep_exec:
     mov x9, x30
-    bl _pm_pro_24
+    bl _pm_pro_24s
     sub sp, sp, #1568
-    mov x19, x8
-    mov x20, x1
-    mov x21, x2
-    mov x22, x3
+    mov x0, x21
     mov w1, #TS_PATTERN
     mov w2, #0
     add x3, sp, #16
@@ -3858,30 +3648,32 @@ l_tool_grep_exec:
     bl l_ts_err
     b Ltge_ret
 Ltge_has_pat:
+    mov x0, x21
     mov w1, #TS_PATH
     mov w2, #TS_DOT
     add x3, sp, #528
     bl l_jstr_p
+    mov x0, x21
     mov w1, #TS_GLOB
     mov w2, #0
     add x3, sp, #1040
     bl l_jstr_p
-    mov w23, w0
+    mov w24, w0
     str xzr, [sp, #1552]
     strh wzr, [sp, #1560]
-    mov x0, x20
+    mov x0, x21
     mov w1, #TS_IGNORECASE
     add x2, sp, #1560
-    bl l_tjgb
-    mov x0, x20
+    bl _pm_jgb
+    mov x0, x21
     mov w1, #TS_LITERAL
     add x2, sp, #1561
-    bl l_tjgb
-    mov x0, x20
+    bl _pm_jgb
+    mov x0, x21
     mov w1, #TS_CONTEXT
     add x2, sp, #1552
-    bl l_tjgn
-    mov x0, x20
+    bl _pm_jgn
+    mov x0, x21
     mov x1, #PM_GREP_DEFAULT_LIMIT_V
     bl l_get_jlim
     mov x7, x0
@@ -3890,13 +3682,13 @@ Ltge_has_pat:
     fcvtzu x6, d0
     csel x6, x6, xzr, gt
     mov x9, #1
-    stp x9, x22, [sp, #0]
+    stp x9, x23, [sp, #0]
     mov x8, x19
-    mov x0, x21
+    mov x0, x22
     add x1, sp, #16
     add x2, sp, #528
     add x3, sp, #1040
-    cmp w23, #0
+    cmp w24, #0
     csel x3, x3, xzr, ne
     ldrb w4, [sp, #1560]
     ldrb w5, [sp, #1561]
@@ -3907,19 +3699,15 @@ Ltge_ret:
 .p2align 2
 l_tool_bash_exec:
     mov x9, x30
-    bl _pm_pro_24
+    bl _pm_pro_26s
     sub sp, sp, #32
-    mov x19, x8
-    mov x20, x1
-    mov x21, x2
-    mov x22, x3
-    mov x23, x6
+    mov x24, x6
     stp xzr, xzr, [sp, #0]
     str xzr, [sp, #16]
-    mov x0, x20
+    mov x0, x21
     mov w1, #TS_COMMAND
     mov x2, sp
-    bl l_tjgs
+    bl _pm_jgs
     cbnz w0, Ltbe_has_cmd
     mov w0, #TS_MISSING_CMD
     bl l_ts_err
@@ -3927,29 +3715,28 @@ l_tool_bash_exec:
 Ltbe_has_cmd:
     ldp x0, x1, [sp, #0]
     bl _strndup
-    mov x24, x0
-    mov x0, x20
+    mov x25, x0
+    mov x0, x21
     mov w1, #TS_TIMEOUT
     add x2, sp, #16
-    bl l_tjgn
+    bl _pm_jgn
     ldr d0, [sp, #16]
     mov x8, x19
-    mov x0, x21
-    mov x1, x24
-    mov x2, x23
-    mov x3, x22
+    mov x0, x22
+    mov x1, x25
+    mov x2, x24
+    mov x3, x23
     bl _pm_exec_bash
-    mov x0, x24
+    mov x0, x25
     bl _free
 Ltbe_ret:
-    b _pm_ep_24
+    b _pm_ep_26
 
 .globl _pm_tool_registry_init
 .p2align 2
 _pm_tool_registry_init:
     mov x9, x30
-    bl _pm_pro_20
-    mov x19, x0
+    bl _pm_pro_20m
     mov x1, #SZ_PM_TOOL_REG
     bl _pm_zero
     mov x0, #128
@@ -3971,14 +3758,12 @@ _pm_tool_registry_destroy:
 .p2align 2
 _pm_tool_registry_add:
     mov x9, x30
-    bl _pm_pro_26
-    mov x19, x0
-    mov x20, x1
+    bl _pm_pro_26m
     ldr x21, [x19, #OFF_TREG_COUNT]
     cmp x21, #PM_MAX_TOOLS_V
     b.lo Ltra_space
     mov w0, #-1
-    b Ltra_ret
+    b _pm_ep_26
 Ltra_space:
     add x9, x21, #1
     str x9, [x19, #OFF_TREG_COUNT]
@@ -3996,8 +3781,7 @@ Ltra_space:
     bl _pm_fnv1a64
     cmp x0, #0
     csinc x24, x0, xzr, ne
-    ldr x25, [x19, #OFF_TTBL_SLOTS]
-    ldr x26, [x19, #OFF_TTBL_MASK]
+    ldp x25, x26, [x19, #OFF_TTBL_SLOTS]
     and x9, x24, x26
 Ltra_probe:
     add x10, x25, x9, lsl #5
@@ -4008,8 +3792,7 @@ Ltra_probe:
     b Ltra_probe
 Ltra_fill:
     stp x24, x22, [x10, #OFF_TSLOT_HASH]
-    str w23, [x10, #OFF_TSLOT_LEN]
-    str w21, [x10, #OFF_TSLOT_IDX]
+    stp w23, w21, [x10, #OFF_TSLOT_LEN]
     mov x11, #0
     cmp x23, #8
     b.hi Ltra_inline_done
@@ -4029,17 +3812,13 @@ Ltra_inline_done:
     add x9, x9, #1
     str x9, [x19, #OFF_TTBL_COUNT]
     mov w0, w21
-Ltra_ret:
     b _pm_ep_26
 
 .globl _pm_tool_registry_find
 .p2align 2
 _pm_tool_registry_find:
     mov x9, x30
-    bl _pm_pro_22
-    mov x19, x0
-    mov x20, x1
-    mov x21, x2
+    bl _pm_pro_22m
     mov x0, x20
     mov x1, x21
     bl _pm_fnv1a64
@@ -4055,44 +3834,25 @@ _pm_tool_registry_find:
     b.hs Ltrf_null
     add x0, x19, #OFF_TREG_TOOLS
     add x0, x0, x9, lsl #7
-    b Ltrf_ret
+    b _pm_ep_22
 Ltrf_null:
     mov x0, #0
-Ltrf_ret:
     b _pm_ep_22
 
 .globl _pm_register_builtin_tools
 .p2align 2
 _pm_register_builtin_tools:
     mov x9, x30
-    bl _pm_pro_24
-    bl l_tools_init
-    sub sp, sp, #192
-    mov x19, x0
-    adrp x9, l_tool_read_exec@PAGE
-    add x9, x9, l_tool_read_exec@PAGEOFF
-    adrp x10, l_tool_write_exec@PAGE
-    add x10, x10, l_tool_write_exec@PAGEOFF
-    stp x9, x10, [sp, #128]
-    adrp x9, l_tool_edit_exec@PAGE
-    add x9, x9, l_tool_edit_exec@PAGEOFF
-    adrp x10, l_tool_ls_exec@PAGE
-    add x10, x10, l_tool_ls_exec@PAGEOFF
-    stp x9, x10, [sp, #144]
-    adrp x9, l_tool_find_exec@PAGE
-    add x9, x9, l_tool_find_exec@PAGEOFF
-    adrp x10, l_tool_grep_exec@PAGE
-    add x10, x10, l_tool_grep_exec@PAGEOFF
-    stp x9, x10, [sp, #160]
-    adrp x9, l_tool_bash_exec@PAGE
-    add x9, x9, l_tool_bash_exec@PAGEOFF
-    adrp x10, _pm_exec_subagent_tool@GOTPAGE
-    ldr x10, [x10, _pm_exec_subagent_tool@GOTPAGEOFF]
-    stp x9, x10, [sp, #176]
-    adrp x9, Ltools_bss@PAGE
-    add x9, x9, Ltools_bss@PAGEOFF
-    add x20, x9, #TS_BUILTIN_SPECS
-    add x21, x9, #TS_BUILTIN_MODES
+    bl _pm_pro_24m
+    bl _pm_str_ensure
+    sub sp, sp, #128
+    bl _pm_str_base
+    mov w9, #TS_BUILTIN_SPECS
+    add x20, x0, x9
+    mov w9, #TS_BUILTIN_MODES
+    add x21, x0, x9
+    adrp x24, Ltools_exec_rel@PAGE
+    add x24, x24, Ltools_exec_rel@PAGEOFF
     mov x22, #0
 Lrbt_loop:
     cmp x22, #8
@@ -4103,7 +3863,7 @@ Lrbt_loop:
     stp x20, x20, [sp, #OFF_TDEF_NAME]
     str x20, [sp, #OFF_TDEF_DESC]
     mov x0, x20
-    bl l_tcstr_next
+    bl _pm_cstr_next
     mov x20, x0
     mov x23, #0
 Lrbt_req:
@@ -4118,7 +3878,7 @@ Lrbt_req:
     str x10, [sp, #OFF_TDEF_REQ_CNT]
 Lrbt_req_adv:
     mov x0, x20
-    bl l_tcstr_next
+    bl _pm_cstr_next
     mov x20, x0
     add x23, x23, #1
     b Lrbt_req
@@ -4131,8 +3891,15 @@ Lrbt_req_done:
     add x9, x9, l_tool_edit_prepare_args@PAGEOFF
     str x9, [sp, #OFF_TDEF_PREP]
 Lrbt_no_prep:
-    add x10, sp, #128
-    ldr x9, [x10, x22, lsl #3]
+    cmp x22, #7
+    b.eq Lrbt_sub
+    ldrsw x9, [x24, x22, lsl #2]
+    add x9, x24, x9
+    b Lrbt_setex
+Lrbt_sub:
+    adrp x9, _pm_exec_subagent_tool@GOTPAGE
+    ldr x9, [x9, _pm_exec_subagent_tool@GOTPAGEOFF]
+Lrbt_setex:
     str x9, [sp, #OFF_TDEF_EXEC]
     mov x0, x19
     mov x1, sp
@@ -4142,4 +3909,13 @@ Lrbt_no_prep:
 Lrbt_ret:
     b _pm_ep_24
 
-.zerofill __DATA,__bss,Ltools_bss,PM_TOOLS_BLOB_RAW_LEN+8,3
+.section __TEXT,__const
+.p2align 2
+Ltools_exec_rel:
+    .word l_tool_read_exec - Ltools_exec_rel
+    .word l_tool_write_exec - Ltools_exec_rel
+    .word l_tool_edit_exec - Ltools_exec_rel
+    .word l_tool_ls_exec - Ltools_exec_rel
+    .word l_tool_find_exec - Ltools_exec_rel
+    .word l_tool_grep_exec - Ltools_exec_rel
+    .word l_tool_bash_exec - Ltools_exec_rel

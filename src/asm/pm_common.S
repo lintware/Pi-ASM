@@ -84,6 +84,14 @@ _pm_jgn:
     add x1, x9, w1, uxtw
     b _pm_json_get_num
 
+.globl _pm_jgb
+.p2align 2
+_pm_jgb:
+    adrp x9, Lpm_common_bss@PAGE
+    add x9, x9, Lpm_common_bss@PAGEOFF
+    add x1, x9, w1, uxtw
+    b _pm_json_get_bool
+
 .globl _pm_cstr_next
 .p2align 2
 _pm_cstr_next:
