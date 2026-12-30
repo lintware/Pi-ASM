@@ -42,7 +42,7 @@ To try the program without a model:
 | `src/metal/` | The GPU kernels and the script that packs them |
 | `include/pi_metal.h` | Structs and functions as the C tests and benchmarks see them |
 | `include/pm_asm_abi.inc` | The same struct sizes and offsets for the assembly |
-| `tests/test_pi_ported.c` | All test suites |
+| `tests/` | Test binaries: `test_pi_ported.c` (core, tools, TUI, auth), `test_responses.c`, `test_clouds.c`, `test_oauth.c` |
 | `bench/` | Benchmarks, results and charts |
 
 The [README](README.md#architecture-and-tests) lists what each module does.
@@ -53,7 +53,7 @@ The [README](README.md#architecture-and-tests) lists what each module does.
 - **No new dependencies.** The program links only `libSystem`, `libobjc`, `libz` and `Metal`, and loads the system `libcurl` when it needs the network.
 - **Follow the Apple ARM64 calling convention** in every function that other modules or C code call. Restore `x19` to `x28`, `x29`, `x30` and the low halves of `v8` to `v15` if you use them, keep `sp` aligned to 16 bytes, and never touch `x18`.
 - **Keep both struct definitions the same.** A change to a struct in `pi_metal.h` needs the matching offsets and sizes in `pm_asm_abi.inc`. Nothing checks this for you, and a mismatch shows up as strange crashes.
-- **Put text where the module keeps it.** Tool messages live in `pack_tools.py` and provider text in `pack_prov.py`. Both are compressed at build time. The text in `pm_cli.S`, including `--help`, is a compressed block inside the file, so mention it in your pull request if you change it.
+- **Put text where the module keeps it.** Packed string tables live in `pack_tools.py`, `pack_prov.py`, `pack_auth.py`, `pack_oauth.py`, `pack_responses.py`, and `pack_clouds.py` (all compressed at build time, with BSS buffers sized from their unpacked length). The text in `pm_cli.S`, including `--help`, is a compressed block inside the file, so mention it in your pull request if you change it.
 - **Match the style around you.** Four spaces, one instruction per line, `.equ` names instead of bare offsets, and names that explain themselves. The assembly has no comments, so put the reasoning in the commit message.
 - **Never commit keys, tokens or private transcripts,** also not in tests, logs or issues.
 
@@ -61,9 +61,9 @@ The [README](README.md#architecture-and-tests) lists what each module does.
 
 A bug fix should come with a test that fails without it. A new feature needs a test of its own.
 
-1. Write a `static int test_...(void)` function in `tests/test_pi_ported.c`. Check with `PM_ASSERT` and return `0` at the end.
-2. Add it to `pm_run_all_tests` with `RUN_TEST`.
-3. Run `make test`.
+1. Write a `static int test_...(void)` function in `tests/test_pi_ported.c` (or in `tests/test_responses.c`, `tests/test_clouds.c`, or `tests/test_oauth.c` for protocol/OAuth changes). Check with `PM_ASSERT` / `OA_ASSERT` and return `0` at the end.
+2. Add it to the suite's runner function.
+3. Run `make test` (runs all four test binaries).
 
 Tests must not need the internet, a real API key or files from your home folder.
 
