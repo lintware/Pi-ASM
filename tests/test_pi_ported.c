@@ -1575,6 +1575,7 @@ static int test_provider_openai_loopback(void) {
     PM_ASSERT(fin->usage.total_tokens == 38, "openai usage total_tokens");
     PM_ASSERT(strcmp(srv.req_paths[0], "/v1/chat/completions") == 0, "openai endpoint /v1/chat/completions");
     PM_ASSERT(strcasestr(srv.req_headers[0], "Authorization: Bearer test_oai_placeholder_02") != NULL, "bearer header");
+    PM_ASSERT(strcasestr(srv.req_headers[0], "x-opencode-session:") == NULL, "non-opencode endpoint omits x-opencode-session");
     PM_ASSERT(strstr(srv.req_bodies[1], "\"role\":\"tool\"") != NULL, "role tool sent on turn 2");
     PM_ASSERT(strstr(srv.req_bodies[1], "OPENAI_ASM_LOOPBACK_OK") != NULL, "real read content sent to openai");
 
@@ -1591,6 +1592,83 @@ static int test_provider_openai_loopback(void) {
     close(srv.listen_fd);
     pm_agent_destroy(&ag);
     unsetenv("PM_TEST_OAI_KEY");
+    rm_rf_dir(dir);
+    return 0;
+}
+
+static int extract_header_val(const char *headers, const char *name, char *out, size_t cap) {
+    const char *p = strcasestr(headers, name);
+    if (!p) return 0;
+    p += strlen(name);
+    while (*p == ' ' || *p == '\t') p++;
+    size_t i = 0;
+    while (*p && *p != '\r' && *p != '\n' && i + 1 < cap) out[i++] = *p++;
+    out[i] = '\0';
+    return (int)i;
+}
+
+static int test_provider_opencode_session_header(void) {
+    char dir[] = "/tmp/pm-test-oc-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp oc");
+    char fpath[256];
+    snprintf(fpath, sizeof(fpath), "%s/oc.txt", dir);
+    write_file_raw(fpath, "OPENCODE_SESSION_OK\n", 20);
+
+    loopback_srv_t srv;
+    PM_ASSERT(start_loopback_srv(&srv, 1, fpath) == 0, "start oc loopback");
+    atomic_store(&srv.hold_abort, false);
+    pthread_t th;
+    pthread_create(&th, NULL, loopback_srv_thread, &srv);
+
+    setenv("PM_TEST_OC_KEY", "test_oc_placeholder_03", 1);
+    char url[160];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/opencode.ai/inference/go/openai/v1", srv.port);
+
+    pm_agent_t ag;
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_OPENAI;
+    pcfg.base_url = url;
+    pcfg.model = "deepseek-v4.1-flash";
+    pcfg.api_key_env = "PM_TEST_OC_KEY";
+    pcfg.max_tokens = 256;
+
+    pm_agent_config_t acfg;
+    memset(&acfg, 0, sizeof(acfg));
+    acfg.cwd = dir;
+    acfg.stream_fn = pm_provider_stream;
+    acfg.stream_ctx = &pcfg;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read oc.txt") == 0, "opencode 2-turn prompt");
+    PM_ASSERT(ag.error_message == NULL, "no error on opencode 2-turn");
+    PM_ASSERT(srv.req_count >= 2, "two turns reached server");
+
+    char sid1[128], sid2[128], sid3[128];
+    int l1 = extract_header_val(srv.req_headers[0], "x-opencode-session:", sid1, sizeof(sid1));
+    int l2 = extract_header_val(srv.req_headers[1], "x-opencode-session:", sid2, sizeof(sid2));
+    PM_ASSERT(l1 >= 20 && strncmp(sid1, "ses_", 4) == 0, "x-opencode-session sent with ses_ id on opencode.ai url");
+    PM_ASSERT(l2 == l1 && strcmp(sid1, sid2) == 0, "x-opencode-session stays stable across turns");
+
+    char url_plain[128];
+    snprintf(url_plain, sizeof(url_plain), "http://127.0.0.1:%d/v1", srv.port);
+    pcfg.base_url = url_plain;
+    pcfg.provider_name = "opencode-go";
+    pm_message_t um = pm_msg_user("check provider name");
+    pm_message_t rm = pm_provider_stream(&um, 1, NULL, NULL, NULL, &pcfg);
+    pm_msg_free(&um);
+    pm_msg_free(&rm);
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+
+    int l3 = extract_header_val(srv.req_headers[2], "x-opencode-session:", sid3, sizeof(sid3));
+    PM_ASSERT(l3 == l1 && strcmp(sid1, sid3) == 0, "x-opencode-session sent on opencode-go provider name");
+
+    pm_agent_destroy(&ag);
+    unsetenv("PM_TEST_OC_KEY");
     rm_rf_dir(dir);
     return 0;
 }
@@ -1648,6 +1726,20 @@ static pm_message_t tui_pty_check_stream(
     const char *rep = "EXACT_HI_OK";
     if (on_delta) on_delta(rep, strlen(rep), dctx);
     return pm_msg_assistant(rep, PM_STOP_STOP);
+}
+
+static void strip_ansi_csi(const char *src, char *dst, size_t cap) {
+    size_t j = 0;
+    for (size_t i = 0; src[i] && j + 1 < cap; i++) {
+        if ((unsigned char)src[i] == 0x1b && src[i + 1] == '[') {
+            i += 2;
+            while (src[i] && !((src[i] >= '@' && src[i] <= '~'))) i++;
+            if (!src[i]) break;
+            continue;
+        }
+        dst[j++] = src[i];
+    }
+    dst[j] = '\0';
 }
 
 static int test_tui_pi_layout_and_pty_ported(void) {
@@ -1711,16 +1803,24 @@ static int test_tui_pi_layout_and_pty_ported(void) {
     waitpid(pid, &status, 0);
     close(master_fd);
 
+    char *plain = (char *)calloc(1, 65536);
+    strip_ansi_csi(cap, plain, 65536);
+
     PM_ASSERT(WIFEXITED(status) && WEXITSTATUS(status) == 0, "tui exits cleanly on /quit");
-    PM_ASSERT(strstr(cap, "v1.4.0") != NULL, "pi header version rendered");
-    PM_ASSERT(strstr(cap, "escape interrupt") != NULL, "pi header hints rendered");
-    PM_ASSERT(strstr(cap, "EXACT_HI_OK") != NULL, "prompt text exact without trailing slash or leaked esc");
-    PM_ASSERT(strstr(cap, "BAD_INPUT") == NULL, "no corrupted prompt input");
-    PM_ASSERT(strstr(cap, "TRANSCRIPT") == NULL, "no old TRANSCRIPT box chrome");
-    PM_ASSERT(strstr(cap, "SUBAGENTS") == NULL, "no permanent SUBAGENTS sidebar");
-    PM_ASSERT(strstr(cap, "PROMPT") == NULL, "no old PROMPT box chrome");
+    PM_ASSERT(strstr(plain, "Pi-ASM") != NULL, "original Pi-ASM wordmark rendered");
+    PM_ASSERT(strstr(plain, "ARM64") != NULL, "Pi-ASM subtitle rendered");
+    PM_ASSERT(strstr(plain, "v1.4.0") != NULL, "header version rendered");
+    PM_ASSERT(strstr(plain, "escape interrupt") != NULL, "header hints rendered");
+    PM_ASSERT(strstr(cap, "\xe2\x96\x80") == NULL && strstr(cap, "\xe2\x96\x88") == NULL, "no legacy block glyphs");
+    PM_ASSERT(strstr(cap, "228;138;122") == NULL && strstr(cap, "79;142;179") == NULL && strstr(cap, "234;182;93") == NULL, "no legacy emblem palette");
+    PM_ASSERT(strstr(plain, "EXACT_HI_OK") != NULL, "prompt text exact without trailing slash or leaked esc");
+    PM_ASSERT(strstr(plain, "BAD_INPUT") == NULL, "no corrupted prompt input");
+    PM_ASSERT(strstr(plain, "TRANSCRIPT") == NULL, "no old TRANSCRIPT box chrome");
+    PM_ASSERT(strstr(plain, "SUBAGENTS") == NULL, "no permanent SUBAGENTS sidebar");
+    PM_ASSERT(strstr(plain, "PROMPT") == NULL, "no old PROMPT box chrome");
     PM_ASSERT(strstr(cap, "PI-ASM") == NULL, "no raw debug header");
-    PM_ASSERT(strstr(cap, "/200k (auto)") != NULL, "pi footer context stats rendered");
+    PM_ASSERT(strstr(plain, "/200k (auto)") != NULL, "footer context stats rendered");
+    free(plain);
     free(cap);
     return 0;
 }
@@ -2016,6 +2116,7 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_subagent_tool_ported);
     RUN_TEST(test_provider_anthropic_loopback);
     RUN_TEST(test_provider_openai_loopback);
+    RUN_TEST(test_provider_opencode_session_header);
     RUN_TEST(test_fast_tool_dispatch_parity);
     printf("pi-metal tests: %d passed, %d failed\n", g_tests_run - g_tests_failed, g_tests_failed);
     return g_tests_failed == 0 ? 0 : 1;

@@ -66,9 +66,9 @@
 .equ PAL_TPEND_BG, 11
 .equ PAL_TOK_BG, 12
 .equ PAL_TERR_BG, 13
-.equ PAL_CORAL, 14
-.equ PAL_BLUE, 15
-.equ PAL_YELLOW, 16
+.equ PAL_MARK_BRD, 14
+.equ PAL_MARK_ACC, 15
+.equ PAL_MARK_HI, 16
 .equ PAL_BMUTED, 17
 
 .equ PM_ATTR_BOLD, 1
@@ -978,6 +978,16 @@ l_build_vlines:
     mov w5, #PAL_DEF
     mov w6, #0
     bl l_push_vl
+    mov x0, x19
+    mov x1, #0
+    mov w2, #0
+    mov w3, #11
+    mov w4, #PAL_DIM
+    mov w5, #PAL_DEF
+    mov w6, #0
+    bl l_push_vl
+    mov x0, x19
+    bl l_push_blank
     ldr w9, [x19, #TS_EXPAND]
     cbnz w9, Lbv_exp
     mov x0, x19
@@ -1007,8 +1017,6 @@ Lbv_exp:
     mov w3, #PAL_DIM
     bl l_push_cstr_vl
 Lbv_onb:
-    mov x0, x19
-    bl l_push_blank
     mov x0, x19
     adrp x1, Ls_hdr_onb@PAGE
     add x1, x1, Ls_hdr_onb@PAGEOFF
@@ -1242,49 +1250,47 @@ Lbv_done:
     b _pm_ep_28
 
 .p2align 2
-l_draw_logo_top:
+l_draw_mark_top:
     mov x9, x30
     bl _pm_pro_24m
     mov w22, w20
-    mov w0, #PAL_CORAL
-    bl l_pal
-    mov w23, w0
-    mov w0, #PAL_BLUE
-    bl l_pal
-    mov w24, w0
-    mov w0, #PAL_DEF
-    bl l_pal
-    mov w21, w0
+    ldr w23, [x19, #OFF_SCR_COLS]
     mov x0, x19
     mov w1, #1
     mov w2, w22
-    mov w3, #0x2580
-    mov w4, w23
-    mov w5, w24
-    mov w6, #0
-    bl _pm_tui_put_cell
+    mov w3, #5
+    adrp x4, Ls_mk_top@PAGE
+    add x4, x4, Ls_mk_top@PAGEOFF
+    mov w5, #PAL_MARK_BRD
+    mov w6, #PAL_DEF
+    mov w7, #0
+    bl l_draw_cstr
+    subs w3, w23, #9
+    b.le Ldmt_d
     mov x0, x19
-    mov w1, #2
+    mov w1, #8
     mov w2, w22
-    mov w3, #0x2580
-    mov w4, w23
-    mov w5, w21
-    mov w6, #0
-    bl _pm_tui_put_cell
+    adrp x4, Ls_mk_pi@PAGE
+    add x4, x4, Ls_mk_pi@PAGEOFF
+    mov w5, #PAL_MARK_HI
+    mov w6, #PAL_DEF
+    mov w7, #PM_ATTR_BOLD
+    bl l_draw_cstr
+    subs w3, w23, #11
+    b.le Ldmt_d
     mov x0, x19
-    mov w1, #3
+    mov w1, #10
     mov w2, w22
-    mov w3, #0x2588
-    mov w4, w23
-    mov w5, w21
-    mov w6, #0
-    bl _pm_tui_put_cell
-    ldr w3, [x19, #OFF_SCR_COLS]
-    sub w3, w3, #7
-    cmp w3, #1
-    b.lt Ldlt_d
+    adrp x4, Ls_mk_asm@PAGE
+    add x4, x4, Ls_mk_asm@PAGEOFF
+    mov w5, #PAL_MARK_ACC
+    mov w6, #PAL_DEF
+    mov w7, #PM_ATTR_BOLD
+    bl l_draw_cstr
+    subs w3, w23, #17
+    b.le Ldmt_d
     mov x0, x19
-    mov w1, #6
+    mov w1, #16
     mov w2, w22
     adrp x4, Ls_ver@PAGE
     add x4, x4, Ls_ver@PAGEOFF
@@ -1292,53 +1298,69 @@ l_draw_logo_top:
     mov w6, #PAL_DEF
     mov w7, #0
     bl l_draw_cstr
-Ldlt_d:
+Ldmt_d:
     b _pm_ep_24
 
 .p2align 2
-l_draw_logo_bot:
+l_draw_mark_mid:
     mov x9, x30
     bl _pm_pro_24m
     mov w22, w20
-    mov w0, #PAL_BLUE
-    bl l_pal
-    mov w23, w0
-    mov w0, #PAL_YELLOW
-    bl l_pal
-    mov w24, w0
-    mov w0, #PAL_DEF
-    bl l_pal
-    mov w21, w0
+    ldr w23, [x19, #OFF_SCR_COLS]
     mov x0, x19
     mov w1, #1
     mov w2, w22
-    mov w3, #0x2588
-    mov w4, w23
-    mov w5, w21
-    mov w6, #0
-    bl _pm_tui_put_cell
+    mov w3, #5
+    adrp x4, Ls_mk_side@PAGE
+    add x4, x4, Ls_mk_side@PAGEOFF
+    mov w5, #PAL_MARK_BRD
+    mov w6, #PAL_DEF
+    mov w7, #0
+    bl l_draw_cstr
     mov x0, x19
-    mov w1, #2
+    mov w1, #3
     mov w2, w22
-    mov w3, #0x2580
-    mov w4, w23
-    mov w5, w21
-    mov w6, #0
-    bl _pm_tui_put_cell
+    mov w3, #1
+    adrp x4, Ls_mk_core@PAGE
+    add x4, x4, Ls_mk_core@PAGEOFF
+    mov w5, #PAL_MARK_ACC
+    mov w6, #PAL_DEF
+    mov w7, #PM_ATTR_BOLD
+    bl l_draw_cstr
+    subs w3, w23, #9
+    b.le Ldmm_d
     mov x0, x19
-    mov w1, #4
+    mov w1, #8
     mov w2, w22
-    mov w3, #0x2588
-    mov w4, w24
-    mov w5, w21
-    mov w6, #0
-    bl _pm_tui_put_cell
-    ldr w3, [x19, #OFF_SCR_COLS]
-    sub w3, w3, #7
-    cmp w3, #1
-    b.lt Ldlb_d
+    adrp x4, Ls_mk_sub@PAGE
+    add x4, x4, Ls_mk_sub@PAGEOFF
+    mov w5, #PAL_DIM
+    mov w6, #PAL_DEF
+    mov w7, #0
+    bl l_draw_cstr
+Ldmm_d:
+    b _pm_ep_24
+
+.p2align 2
+l_draw_mark_bot:
+    mov x9, x30
+    bl _pm_pro_24m
+    mov w22, w20
+    ldr w23, [x19, #OFF_SCR_COLS]
     mov x0, x19
-    mov w1, #6
+    mov w1, #1
+    mov w2, w22
+    mov w3, #5
+    adrp x4, Ls_mk_bot@PAGE
+    add x4, x4, Ls_mk_bot@PAGEOFF
+    mov w5, #PAL_MARK_BRD
+    mov w6, #PAL_DEF
+    mov w7, #0
+    bl l_draw_cstr
+    subs w3, w23, #9
+    b.le Ldmb_d
+    mov x0, x19
+    mov w1, #8
     mov w2, w22
     adrp x4, Ls_hdr_hints@PAGE
     add x4, x4, Ls_hdr_hints@PAGEOFF
@@ -1346,7 +1368,7 @@ l_draw_logo_bot:
     mov w6, #PAL_DEF
     mov w7, #0
     bl l_draw_cstr
-Ldlb_d:
+Ldmb_d:
     b _pm_ep_24
 
 .p2align 2
@@ -1409,6 +1431,8 @@ Lrs_vloop:
     b.eq Lrs_k1
     cmp w9, #2
     b.eq Lrs_k2
+    cmp w9, #11
+    b.eq Lrs_k11
     cmp w9, #6
     b.eq Lrs_k6
     cmp w9, #7
@@ -1437,12 +1461,17 @@ Lrs_ktxt:
 Lrs_k1:
     mov x0, x20
     mov w1, w26
-    bl l_draw_logo_top
+    bl l_draw_mark_top
     b Lrs_vnext
 Lrs_k2:
     mov x0, x20
     mov w1, w26
-    bl l_draw_logo_bot
+    bl l_draw_mark_mid
+    b Lrs_vnext
+Lrs_k11:
+    mov x0, x20
+    mov w1, w26
+    bl l_draw_mark_bot
     b Lrs_vnext
 Lrs_k6:
     mov w0, #PAL_DEF
@@ -2879,9 +2908,9 @@ Lta_ret:
 .section __TEXT,__const
 .p2align 2
 l_pi_pal:
-    .word 0xff000000, 0x00dee0e1, 0x009da5a9, 0x007e888e, 0x00a798d7, 0x00a08ed5
+    .word 0xff000000, 0x00dee0e1, 0x009da5a9, 0x007e888e, 0x00ff8a3d, 0x005a616e
     .word 0x005fa8cc, 0x0068b78d, 0x00ea7f81, 0x00cd9a22, 0x00213b49, 0x0034383a
-    .word 0x00254131, 0x005b282a, 0x00e48a7a, 0x004f8eb3, 0x00eab65d, 0x00768186
+    .word 0x00254131, 0x005b282a, 0x005a616e, 0x00ff8a3d, 0x00f2f3f5, 0x00768186
 Ls_home:
     .asciz "HOME"
 Ls_tilde_s:
@@ -2904,14 +2933,28 @@ Ls_def_amod:
     .asciz "claude-sonnet-4-20250514"
 Ls_def_omod:
     .asciz "gpt-4o"
+Ls_mk_top:
+    .asciz "\xe2\x95\xad\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x95\xae"
+Ls_mk_side:
+    .asciz "\xe2\x94\x82   \xe2\x94\x82"
+Ls_mk_core:
+    .asciz "\xe2\x97\x86"
+Ls_mk_bot:
+    .asciz "\xe2\x95\xb0\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x95\xaf"
+Ls_mk_pi:
+    .asciz "Pi"
+Ls_mk_asm:
+    .asciz "-ASM"
+Ls_mk_sub:
+    .asciz "ARM64 \xc2\xb7 NEON \xc2\xb7 Metal"
 Ls_ver:
     .asciz "v1.4.0"
 Ls_hdr_hints:
-    .asciz "escape interrupt \xc2\xb7 ctrl+c/ctrl+d clear/exit \xc2\xb7 / commands \xc2\xb7 ! bash \xc2\xb7 ctrl+o more"
+    .asciz "escape interrupt \xc2\xb7 ctrl+c/d exit \xc2\xb7 / commands \xc2\xb7 ! bash \xc2\xb7 ctrl+o more"
 Ls_hdr_more:
     .asciz "Press ctrl+o to show full startup help and loaded resources."
 Ls_hdr_onb:
-    .asciz "Pi can explain its own features and look up its docs. Ask it how to use or extend Pi."
+    .asciz "Type a prompt to start, /model to switch models, or /help for commands."
 Ls_exp1:
     .asciz "esc interrupt \xc2\xb7 ctrl+c clear / 2x exit \xc2\xb7 ctrl+d exit \xc2\xb7 ctrl+o collapse \xc2\xb7 PgUp/PgDn scroll"
 Ls_exp2:

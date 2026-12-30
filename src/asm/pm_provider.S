@@ -1601,6 +1601,82 @@ l_prov_make_err:
     b _pm_ep_20
 
 .p2align 2
+l_is_opencode_req:
+    mov x9, x30
+    bl _pm_pro_20m
+    cbz x19, Lior_prov
+    mov w0, #PS_OC_HOST
+    bl l_sp
+    mov x1, x0
+    mov x0, x19
+    bl _strstr
+    cbnz x0, Lior_yes
+Lior_prov:
+    cbz x20, Lior_no
+    ldr x19, [x20, #OFF_PCFG_PNAME]
+    cbz x19, Lior_no
+    mov w0, #PS_OC_HOST
+    bl l_sp
+    mov x1, x0
+    mov x0, x19
+    mov x2, #8
+    bl _strncmp
+    cbz w0, Lior_yes
+Lior_no:
+    mov w0, #0
+    b _pm_ep_20
+Lior_yes:
+    mov w0, #1
+    b _pm_ep_20
+
+.p2align 2
+l_oc_session_hdr:
+    adrp x17, Lprov_oc_sid@PAGE
+    add x17, x17, Lprov_oc_sid@PAGEOFF
+    ldar x16, [x17]
+    cmp x16, #2
+    b.ne Losh_init
+    add x0, x17, #8
+    ret
+Losh_init:
+    mov x9, x30
+    bl _pm_pro_22
+    sub sp, sp, #32
+    adrp x19, Lprov_oc_sid@PAGE
+    add x19, x19, Lprov_oc_sid@PAGEOFF
+Losh_spin:
+    ldar x0, [x19]
+    cmp x0, #2
+    b.eq Losh_done
+    cbnz x0, Losh_wait
+    mov x1, #1
+    casal x0, x1, [x19]
+    cbnz x0, Losh_spin
+    bl _pm_now_ms
+    mov x20, x0
+    bl _arc4random
+    mov w21, w0
+    bl _arc4random
+    mov w22, w0
+    stp x20, x21, [sp, #0]
+    str x22, [sp, #16]
+    mov w0, #PS_HDR_OCSID
+    bl l_sp
+    mov x2, x0
+    add x0, x19, #8
+    mov x1, #64
+    bl _snprintf
+    mov x1, #2
+    stlr x1, [x19]
+    b Losh_done
+Losh_wait:
+    bl _sched_yield
+    b Losh_spin
+Losh_done:
+    add x0, x19, #8
+    b _pm_ep_22
+
+.p2align 2
 l_prov_err_ps:
     mov x9, x30
     bl _pm_pro_20
@@ -1890,9 +1966,20 @@ Lpst_hdrs:
     blr x9
     mov x26, x0
     cmp w24, #1
-    b.ne Lpst_hdr_key
+    b.ne Lpst_hdr_oc
     mov w0, #PS_HDR_AVER
     bl l_sp
+    mov x1, x0
+    mov x0, x26
+    ldr x9, [x20, #OFF_CF_SLIST_APP]
+    blr x9
+    mov x26, x0
+Lpst_hdr_oc:
+    ldr x0, [sp, #(32 + OFF_BUF_DATA)]
+    mov x1, x23
+    bl l_is_opencode_req
+    cbz w0, Lpst_hdr_key
+    bl l_oc_session_hdr
     mov x1, x0
     mov x0, x26
     ldr x9, [x20, #OFF_CF_SLIST_APP]
@@ -2131,3 +2218,4 @@ Lpst_exit:
 
 .zerofill __DATA,__bss,Lcurl_fns,64,3
 .zerofill __DATA,__bss,Lprov_bss,2312,3
+.zerofill __DATA,__bss,Lprov_oc_sid,72,3
