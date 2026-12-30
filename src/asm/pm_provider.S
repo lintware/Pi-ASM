@@ -1213,6 +1213,127 @@ Lparj_empty:
     b l_bcs
 
 .p2align 2
+.equ IMAGE_MAX, 0x300000
+.equ IMAGE_OPEN_FLAGS, 0x104
+l_emit_image:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #160
+    mov x24, #0
+    mov x0, x22
+    mov w1, #IMAGE_OPEN_FLAGS
+    bl _open
+    tbnz w0, #31, Limg_fail
+    mov w22, w0
+    mov x1, sp
+    bl _fstat
+    cbnz w0, Limg_close
+    ldrh w9, [sp, #OFF_STAT_MODE]
+    and w9, w9, #0xf000
+    cmp w9, #8, lsl #12
+    b.ne Limg_close
+    ldr x23, [sp, #OFF_STAT_SIZE]
+    cmp x23, #8
+    b.lo Limg_close
+    cmp x23, #IMAGE_MAX
+    b.hi Limg_close
+    add x0, x23, x23, lsl #1
+    add x0, x0, #8
+    bl _malloc
+    mov x24, x0
+    cbz x0, Limg_close
+    mov w0, w22
+    mov x1, x24
+    add x2, x23, #1
+    bl _read
+    cmp x0, x23
+    b.ne Limg_close
+    mov w0, w22
+    bl _close
+    ldr x9, [x24]
+    mov x10, #0x5089
+    movk x10, #0x474e, lsl #16
+    movk x10, #0x0a0d, lsl #32
+    movk x10, #0x0a1a, lsl #48
+    mov w25, #PS_PNG
+    cmp x9, x10
+    b.eq Limg_valid
+    and w9, w9, #0xffffff
+    mov w10, #0xd8ff
+    movk w10, #0xff, lsl #16
+    cmp w9, w10
+    b.ne Limg_free
+    mov w25, #PS_JPEG
+Limg_valid:
+    mov w1, #PS_J_R_UARR
+    bl l_bcs19
+    mov w1, #PS_J_BLK_TXT
+    ldp x2, x3, [x21, #OFF_MSG_TEXT]
+    bl l_bkvn19
+    mov w1, #PS_IMAGE_A
+    mov w9, #PS_IMAGE_O
+    cmp w20, #1
+    csel w1, w1, w9, eq
+    bl l_bcs19
+    mov w1, w25
+    bl l_bcs19
+    mov w1, #PS_IMAGE_DATA
+    mov w9, #PS_IMAGE_URI
+    cmp w20, #1
+    csel w1, w1, w9, eq
+    bl l_bcs19
+    mov w0, #PS_BASE64
+    bl l_sp
+    mov x9, x24
+    add x10, x24, x23
+    str wzr, [x10]
+    add x1, x10, #4
+    mov x11, x1
+Limg_encode:
+    ldr w12, [x9], #3
+    rev w12, w12
+    ubfx w13, w12, #26, #6
+    ldrb w13, [x0, x13]
+    strb w13, [x11], #1
+    ubfx w13, w12, #20, #6
+    ldrb w13, [x0, x13]
+    strb w13, [x11], #1
+    ubfx w13, w12, #14, #6
+    ldrb w13, [x0, x13]
+    strb w13, [x11], #1
+    ubfx w13, w12, #8, #6
+    ldrb w13, [x0, x13]
+    strb w13, [x11], #1
+    cmp x9, x10
+    b.lo Limg_encode
+    b.eq Limg_append
+    mov w12, #61
+    strb w12, [x11, #-1]
+    sub x9, x9, #1
+    cmp x9, x10
+    b.eq Limg_append
+    strb w12, [x11, #-2]
+Limg_append:
+    sub x2, x11, x1
+    mov x0, x19
+    bl _pm_buf_append
+    mov w1, #PS_IMAGE_END
+    bl l_bcs19
+    mov x0, x24
+    bl _free
+    mov w0, #0
+    b _pm_ep_28
+Limg_close:
+    mov w0, w22
+    bl _close
+Limg_free:
+    mov x0, x24
+    bl _free
+Limg_fail:
+    mov w0, #1
+    b _pm_ep_28
+
+.p2align 2
 l_prov_build_body:
     mov x9, x30
     bl _pm_pro_28m
@@ -1230,6 +1351,25 @@ l_prov_build_body:
     bl _pm_buf_append_u64
     mov w1, #PS_J_STREAM
     bl l_bcs19
+    mov x24, #0
+    mov w0, #PS_IMAGE_ENV
+    bl l_sp
+    bl _getenv
+    cbz x0, Lpbb_ready
+    ldrb w9, [x0]
+    cbz w9, Lpbb_ready
+    str x0, [sp, #56]
+    mov x9, x23
+    mov x10, #SZ_PM_MSG
+Lpbb_latest:
+    cbz x9, Lpbb_ready
+    sub x9, x9, #1
+    madd x11, x9, x10, x22
+    ldr w12, [x11, #OFF_MSG_ROLE]
+    cmp w12, #1
+    b.ne Lpbb_latest
+    mov x24, x11
+Lpbb_ready:
     cmp w20, #1
     b.ne Lpbb_oai_hdr
     mov x0, sp
@@ -1309,6 +1449,8 @@ Lpbb_a_mloop:
     add x26, x26, #1
     b Lpbb_a_mloop
 Lpbb_a_user:
+    cmp x27, x24
+    b.eq Lpbb_image
     mov x0, x19
     add x1, sp, #32
     mov w2, #PS_J_R_USER
@@ -1473,6 +1615,8 @@ Lpbb_o_sys:
     mov w2, #PS_J_R_SYS
     b Lpbb_o_rtxt
 Lpbb_o_user:
+    cmp x27, x24
+    b.eq Lpbb_image
     mov w2, #PS_J_R_USER
 Lpbb_o_rtxt:
     mov x0, x19
@@ -1544,9 +1688,24 @@ Lpbb_o_tool:
 Lpbb_o_mnext:
     add x26, x26, #1
     b Lpbb_o_mloop
+Lpbb_image:
+    add x1, sp, #32
+    bl l_comma19
+    mov x0, x19
+    mov w1, w20
+    mov x2, x27
+    ldr x3, [sp, #56]
+    bl l_emit_image
+    cbnz w0, Lpbb_return
+    cmp w20, #1
+    b.ne Lpbb_o_mnext
+    add x26, x26, #1
+    b Lpbb_a_mloop
 Lpbb_end:
     mov w1, #PS_J_ARR_END
     bl l_bcs19
+    mov w0, #0
+Lpbb_return:
     b _pm_ep_28
 
 .p2align 2
@@ -2862,7 +3021,14 @@ Lpst_build:
     cmp w24, #3
     b.hs Lpst_build_proto
     bl l_prov_build_body
-    b Lpst_mk_state
+    cbz w0, Lpst_mk_state
+    add x0, sp, #56
+    bl _pm_buf_free
+    add x0, sp, #32
+    bl _pm_buf_free
+    mov w0, #PS_IMAGE_ERR
+    bl l_prov_err_ps
+    b Lpst_exit
 Lpst_build_proto:
     bl _pm_proto_build_body
 Lpst_mk_state:

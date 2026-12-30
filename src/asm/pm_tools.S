@@ -4142,4 +4142,4 @@ Lrbt_no_prep:
 Lrbt_ret:
     b _pm_ep_24
 
-.zerofill __DATA,__bss,Ltools_bss,2312,3
+.zerofill __DATA,__bss,Ltools_bss,PM_TOOLS_BLOB_RAW_LEN+8,3

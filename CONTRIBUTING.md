@@ -80,7 +80,7 @@ For size, compare `ls -l build/pi-metal` before and after. Please leave the publ
 
 ## Report a bug
 
-[Open an issue](https://github.com/lintware/Pi-ASM/issues/new) with:
+[Open an issue](https://github.com/lintware/Pi-ASM/issues/new/choose). The form asks for:
 
 - your chip and macOS version
 - the commit you built (`git rev-parse --short HEAD`)
@@ -94,5 +94,7 @@ Check that no API key is in it. If it also happens with `--mock`, say so, since 
 1. Make a branch and keep it to one change.
 2. Run `make -j8 && make check-pure-asm && make test`.
 3. Say what changed, why, and which Mac you tested on.
+
+GitHub then builds and tests your pull request on an Apple Silicon Mac. If you are new here, a maintainer has to start that run first. Not finished yet? Open it as a draft and ask.
 
 By contributing you agree that your work is released under the [MIT License](LICENSE) of this project.

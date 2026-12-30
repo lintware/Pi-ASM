@@ -1,0 +1,36 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test on Apple Silicon
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build
+        run: make -j4
+      - name: No C or Objective-C in src
+        run: make check-pure-asm
+      - name: Tests
+        run: make test
+      - name: Try the program without a model
+        run: ./build/pi-metal --mock -p "hello"
+      - name: Size of the program
+        run: |
+          size=$(stat -f %z build/pi-metal)
+          echo "Program size: $size bytes" >> "$GITHUB_STEP_SUMMARY"

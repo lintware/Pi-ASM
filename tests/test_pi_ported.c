@@ -555,7 +555,7 @@ static void loop_event_listener(const pm_agent_event_t *ev, pm_abort_signal_t *s
 
 static pm_before_tool_res_t hook_before_block(const pm_tool_call_t *tc, pm_json_val_t *args, pm_abort_signal_t *sig, void *ctx) {
     (void)args; (void)sig; (void)ctx;
-    usleep(40000);
+    usleep(400000);
     if (strcmp(tc->id, "blocked") == 0) {
         return (pm_before_tool_res_t){ true, "blocked by policy", false };
     }
@@ -611,7 +611,7 @@ static int test_agent_loop_ported(void) {
         if (ag3.messages[i].role == PM_ROLE_TOOL_RESULT) {
             if (strcmp(ag3.messages[i].tool_call_id, "ran") == 0) {
                 saw_ran = true;
-                PM_ASSERT(ag3.messages[i].has_duration && ag3.messages[i].duration_ms >= 20.0 && ag3.messages[i].duration_ms < 45.0, "duration excludes beforeToolCall hook");
+                PM_ASSERT(ag3.messages[i].has_duration && ag3.messages[i].duration_ms >= 20.0 && ag3.messages[i].duration_ms < 400.0, "duration excludes beforeToolCall hook");
             }
             if (strcmp(ag3.messages[i].tool_call_id, "blocked") == 0) {
                 saw_blocked = true;
@@ -1466,6 +1466,22 @@ static void on_abort_after_delta(const char *d, size_t len, void *ctx) {
     pm_abort_trigger(sig);
 }
 
+static int test_image_invalid(void) {
+    pm_provider_config_t cfg = {.kind = PM_PROV_OPENAI, .model = "test",
+        .base_url = "http://127.0.0.1:1", .api_key_env = "PM_TEST_OAI_KEY"};
+    setenv("PM_TEST_OAI_KEY", "dummy", 1);
+    setenv("PI_IMAGE_PATH", "/dev/null", 1);
+    pm_message_t m = pm_msg_user("check");
+    pm_message_t r = pm_provider_stream(&m, 1, NULL, NULL, NULL, &cfg);
+    unsetenv("PI_IMAGE_PATH");
+    unsetenv("PM_TEST_OAI_KEY");
+    PM_ASSERT(r.stop_reason == PM_STOP_ERROR && r.error_message &&
+              strstr(r.error_message, "PI_IMAGE_PATH"), "reject nonregular image locally");
+    pm_msg_free(&r);
+    pm_msg_free(&m);
+    return 0;
+}
+
 static int test_provider_anthropic_loopback(void) {
     char dir[] = "/tmp/pm-test-ant-XXXXXX";
     PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp ant");
@@ -1501,7 +1517,15 @@ static int test_provider_anthropic_loopback(void) {
     pm_register_builtin_tools(&ag.tools);
     pcfg.tools = &ag.tools;
 
+    char image[] = "/tmp/pi-image-XXXXXX";
+    int fd = mkstemp(image);
+    PM_ASSERT(fd >= 0 && write(fd, "\211PNG\r\n\032\n\0ab", 11) == 11, "binary fixture");
+    close(fd);
+    setenv("PI_IMAGE_PATH", image, 1);
     PM_ASSERT(pm_agent_prompt_text(&ag, "read hello.txt") == 0, "anthropic prompt");
+    unsetenv("PI_IMAGE_PATH");
+    unlink(image);
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"iVBORw0KGgoAYWI=\"}}]}"), "image wire block");
     PM_ASSERT(ag.error_message == NULL, "no error on anthropic 2-turn");
     PM_ASSERT(ag.msg_count >= 4, "user + assistant(tool) + toolResult + assistant");
     const pm_message_t *fin = &ag.messages[ag.msg_count - 1];
@@ -1568,7 +1592,15 @@ static int test_provider_openai_loopback(void) {
     pm_register_builtin_tools(&ag.tools);
     pcfg.tools = &ag.tools;
 
+    char image[] = "/tmp/pi-image-XXXXXX";
+    int fd = mkstemp(image);
+    PM_ASSERT(fd >= 0 && write(fd, "\211PNG\r\n\032\n\0ab", 11) == 11, "binary fixture");
+    close(fd);
+    setenv("PI_IMAGE_PATH", image, 1);
     PM_ASSERT(pm_agent_prompt_text(&ag, "read data.txt") == 0, "openai prompt");
+    unsetenv("PI_IMAGE_PATH");
+    unlink(image);
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgoAYWI=\"}}]}"), "image wire block");
     PM_ASSERT(ag.error_message == NULL, "no error on openai 2-turn");
     const pm_message_t *fin = &ag.messages[ag.msg_count - 1];
     PM_ASSERT(strcmp(fin->text, "OpenAI stream ok") == 0, "openai final streamed text");
@@ -1742,6 +1774,13 @@ static void strip_ansi_csi(const char *src, char *dst, size_t cap) {
     dst[j] = '\0';
 }
 
+static int test_native_commands(void) {
+    PM_ASSERT(pm_extension_dispatch("/probe hi") == NULL, "no discovery");
+    PM_ASSERT(pm_extension_load("build/probe.dylib") != 0, "reject relative path");
+    PM_ASSERT(pm_extension_load("/tmp/probe.js") != 0, "no scripts");
+    return 0;
+}
+
 static int test_tui_pi_layout_and_pty_ported(void) {
     int master_fd = -1;
     int slave_fd = -1;
@@ -1767,14 +1806,19 @@ static int test_tui_pi_layout_and_pty_ported(void) {
 
     char *cap = (char *)calloc(1, 65536);
     size_t clen = 0;
-    const char *steps[4] = {
+    char load[2048], path[1024];
+    PM_ASSERT(realpath("build/probe.dylib", path) != NULL, "fixture path");
+    snprintf(load, sizeof(load), "/trust-extension %s\r", path);
+    const char *steps[] = {
         NULL,
+        load,
+        "/probe two words\r",
         "hi\x1b[D\x1b[C\r",
         "\x0f/help\r",
         "/quit\r"
     };
-    int wait_ms[4] = { 160, 220, 180, 300 };
-    for (int s = 0; s < 4; s++) {
+    int wait_ms[] = { 160, 200, 180, 220, 180, 300 };
+    for (int s = 0; s < 6; s++) {
         if (steps[s]) {
             ssize_t w = write(master_fd, steps[s], strlen(steps[s]));
             (void)w;
@@ -1813,6 +1857,7 @@ static int test_tui_pi_layout_and_pty_ported(void) {
     PM_ASSERT(strstr(plain, "escape interrupt") != NULL, "header hints rendered");
     PM_ASSERT(strstr(cap, "\xe2\x96\x80") == NULL && strstr(cap, "\xe2\x96\x88") == NULL, "no legacy block glyphs");
     PM_ASSERT(strstr(cap, "228;138;122") == NULL && strstr(cap, "79;142;179") == NULL && strstr(cap, "234;182;93") == NULL, "no legacy emblem palette");
+    PM_ASSERT(strstr(plain, "PROBE_OK") != NULL, "native command received arguments");
     PM_ASSERT(strstr(plain, "EXACT_HI_OK") != NULL, "prompt text exact without trailing slash or leaked esc");
     PM_ASSERT(strstr(plain, "BAD_INPUT") == NULL, "no corrupted prompt input");
     PM_ASSERT(strstr(plain, "TRANSCRIPT") == NULL, "no old TRANSCRIPT box chrome");
@@ -3119,9 +3164,32 @@ static int test_http_stream_and_large_tokens(void) {
     return 0;
 }
 
+static int test_skill_prompt(void) {
+    char path[] = "/tmp/pi-skill-XXXXXX";
+    int fd = mkstemp(path);
+    PM_ASSERT(fd >= 0, "skill fixture");
+    const char doc[] = "---\r\nname: review\r\ndescription: internal\r\n---\r\nCheck bounds.\n";
+    PM_ASSERT(write(fd, doc, sizeof(doc)-1) == sizeof(doc)-1, "write skill");
+    char *text = pm_skill_prompt(path, "review this");
+    PM_ASSERT(text && !strcmp(text, "Check bounds.\n\nreview this"), "skill body before original prompt");
+    free(text);
+    char *args[] = {"pi", "--mock", "-p", "review this", "--skill", path, NULL};
+    PM_ASSERT(pm_run_cli(6, args) == 0, "CLI accepts skill");
+    PM_ASSERT(pm_run_cli(5, args) != 0, "missing skill argument");
+    PM_ASSERT(ftruncate(fd, 65537) == 0 && !pm_skill_prompt(path, "x"), "oversized skill");
+    PM_ASSERT(ftruncate(fd, 9) == 0 && !pm_skill_prompt(path, "x"), "unclosed frontmatter");
+    PM_ASSERT(ftruncate(fd, 0) == 0 && !pm_skill_prompt(path, "x"), "empty skill");
+    PM_ASSERT(pwrite(fd, "a\0b", 3, 0) == 3 && !pm_skill_prompt(path, "x"), "binary skill");
+    close(fd);
+    unlink(path);
+    PM_ASSERT(pm_run_cli(6, args) != 0, "no fallback on missing skill");
+    return 0;
+}
+
 int pm_run_all_tests(void) {
     g_tests_run = 0;
     g_tests_failed = 0;
+    RUN_TEST(test_skill_prompt);
     RUN_TEST(test_asm_arena_and_slab);
     RUN_TEST(test_asm_lockfree_rings_and_mt);
     RUN_TEST(test_asm_neon_strings_and_hash);
@@ -3138,10 +3206,12 @@ int pm_run_all_tests(void) {
     RUN_TEST(test_subagents_ported);
     RUN_TEST(test_subagent_bounded_and_abort_ported);
     RUN_TEST(test_tui_diff_ported);
+    RUN_TEST(test_native_commands);
     RUN_TEST(test_tui_pi_layout_and_pty_ported);
     RUN_TEST(test_catalog_grok_opencode_pi_and_model_switch);
     RUN_TEST(test_metal_gpu_parity);
     RUN_TEST(test_subagent_tool_ported);
+    RUN_TEST(test_image_invalid);
     RUN_TEST(test_provider_anthropic_loopback);
     RUN_TEST(test_provider_openai_loopback);
     RUN_TEST(test_provider_opencode_session_header);

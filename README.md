@@ -20,7 +20,7 @@
   <a href="BENCHMARKS.md">Full benchmarks</a>
 </p>
 
-Pi-ASM is a native macOS Apple Silicon port of the [Pi](https://github.com/earendil-works/pi) coding agent harness (v1.4.0). It streams from Anthropic, OpenAI, and compatible providers, edits files, runs shell commands, runs parallel subagents, and includes an interactive terminal UI with a `/model` switcher. The harness is written in 22,262 lines of ARM64 assembly plus Metal GPU kernels, with no C or Objective-C files in `src/`, compiling to a single 101.8 KB binary.
+Pi-ASM is a native macOS Apple Silicon port of the [Pi](https://github.com/earendil-works/pi) coding agent harness (v1.4.0). It streams from Anthropic, OpenAI, and compatible providers, edits files, runs shell commands, runs parallel subagents, and includes an interactive terminal UI with a `/model` switcher. The harness is written in 22,817 lines of ARM64 assembly plus Metal GPU kernels, with no C or Objective-C files in `src/`, compiling to a single 101.8 KB binary.
 
 ## Quickstart
 
@@ -133,15 +133,31 @@ Inside `--tui`, type `/model` to open the live-filtered model switcher (`Up`/`Do
 ./build/pi-metal-bench all
 ```
 
-- **Flags**: `-v`/`--version`, `-h`/`--help`, `--list-models`, `-p`/`--print`, `--mode text|json|rpc`, `--tui`, `--subagents N`, `--session F`, `--no-session`, `--provider P`, `--model M`, `--base-url URL`, `--api-key-env VAR`, `--max-tokens N`, `--system PROMPT`, `--mock`
-- **TUI commands**: `/help`, `/model`, `/provider`, `/compact`, `/clear`, `/settings`, `/subagents`, `/quit`, `!cmd`
-- **Env vars**: `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENCODE_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`, `DASHSCOPE_API_KEY`, `MIMO_API_KEY`, `BASETEN_API_KEY`, `ZAI_API_KEY`, `PI_MODEL`, `PM_ENV_ONLY`
+- **Flags**: `-v`/`--version`, `-h`/`--help`, `--list-models`, `-p`/`--print`, `--mode text|json|rpc`, `--tui`, `--subagents N`, `--session F`, `--no-session`, `--provider P`, `--model M`, `--base-url URL`, `--api-key-env VAR`, `--max-tokens N`, `--system PROMPT`, `--skill FILE`, `--mock`
+- **TUI commands**: `/help`, `/model`, `/provider`, `/compact`, `/clear`, `/settings`, `/subagents`, `/trust-extension FILE`, `/quit`, `!cmd`
+- **Env vars**: `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENCODE_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`, `DASHSCOPE_API_KEY`, `MIMO_API_KEY`, `BASETEN_API_KEY`, `ZAI_API_KEY`, `PI_MODEL`, `PI_IMAGE_PATH`, `PM_ENV_ONLY`
+
+</details>
+
+<details>
+<summary>Skills, images and native extensions</summary>
+
+```bash
+./build/pi-metal --skill ./SKILL.md -p "review this"
+PI_IMAGE_PATH=./screenshot.png ./build/pi-metal -p "what is wrong here?"
+```
+
+- **Skills**: `--skill` puts the text of a skill file (up to 64 KiB, without its front matter) before a one-shot prompt.
+- **Images**: `PI_IMAGE_PATH` attaches a PNG or JPEG (up to 3 MiB) to the latest user message, for Anthropic and OpenAI. It applies to every request while it is set.
+- **Extensions**: `/trust-extension /absolute/path.dylib` in the TUI adds slash commands from a native library. It runs inside the program with all your rights and without a sandbox, so load only libraries you have checked.
+
+An extension exports `pm_extension_init_v1`, declared in `include/pi_metal.h`. During that call it registers up to 32 commands, with permanent names of 1 to 63 letters, digits, `_` or `-`. Zero means success, anything else undoes the registrations. Handlers run one at a time on the TUI thread. Their arguments are valid only during the call, and the text they return must stay valid. `tests/probe.S` is a complete example.
 
 </details>
 
 ## Architecture and Tests
 
-Twenty `.S` modules (22,262 lines) using ARM64 assembly, NEON SIMD, and 5 Metal 3/4 compute kernels compile with zero `.c` or `.m` files in `src/` (enforced by `make check-pure-asm`). The `101.8 KB` Mach-O production binary (`47.4 KB` gzip-9) links only 4 system dylibs (`libSystem`, `libobjc`, `libz`, `Metal`), fits inside 5 `__TEXT` pages with `0 B` of on-disk `__DATA` and `10 B` of `__cstring`, and persists transcripts in v3 JSONL sessions.
+Twenty-two `.S` modules (22,817 lines) using ARM64 assembly, NEON SIMD, and 5 Metal 3/4 compute kernels compile with zero `.c` or `.m` files in `src/` (enforced by `make check-pure-asm`). The `101.8 KB` Mach-O production binary (`47.4 KB` gzip-9) links only 4 system dylibs (`libSystem`, `libobjc`, `libz`, `Metal`), fits inside 5 `__TEXT` pages with `0 B` of on-disk `__DATA` and `10 B` of `__cstring`, and persists transcripts in v3 JSONL sessions.
 
 <details>
 <summary>Build outputs, module layout, and subagent tool architecture</summary>
@@ -149,7 +165,7 @@ Twenty `.S` modules (22,262 lines) using ARM64 assembly, NEON SIMD, and 5 Metal 
 | Binary | Role |
 |---|---|
 | `build/pi-metal` | `101.8 KB` 100% pure-ASM production CLI, interactive TUI, live HTTPS streaming client, and Metal 3/4 host (4 linked dylibs) |
-| `build/pi-metal-test` | All 24 ported Pi and pure-ASM test suites linking the exact same `build/asm_*.o` objects |
+| `build/pi-metal-test` | All 27 ported Pi and pure-ASM test suites linking the exact same `build/asm_*.o` objects |
 | `build/pi-metal-bench` | Micro-ops, end-to-end workloads, local test server SSE streaming API, and Metal 3/4 crossover sweeps |
 
 | Layer | Modules (`src/asm/*.S`, `src/metal/*`) | Responsibility |
@@ -165,9 +181,9 @@ Twenty `.S` modules (22,262 lines) using ARM64 assembly, NEON SIMD, and 5 Metal 
 </details>
 
 <details>
-<summary>24/24 ported Pi and pure-ASM test suites</summary>
+<summary>27/27 ported Pi and pure-ASM test suites</summary>
 
-All 24 suites in `tests/test_pi_ported.c` link `build/asm_*.o` and pass with zero warnings (`-Wall -Wextra -Wpedantic -Werror`) on both Apple M3 Ultra (Metal 3) and Apple M5 (Metal 4), alongside `make check-pure-asm`:
+All 27 suites in `tests/test_pi_ported.c` link `build/asm_*.o` and pass with zero warnings (`-Wall -Wextra -Wpedantic -Werror`) on Apple M3 Ultra (Metal 3), alongside `make check-pure-asm`. The first 24 were also run on Apple M5 (Metal 4):
 
 1. ARM64 ASM bump arena and ABA-tagged lock-free slab allocator
 2. ARM64 ASM SPSC, multi-threaded Vyukov MPMC, and Chase-Lev work-stealing queues
@@ -193,6 +209,9 @@ All 24 suites in `tests/test_pi_ported.c` link `build/asm_*.o` and pass with zer
 22. Real macOS PTY end-to-end interactive TUI test verifying the original `Pi-ASM` emblem, CSI/arrow editing, `/help`, and `/quit`
 23. Grok Build, OpenCode, and Pi catalog discovery, `PM_ENV_ONLY`, `/v4` gateway routing, and live PTY `/model` picker switching
 24. OpenCode Go / `opencode.ai` loopback test verifying a stable per-session `x-opencode-session: ses_...` header on OpenCode endpoints and omission elsewhere
+25. Skill files: front matter, size limits, binary and missing files
+26. Images that are not regular PNG or JPEG files are refused before anything is sent
+27. Native extensions: no automatic loading, no relative paths, no scripts
 
 </details>
 
