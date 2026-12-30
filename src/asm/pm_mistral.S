@@ -128,7 +128,7 @@ Lmbb_t0:
     mov w1, #CS_M_J_PARAMS
     bl _pm_cl_bcs
     mov x0, x19
-    ldr x1, [x28, #OFF_TDEF_NAME]
+    mov x1, x28
     bl _pm_cl_emit_schema
     mov x0, x19
     mov w1, #CS_M_J_STRICT
@@ -317,19 +317,19 @@ Lmbb_a_tc0:
     mov w1, #CS_M_J_TCFN
     ldr x2, [x10, #OFF_TC_NAME]
     bl _pm_cl_bkv
+    mov x0, sp
+    mov x1, #128
+    bl _pm_buf_init
     ldr x10, [sp, #48]
-    ldp x2, x3, [x10, #OFF_TC_ARGS]
-    cbz x2, Lmbb_a_argdef
-    cbnz x3, Lmbb_a_argok
-Lmbb_a_argdef:
-    mov w0, #CS_EOBJ
-    bl _pm_cl_str
-    mov x2, x0
-    mov x3, #2
-Lmbb_a_argok:
+    mov x0, sp
+    ldp x1, x2, [x10, #OFF_TC_ARGS]
+    bl _pm_cl_raw_json
     mov x0, x19
     mov w1, #CS_M_J_TCARG
+    ldp x2, x3, [sp]
     bl _pm_cl_bkvn
+    mov x0, sp
+    bl _pm_buf_free
     mov x0, x19
     mov w1, #CS_M_J_TCEND
     bl _pm_cl_bcs
@@ -406,13 +406,20 @@ Lmbb_end:
 l_m_parse_chunk:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #80
+    sub sp, sp, #128
     cbz x20, Lmpc_done
     ldr w9, [x20, #OFF_JVAL_TYPE]
     cmp w9, #5
     b.ne Lmpc_done
     mov x0, x20
     mov w1, #CS_K_ERROR
+    bl _pm_cl_jog
+    mov x1, x0
+    mov x0, x19
+    bl _pm_cl_set_err_obj
+    cbnz w0, Lmpc_done
+    mov x0, x20
+    mov w1, #CS_K_DETAIL
     bl _pm_cl_jog
     mov x1, x0
     mov x0, x19
@@ -640,52 +647,85 @@ Lmpc_tcloop:
     b.hs Lmpc_done
     ldr x27, [x24, x26, lsl #3]
     cbz x27, Lmpc_tcnext
-    cbz w21, Lmpc_tc_nsse
-    mov x0, x27
-    mov w1, #CS_K_INDEX
-    mov x2, sp
-    bl _pm_cl_jgn
-    mov w1, #0
-    cbz w0, Lmpc_tcslot
-    ldr d0, [sp]
-    fcvtzu x1, d0
-    b Lmpc_tcslot
-Lmpc_tc_nsse:
-    ldr w1, [x19, #OFF_CS_TCCNT]
-    cmp w1, #CLOUD_MAX_TCS
-    b.hs Lmpc_done
-Lmpc_tcslot:
-    mov x0, x19
-    bl _pm_cl_slot_get
-    mov x28, x0
+    str wzr, [sp, #40]
+    stp xzr, xzr, [sp, #16]
     mov x0, x27
     mov w1, #CS_K_ID
     add x2, sp, #16
     bl _pm_cl_jgs
-    cbz w0, Lmpc_tc_fn
+    cbz w0, Lmpc_tc_idx
     ldp x0, x1, [sp, #16]
-    cbz x1, Lmpc_tc_fn
+    cbz x1, Lmpc_tc_idx
     mov w2, #CS_M_NULL
     bl _pm_cl_streq
-    cbnz w0, Lmpc_tc_fn
+    cbnz w0, Lmpc_tc_idx
+    mov w9, #1
+    str w9, [sp, #40]
+Lmpc_tc_idx:
+    cbz w21, Lmpc_tc_noidx
+    mov x0, x27
+    mov w1, #CS_K_INDEX
+    mov x2, sp
+    bl _pm_cl_jgn
+    cbz w0, Lmpc_tc_noidx
+    ldr d0, [sp]
+    fcvtzs x9, d0
+    str x9, [sp, #32]
+    mov x0, x19
+    mov x1, x9
+    bl _pm_cl_slot_find_bidx
+    mov x28, x0
+    cbnz x28, Lmpc_tc_have
+    ldr w1, [x19, #OFF_CS_TCCNT]
+    mov x0, x19
+    bl _pm_cl_slot_get
+    mov x28, x0
+    cbz x28, Lmpc_done
+    ldr x9, [sp, #32]
+    str x9, [x28, #OFF_CTC_BIDX]
+    b Lmpc_tc_have
+Lmpc_tc_noidx:
+    ldr w9, [sp, #40]
+    cbz w9, Lmpc_tc_new
+    mov x0, x19
+    ldp x1, x2, [sp, #16]
+    bl _pm_cl_slot_find_id
+    mov x28, x0
+    cbnz x28, Lmpc_tc_have
+Lmpc_tc_new:
+    ldr w1, [x19, #OFF_CS_TCCNT]
+    str x1, [sp, #32]
+    mov x0, x19
+    bl _pm_cl_slot_get
+    mov x28, x0
+    cbz x28, Lmpc_done
+    ldr x9, [sp, #32]
+    str x9, [x28, #OFF_CTC_BIDX]
+Lmpc_tc_have:
     ldr x9, [x28, #(OFF_CTC_ID + OFF_BUF_LEN)]
-    cbnz x9, Lmpc_tc_fn
+    cbnz x9, Lmpc_tc_fn2
+    ldr w9, [sp, #40]
+    cbz w9, Lmpc_tc_genid
     add x0, x28, #OFF_CTC_ID
     ldp x1, x2, [sp, #16]
     bl _pm_buf_append
-Lmpc_tc_fn:
-    ldr x9, [x28, #(OFF_CTC_ID + OFF_BUF_LEN)]
-    cbnz x9, Lmpc_tc_fn2
+    b Lmpc_tc_fn2
+Lmpc_tc_genid:
+    ldr x9, [sp, #32]
+    sub sp, sp, #16
+    str x9, [sp, #0]
+    mov w0, #CS_M_TC_SEED
+    bl _pm_cl_str
+    mov x2, x0
+    add x0, sp, #(16 + 48)
+    mov x1, #32
+    bl _snprintf
+    add sp, sp, #16
     add x0, sp, #48
-    mov w1, #0x74
-    strb w1, [x0, #0]
-    add w1, w26, #0x30
-    strb w1, [x0, #1]
-    strb wzr, [x0, #2]
-    add x1, sp, #64
+    add x1, sp, #80
     bl l_m_norm_id
     add x0, x28, #OFF_CTC_ID
-    add x1, sp, #64
+    add x1, sp, #80
     mov x2, #9
     bl _pm_buf_append
 Lmpc_tc_fn2:
@@ -740,14 +780,20 @@ l_m_handle_sse:
     mov w2, #CS_DONE
     bl _pm_cl_streq
     cbnz w0, Lmhs_d
-    add x0, x19, #OFF_CS_ARENA
-    bl _pm_arena_reset
-    add x0, x19, #OFF_CS_ARENA
+    mov x0, x19
     mov x1, x21
     mov x2, x22
-    mov x3, #0
-    bl _pm_json_parse
-    cbz x0, Lmhs_d
+    bl _pm_cl_parse_json
+    cbnz x0, Lmhs_ok
+    mov w9, #1
+    str w9, [x19, #OFF_CS_HASERR]
+    add x0, x19, #OFF_CS_ERR
+    bl _pm_buf_clear
+    add x0, x19, #OFF_CS_ERR
+    mov w1, #CS_ERR_BADJSON
+    bl _pm_cl_bcs
+    b Lmhs_d
+Lmhs_ok:
     mov x1, x0
     mov x0, x19
     mov w2, #1
@@ -877,7 +923,10 @@ Lms_keyalloc:
     mov w28, w0
     cmp w28, #0
     b.ge Lms_key_ok
-    mov w0, #CS_V_ERR_TLONG
+    mov w0, #CS_ERR_VAL_LONG
+    mov w9, #CS_ERR_CRLF
+    cmp w28, #-2
+    csel w0, w9, w0, eq
     bl _pm_cl_str
     mov x1, x0
     mov x0, x19
@@ -1030,7 +1079,9 @@ Lms_endev:
 Lms_non_sse:
     cbnz w26, Lms_fin
     ldr x9, [sp, #168]
-    cmp x9, #400
+    cmp x9, #200
+    b.lt Lms_parse_raw
+    cmp x9, #300
     b.ge Lms_parse_raw
     ldr w9, [x28, #OFF_CS_HASERR]
     cbnz w9, Lms_fin
@@ -1040,13 +1091,10 @@ Lms_parse_raw:
     ldp x20, x21, [x28, #OFF_CS_RAW]
     cbz x20, Lms_fin
     cbz x21, Lms_fin
-    add x0, x28, #OFF_CS_ARENA
-    bl _pm_arena_reset
-    add x0, x28, #OFF_CS_ARENA
+    mov x0, x28
     mov x1, x20
     mov x2, x21
-    mov x3, #0
-    bl _pm_json_parse
+    bl _pm_cl_parse_json
     cbz x0, Lms_fin
     mov x1, x0
     mov x0, x28

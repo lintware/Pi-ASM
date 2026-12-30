@@ -4,7 +4,6 @@
 #include <arpa/inet.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <CommonCrypto/CommonHMAC.h>
-#include <dlfcn.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -14,6 +13,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <zlib.h>
+
+extern int pm_bedrock_parse_std_host(const char *url, char *region_out);
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -49,9 +50,9 @@ typedef struct {
     int port;
     int max_reqs;
     int req_count;
-    char req_paths[8][512];
-    char req_headers[8][4096];
-    char req_bodies[8][16384];
+    char req_paths[16][512];
+    char req_headers[16][8192];
+    char req_bodies[16][16384];
     void (*respond)(int req_idx, const char *path, const char *headers, const char *body, int cfd, void *uctx);
     void *uctx;
 } cloud_srv_t;
@@ -86,7 +87,7 @@ static void *cloud_srv_thread(void *arg) {
         char *raw = (char *)calloc(1, 32768);
         ssize_t nr = read_http_req(cfd, raw, 32768);
         int idx = s->req_count;
-        if (nr > 0 && idx < 8) {
+        if (nr > 0 && idx < 16) {
             char *sp1 = strchr(raw, ' ');
             if (sp1) {
                 sp1++;
@@ -918,11 +919,637 @@ static int test_bedrock_sigv4_and_eventstream(void) {
     return 0;
 }
 
+static void review_google_respond(int idx, const char *path, const char *headers, const char *body, int cfd, void *uctx) {
+    (void)path; (void)headers; (void)body; (void)uctx;
+    if (idx == 0) {
+        pm_buf_t b;
+        pm_buf_init(&b, 32768);
+        pm_buf_append_cstr(&b,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"fc_big_edit\",\"name\":\"edit\",\"args\":{\"path\":\"a.txt\",\"edits\":[");
+        for (int i = 0; i < 30; i++) {
+            if (i) pm_buf_append_char(&b, ',');
+            pm_buf_append_cstr(&b, "{\"oldText\":\"");
+            for (int l = 0; l < 20; l++) pm_buf_append_cstr(&b, "line_old_content_here\\n");
+            pm_buf_append_cstr(&b, "\",\"newText\":\"");
+            for (int l = 0; l < 20; l++) pm_buf_append_cstr(&b, "line_new_content_here\\n");
+            pm_buf_append_cstr(&b, "\"}");
+        }
+        pm_buf_append_cstr(&b, "]}},\"thoughtSignature\":\"U2lnVGVzdDEyMzQ1Ng==\"}]},\"finishReason\":\"STOP\"}]}\n\n");
+        pm_write_all(cfd, b.data, b.len);
+        pm_buf_free(&b);
+    } else if (idx == 1) {
+        const char *r =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"turn2 ok\"}]},\"finishReason\":\"STOP\"}]}\n\n";
+        pm_write_all(cfd, r, strlen(r));
+    } else if (idx == 2) {
+        const char *r =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"cut off\"}]}}]}\n\n";
+        pm_write_all(cfd, r, strlen(r));
+    } else if (idx == 3) {
+        const char *r =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {not valid json\n\n";
+        pm_write_all(cfd, r, strlen(r));
+    } else if (idx == 4) {
+        const char *r =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n"
+            "<html><body>oops</body></html>";
+        pm_write_all(cfd, r, strlen(r));
+    } else if (idx == 5) {
+        const char *r =
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n";
+        pm_write_all(cfd, r, strlen(r));
+    } else if (idx == 6) {
+        const char *r =
+            "HTTP/1.1 302 Found\r\nLocation: https://elsewhere.example/\r\nConnection: close\r\n\r\n";
+        pm_write_all(cfd, r, strlen(r));
+    } else if (idx == 7) {
+        const char *r =
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+            "{\"detail\":\"gateway overloaded\"}";
+        pm_write_all(cfd, r, strlen(r));
+    } else if (idx == 8) {
+        const char *r =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}\n\n";
+        pm_write_all(cfd, r, strlen(r));
+    } else if (idx == 9) {
+        pm_buf_t b;
+        pm_buf_init(&b, 8192);
+        pm_buf_append_cstr(&b,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[");
+        for (int i = 0; i < 36; i++) {
+            char part[128];
+            snprintf(part, sizeof(part), "%s{\"functionCall\":{\"id\":\"gc_%d\",\"name\":\"read\",\"args\":{\"n\":%d}}}", i ? "," : "", i, i);
+            pm_buf_append_cstr(&b, part);
+        }
+        pm_buf_append_cstr(&b, "]},\"finishReason\":\"STOP\"}]}\n\n");
+        pm_write_all(cfd, b.data, b.len);
+        pm_buf_free(&b);
+    } else {
+        const char *r =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}]}\n\n";
+        pm_write_all(cfd, r, strlen(r));
+    }
+}
+
+static int test_review_google_vertex_and_json_fixes(void) {
+    pm_arena_t ar;
+    PM_ASSERT(pm_arena_init(&ar, 256 * 1024) == 0, "init 256k arena");
+    pm_buf_t big;
+    pm_buf_init(&big, 32768);
+    pm_buf_append_cstr(&big, "{\"tools\":[");
+    for (int i = 0; i < 40; i++) {
+        if (i) pm_buf_append_char(&big, ',');
+        pm_buf_append_cstr(&big, "{\"name\":\"t\",\"description\":\"");
+        for (int k = 0; k < 20; k++) pm_buf_append_cstr(&big, "0123456789abcdefghij\\n");
+        pm_buf_append_cstr(&big, "\"}");
+    }
+    pm_buf_append_cstr(&big, "]}");
+    pm_json_val_t *jv = pm_json_parse(&ar, big.data, big.len, NULL);
+    PM_ASSERT(jv != NULL && jv->type == PM_JSON_OBJECT, "finding 4: 40 escaped tool descriptions fit in 256KB arena");
+    pm_buf_free(&big);
+    pm_arena_destroy(&ar);
+
+    cloud_srv_t srv;
+    PM_ASSERT(start_cloud_srv(&srv, 11, review_google_respond, NULL) == 0, "start review google srv");
+    pthread_t th;
+    pthread_create(&th, NULL, cloud_srv_thread, &srv);
+
+    setenv("PM_TEST_RG_KEY", "test_g_key", 1);
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1beta", srv.port);
+
+    pm_tool_registry_t reg;
+    pm_tool_registry_init(&reg);
+    pm_tool_def_t ext_tool;
+    memset(&ext_tool, 0, sizeof(ext_tool));
+    ext_tool.name = "deploy";
+    ext_tool.description = "Deploy app";
+    ext_tool.required_fields[0] = "target";
+    ext_tool.required_fields[1] = "env";
+    ext_tool.required_count = 2;
+    pm_tool_registry_add(&reg, ext_tool);
+
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_GOOGLE;
+    pcfg.base_url = url;
+    pcfg.model = "gemini-3.1-pro-preview";
+    pcfg.api_key_env = "PM_TEST_RG_KEY";
+    pcfg.tools = &reg;
+    pcfg.max_tokens = 256;
+
+    pm_message_t u = pm_msg_user("edit big");
+    pm_message_t r0 = pm_google_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r0.stop_reason == PM_STOP_TOOL_USE && r0.tool_call_count == 1, "finding 3: 30-edit escaped functionCall parsed");
+    PM_ASSERT(strcmp(r0.tool_calls[0].id, "fc_big_edit") == 0, "finding 3: edit id ok");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"target\":{\"type\":\"string\"}") != NULL &&
+              strstr(srv.req_bodies[0], "\"required\":[\"target\",\"env\"]") != NULL, "finding 20: google extension tool params");
+
+    pm_message_t hist[4];
+    hist[0] = pm_msg_user("run");
+    hist[1] = pm_msg_assistant("", PM_STOP_TOOL_USE);
+    pm_msg_add_tool_call(&hist[1], "fc_big_edit", "edit", "{\"path\":\"a");
+    pm_msg_add_tool_call(&hist[1], "call_1|fc_2", "read", "{\"path\":\"b.txt\"}");
+    memset(&hist[2], 0, sizeof(hist[2]));
+    hist[2].role = PM_ROLE_TOOL_RESULT;
+    hist[2].tool_call_id = strdup("call_1|fc_2");
+    hist[2].tool_name = strdup("read");
+    hist[2].text = strdup("ok");
+    hist[2].text_len = 2;
+    pm_message_t r1 = pm_google_stream(hist, 3, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r1.stop_reason == PM_STOP_STOP, "turn 2 succeeded");
+    PM_ASSERT(strstr(srv.req_bodies[1], "\"thoughtSignature\":\"U2lnVGVzdDEyMzQ1Ng==\"") != NULL, "finding 8: thoughtSignature replayed");
+    PM_ASSERT(strstr(srv.req_bodies[1], "\"args\":{},\"id\":\"fc_big_edit\"") != NULL, "finding 10: truncated args replaced with {}");
+    PM_ASSERT(strstr(srv.req_bodies[1], "\"id\":\"call_1_fc_2\"") != NULL &&
+              strstr(srv.req_bodies[1], "call_1|fc_2") == NULL, "finding 26: foreign tool call id normalized");
+    pm_msg_free(&r0);
+    pm_msg_free(&r1);
+    for (int i = 0; i < 3; i++) pm_msg_free(&hist[i]);
+
+    pm_message_t r2 = pm_google_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r2.stop_reason == PM_STOP_ERROR && r2.error_message &&
+              strstr(r2.error_message, "finish reason") != NULL, "finding 5: google cut-off stream -> error");
+    pm_msg_free(&r2);
+
+    pm_message_t r3 = pm_google_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r3.stop_reason == PM_STOP_ERROR && r3.error_message &&
+              strstr(r3.error_message, "Invalid JSON") != NULL, "finding 3: unparseable SSE event -> error");
+    pm_msg_free(&r3);
+
+    pm_message_t r4 = pm_google_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r4.stop_reason == PM_STOP_ERROR, "finding 7: 200 HTML -> error");
+    pm_msg_free(&r4);
+
+    pm_message_t r5 = pm_google_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r5.stop_reason == PM_STOP_ERROR, "finding 7: 200 empty -> error");
+    pm_msg_free(&r5);
+
+    pm_message_t r6 = pm_google_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r6.stop_reason == PM_STOP_ERROR && r6.error_message &&
+              strstr(r6.error_message, "302") != NULL, "finding 7: 302 redirect -> error");
+    pm_msg_free(&r6);
+
+    pm_message_t r7 = pm_google_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r7.stop_reason == PM_STOP_ERROR && r7.error_message &&
+              strstr(r7.error_message, "gateway overloaded") != NULL, "finding 7: detail json -> error");
+    pm_msg_free(&r7);
+
+    pm_message_t r8 = pm_google_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r8.stop_reason == PM_STOP_ERROR && r8.error_message &&
+              strstr(r8.error_message, "SAFETY") != NULL, "finding 7: promptFeedback blockReason -> error");
+    pm_msg_free(&r8);
+
+    pm_message_t r9 = pm_google_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r9.stop_reason == PM_STOP_TOOL_USE && r9.tool_call_count == 36, "finding 16: google 36 tool calls preserved");
+    PM_ASSERT(strcmp(r9.tool_calls[35].id, "gc_35") == 0, "finding 16: google 36th call id intact");
+    pm_msg_free(&r9);
+
+    char *big_key = (char *)malloc(9001);
+    memset(big_key, 'K', 9000);
+    big_key[9000] = '\0';
+    setenv("PM_TEST_RG_KEY", big_key, 1);
+    pm_message_t r_long = pm_google_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r_long.stop_reason == PM_STOP_ERROR, "finding 23: 9000-char google key rejected instead of truncated");
+    pm_msg_free(&r_long);
+    free(big_key);
+
+    setenv("PM_TEST_RG_KEY", "bad\r\nX-Evil: 1", 1);
+    pm_message_t r_crlf = pm_google_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r_crlf.stop_reason == PM_STOP_ERROR, "finding 12: CR/LF in google key rejected");
+    pm_msg_free(&r_crlf);
+
+    pm_provider_config_t vcfg;
+    memset(&vcfg, 0, sizeof(vcfg));
+    vcfg.kind = PM_PROV_VERTEX;
+    vcfg.provider_name = "google-vertex";
+    vcfg.model = "gemini-2.5-pro";
+    setenv("GOOGLE_CLOUD_API_KEY", "vtx_k", 1);
+    setenv("GOOGLE_CLOUD_PROJECT", "proj/a?b", 1);
+    setenv("GOOGLE_CLOUD_LOCATION", "evil.example/", 1);
+    pm_message_t r_vloc = pm_google_stream(&u, 1, NULL, NULL, NULL, &vcfg);
+    PM_ASSERT(r_vloc.stop_reason == PM_STOP_ERROR && r_vloc.error_message &&
+              strstr(r_vloc.error_message, "location") != NULL, "finding 11: invalid vertex location rejected");
+    pm_msg_free(&r_vloc);
+
+    char vurl[128];
+    snprintf(vurl, sizeof(vurl), "http://127.0.0.1:%d", srv.port);
+    vcfg.base_url = vurl;
+    setenv("GOOGLE_CLOUD_LOCATION", "us-central1", 1);
+    pm_message_t r_vproj = pm_google_stream(&u, 1, NULL, NULL, NULL, &vcfg);
+    PM_ASSERT(r_vproj.stop_reason == PM_STOP_STOP, "finding 11: vertex encoded project request ok");
+    PM_ASSERT(strstr(srv.req_paths[10], "/projects/proj%2Fa%3Fb/locations/us-central1/") != NULL, "finding 11: vertex project percent-encoded");
+    pm_msg_free(&r_vproj);
+
+    char dir[] = "/tmp/pm-test-v28-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp v28");
+    char adc_http[256];
+    snprintf(adc_http, sizeof(adc_http), "%s/http_adc.json", dir);
+    const char *bad_adc = "{\"type\":\"authorized_user\",\"client_id\":\"c\",\"client_secret\":\"s\",\"refresh_token\":\"r\",\"token_uri\":\"http://evil.example/token\"}";
+    write_file_raw(adc_http, bad_adc, strlen(bad_adc));
+    unsetenv("GOOGLE_CLOUD_API_KEY");
+    setenv("GOOGLE_APPLICATION_CREDENTIALS", adc_http, 1);
+    pm_message_t r_v28 = pm_google_stream(&u, 1, NULL, NULL, NULL, &vcfg);
+    PM_ASSERT(r_v28.stop_reason == PM_STOP_ERROR && r_v28.error_message &&
+              strstr(r_v28.error_message, "https") != NULL, "finding 28: http token_uri rejected");
+    pm_msg_free(&r_v28);
+
+    const char *bad_adc_userinfo = "{\"type\":\"authorized_user\",\"client_id\":\"c\",\"client_secret\":\"s\",\"refresh_token\":\"r\",\"token_uri\":\"http://127.0.0.1:80@evil.example/token\"}";
+    write_file_raw(adc_http, bad_adc_userinfo, strlen(bad_adc_userinfo));
+    pm_message_t r_v28u = pm_google_stream(&u, 1, NULL, NULL, NULL, &vcfg);
+    PM_ASSERT(r_v28u.stop_reason == PM_STOP_ERROR && r_v28u.error_message &&
+              strstr(r_v28u.error_message, "https") != NULL, "finding 28: userinfo http token_uri rejected");
+    pm_msg_free(&r_v28u);
+
+    const char *lb_adc = "{\"type\":\"authorized_user\",\"client_id\":\"c\",\"client_secret\":\"s\",\"refresh_token\":\"r\",\"token_uri\":\"http://127.0.0.1:9999/token\"}";
+    write_file_raw(adc_http, lb_adc, strlen(lb_adc));
+    vcfg.base_url = NULL;
+    pm_message_t r_v28p = pm_google_stream(&u, 1, NULL, NULL, NULL, &vcfg);
+    PM_ASSERT(r_v28p.stop_reason == PM_STOP_ERROR && r_v28p.error_message &&
+              strstr(r_v28p.error_message, "https") != NULL, "finding 28: loopback http token_uri rejected on https vertex");
+    pm_msg_free(&r_v28p);
+    vcfg.base_url = vurl;
+
+    char long_proj[200];
+    memset(long_proj, 'p', 199);
+    long_proj[199] = '\0';
+    setenv("GOOGLE_CLOUD_PROJECT", long_proj, 1);
+    pm_message_t r_v23 = pm_google_stream(&u, 1, NULL, NULL, NULL, &vcfg);
+    PM_ASSERT(r_v23.stop_reason == PM_STOP_ERROR, "finding 23: oversized vertex project rejected");
+    pm_msg_free(&r_v23);
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+    pm_tool_registry_destroy(&reg);
+    pm_msg_free(&u);
+    unsetenv("PM_TEST_RG_KEY");
+    unsetenv("GOOGLE_CLOUD_API_KEY");
+    unsetenv("GOOGLE_CLOUD_PROJECT");
+    unsetenv("GOOGLE_CLOUD_LOCATION");
+    unsetenv("GOOGLE_APPLICATION_CREDENTIALS");
+    unlink(adc_http);
+    rmdir(dir);
+    return 0;
+}
+
+static void review_mistral_respond(int idx, const char *path, const char *headers, const char *body, int cfd, void *uctx) {
+    (void)path; (void)headers; (void)body; (void)uctx;
+    if (idx == 0) {
+        const char *r =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {\"id\":\"m1\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"aaaaaaaaa\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"a\\\":1}\"}},{\"id\":\"bbbbbbbbb\",\"type\":\"function\",\"function\":{\"name\":\"ls\",\"arguments\":\"{\\\"b\\\":2}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
+            "data: [DONE]\n\n";
+        pm_write_all(cfd, r, strlen(r));
+    } else if (idx == 1) {
+        const char *r =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {\"id\":\"m2\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"null\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"a\\\":1}\"}}]},\"finish_reason\":null}]}\n\n"
+            "data: {\"id\":\"m2\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"null\",\"type\":\"function\",\"function\":{\"name\":\"ls\",\"arguments\":\"{\\\"b\\\":2}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
+            "data: [DONE]\n\n";
+        pm_write_all(cfd, r, strlen(r));
+    } else if (idx == 2) {
+        pm_buf_t b;
+        pm_buf_init(&b, 8192);
+        pm_buf_append_cstr(&b, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+        for (int i = 0; i < 36; i++) {
+            char line[256];
+            snprintf(line, sizeof(line),
+                "data: {\"id\":\"m3\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":%d,\"id\":\"mcall%04d\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"n\\\":%d}\"}}]},\"finish_reason\":%s}]}\n\n",
+                i, i, i, (i == 35) ? "\"tool_calls\"" : "null");
+            pm_buf_append_cstr(&b, line);
+        }
+        pm_buf_append_cstr(&b, "data: [DONE]\n\n");
+        pm_write_all(cfd, b.data, b.len);
+        pm_buf_free(&b);
+    } else {
+        const char *r =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {\"id\":\"m4\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"truncated\"},\"finish_reason\":null}]}\n\n";
+        pm_write_all(cfd, r, strlen(r));
+    }
+}
+
+static int test_review_mistral_fixes(void) {
+    cloud_srv_t srv;
+    PM_ASSERT(start_cloud_srv(&srv, 4, review_mistral_respond, NULL) == 0, "start review mistral srv");
+    pthread_t th;
+    pthread_create(&th, NULL, cloud_srv_thread, &srv);
+
+    setenv("PM_TEST_RM_KEY", "test_m_key", 1);
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d", srv.port);
+
+    pm_tool_registry_t reg;
+    pm_tool_registry_init(&reg);
+    pm_tool_def_t ext_tool;
+    memset(&ext_tool, 0, sizeof(ext_tool));
+    ext_tool.name = "deploy";
+    ext_tool.description = "Deploy";
+    ext_tool.required_fields[0] = "target";
+    ext_tool.required_count = 1;
+    pm_tool_registry_add(&reg, ext_tool);
+
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_MISTRAL;
+    pcfg.base_url = url;
+    pcfg.model = "devstral-medium-latest";
+    pcfg.api_key_env = "PM_TEST_RM_KEY";
+    pcfg.tools = &reg;
+    pcfg.max_tokens = 256;
+
+    pm_message_t u = pm_msg_user("test mistral");
+    pm_message_t r0 = pm_mistral_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r0.stop_reason == PM_STOP_TOOL_USE && r0.tool_call_count == 2, "finding 17a: 2 calls without index stay separate");
+    PM_ASSERT(strcmp(r0.tool_calls[0].id, "aaaaaaaaa") == 0 && strcmp(r0.tool_calls[0].args_json, "{\"a\":1}") == 0, "finding 17a: call 0 intact");
+    PM_ASSERT(strcmp(r0.tool_calls[1].id, "bbbbbbbbb") == 0 && strcmp(r0.tool_calls[1].args_json, "{\"b\":2}") == 0, "finding 17a: call 1 intact");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"target\":{\"type\":\"string\"}") != NULL, "finding 20: mistral extension tool params");
+    pm_msg_free(&r0);
+
+    pm_message_t r1 = pm_mistral_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r1.stop_reason == PM_STOP_TOOL_USE && r1.tool_call_count == 2, "finding 17b: 2 null-id indexed calls in separate chunks");
+    PM_ASSERT(strcmp(r1.tool_calls[0].id, r1.tool_calls[1].id) != 0, "finding 17b: null-id calls get distinct ids from index");
+    pm_msg_free(&r1);
+
+    pm_message_t r2 = pm_mistral_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r2.stop_reason == PM_STOP_TOOL_USE && r2.tool_call_count == 36, "finding 16: mistral 36 tool calls preserved");
+    PM_ASSERT(strcmp(r2.tool_calls[35].id, "mcall0035") == 0 && strcmp(r2.tool_calls[35].args_json, "{\"n\":35}") == 0, "finding 16: mistral 36th call intact");
+    pm_msg_free(&r2);
+
+    pm_message_t r3 = pm_mistral_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r3.stop_reason == PM_STOP_ERROR, "finding 5: mistral cut-off stream -> error");
+    pm_msg_free(&r3);
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+    pm_tool_registry_destroy(&reg);
+    pm_msg_free(&u);
+    unsetenv("PM_TEST_RM_KEY");
+    return 0;
+}
+
+static size_t build_damaged_fixed_hdr_frame(unsigned char *out) {
+    unsigned char hdrs[16];
+    size_t hlen = 0;
+    hdrs[hlen++] = 1;
+    hdrs[hlen++] = 'x';
+    hdrs[hlen++] = 5;
+    hdrs[hlen++] = 0;
+    hdrs[hlen++] = 0;
+    const char *payload = "{}";
+    size_t plen = 2;
+    uint32_t total = (uint32_t)(12 + hlen + plen + 4);
+    put_be32(out + 0, total);
+    put_be32(out + 4, (uint32_t)hlen);
+    uint32_t pcrc = (uint32_t)crc32(0L, out, 8);
+    put_be32(out + 8, pcrc);
+    memcpy(out + 12, hdrs, hlen);
+    memcpy(out + 12 + hlen, payload, plen);
+    uint32_t mcrc = (uint32_t)crc32(0L, out, total - 4);
+    put_be32(out + total - 4, mcrc);
+    return total;
+}
+
+static void review_bedrock_respond(int idx, const char *path, const char *headers, const char *body, int cfd, void *uctx) {
+    (void)path; (void)headers; (void)body; (void)uctx;
+    unsigned char buf[16384];
+    size_t pos = 0;
+    const char *http_hdr = "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.amazon.eventstream\r\nConnection: close\r\n\r\n";
+    if (idx == 0 || idx == 1 || idx == 2) {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockDelta", "{\"contentBlockIndex\":0,\"delta\":{\"text\":\"ok\"}}");
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "messageStop", "{\"stopReason\":\"end_turn\"}");
+        pm_write_all(cfd, buf, pos);
+    } else if (idx == 3) {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        pos += build_eventstream_frame(buf + pos, "error", ":error-code", "InternalFailure", "");
+        pm_write_all(cfd, buf, pos);
+    } else if (idx == 4) {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        pos += build_eventstream_frame(buf + pos, "exception", ":exception-type", "throttlingException", "");
+        pm_write_all(cfd, buf, pos);
+    } else if (idx == 5) {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockDelta", "{\"contentBlockIndex\":0,\"delta\":{\"text\":\"no stop\"}}");
+        pm_write_all(cfd, buf, pos);
+    } else if (idx == 6) {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "messageStop", "{\"stopReason\":\"end_turn\"}");
+        unsigned char extra[128];
+        size_t elen = build_eventstream_frame(extra, "event", ":event-type", "metadata", "{\"usage\":{\"inputTokens\":1}}");
+        memcpy(buf + pos, extra, elen / 2);
+        pos += elen / 2;
+        pm_write_all(cfd, buf, pos);
+    } else if (idx == 7) {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        pos += build_damaged_fixed_hdr_frame(buf + pos);
+        pm_write_all(cfd, buf, pos);
+    } else {
+        pm_write_all(cfd, http_hdr, strlen(http_hdr));
+        for (int i = 0; i < 36; i++) {
+            char s1[128], s2[128];
+            snprintf(s1, sizeof(s1), "{\"contentBlockIndex\":%d,\"start\":{\"toolUse\":{\"toolUseId\":\"bt_%d\",\"name\":\"read\"}}}", i, i);
+            snprintf(s2, sizeof(s2), "{\"contentBlockIndex\":%d,\"delta\":{\"toolUse\":{\"input\":\"{\\\"n\\\":%d}\"}}}", i, i);
+            pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockStart", s1);
+            pos += build_eventstream_frame(buf + pos, "event", ":event-type", "contentBlockDelta", s2);
+        }
+        pos += build_eventstream_frame(buf + pos, "event", ":event-type", "messageStop", "{\"stopReason\":\"tool_use\"}");
+        pm_write_all(cfd, buf, pos);
+    }
+}
+
+static int test_review_bedrock_fixes(void) {
+    char reg_out[128];
+    PM_ASSERT(pm_bedrock_parse_std_host("https://vpce-0abc.bedrock-runtime.eu-west-1.vpce.amazonaws.com", reg_out) == 0,
+              "finding 18: VPC endpoint is not treated as standard public host");
+    PM_ASSERT(pm_bedrock_parse_std_host("https://bedrock-runtime-fips.us-west-2.amazonaws.com", reg_out) == 1 &&
+              strcmp(reg_out, "us-west-2") == 0, "finding 18: FIPS host region extracted");
+    PM_ASSERT(pm_bedrock_parse_std_host("https://bedrock-runtime.cn-north-1.amazonaws.com.cn", reg_out) == 1 &&
+              strcmp(reg_out, "cn-north-1") == 0, "finding 18: .cn host region extracted");
+
+    char dir[] = "/tmp/pm-test-rbdr-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp rbdr");
+    char prev_ad[256] = {0};
+    const char *old_ad = getenv("PI_CODING_AGENT_DIR");
+    if (old_ad) snprintf(prev_ad, sizeof(prev_ad), "%s", old_ad);
+    setenv("PI_CODING_AGENT_DIR", dir, 1);
+
+    cloud_srv_t srv;
+    PM_ASSERT(start_cloud_srv(&srv, 9, review_bedrock_respond, NULL) == 0, "start review bedrock srv");
+    pthread_t th;
+    pthread_create(&th, NULL, cloud_srv_thread, &srv);
+
+    char tok1500[1501];
+    memset(tok1500, 'T', 1500);
+    tok1500[1500] = '\0';
+
+    unsetenv("AWS_BEARER_TOKEN_BEDROCK");
+    unsetenv("AWS_PROFILE");
+    unsetenv("AWS_BEDROCK_SKIP_AUTH");
+    setenv("AWS_REGION", "us-east-1", 1);
+    setenv("AWS_ACCESS_KEY_ID", "AKIAENVTEST123", 1);
+    setenv("AWS_SECRET_ACCESS_KEY", "SECRETENVTEST123", 1);
+    setenv("AWS_SESSION_TOKEN", tok1500, 1);
+
+    pm_tool_registry_t reg;
+    pm_tool_registry_init(&reg);
+    pm_tool_def_t ext_tool;
+    memset(&ext_tool, 0, sizeof(ext_tool));
+    ext_tool.name = "deploy";
+    ext_tool.description = "Deploy";
+    ext_tool.required_fields[0] = "target";
+    ext_tool.required_count = 1;
+    pm_tool_registry_add(&reg, ext_tool);
+
+    char url[256];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/bedrock-runtime.eu-west-1.amazonaws.com", srv.port);
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_BEDROCK;
+    pcfg.base_url = url;
+    pcfg.model = "us.anthropic.claude-opus-4-6-v1";
+    pcfg.provider_name = "amazon-bedrock";
+    pcfg.tools = &reg;
+    pcfg.max_tokens = 256;
+
+    pm_message_t msgs[4];
+    msgs[0] = pm_msg_user("   ");
+    msgs[1] = pm_msg_assistant("\n\t ", PM_STOP_STOP);
+    msgs[2] = pm_msg_assistant("\n", PM_STOP_TOOL_USE);
+    pm_msg_add_tool_call(&msgs[2], "tu_cut", "read", "{\"path\":\"a");
+    memset(&msgs[3], 0, sizeof(msgs[3]));
+    msgs[3].role = PM_ROLE_TOOL_RESULT;
+    msgs[3].tool_call_id = strdup("tu_cut");
+    msgs[3].tool_name = strdup("read");
+    msgs[3].text = strdup(" \r\n");
+    msgs[3].text_len = 3;
+
+    pm_message_t r0 = pm_bedrock_stream(msgs, 4, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r0.stop_reason == PM_STOP_STOP, "finding 1/10/18/19/20: bedrock env 1500-char token ok");
+    char amz_date[64] = {0}, auth_hdr[512] = {0}, host_str[64] = {0}, expected_sig[65], sig_needle[128];
+    PM_ASSERT(strstr(srv.req_headers[0], tok1500) != NULL, "finding 1: full 1500-char env session token sent");
+    PM_ASSERT(extract_hdr_val(srv.req_headers[0], "X-Amz-Date:", amz_date, sizeof(amz_date)), "date hdr");
+    PM_ASSERT(extract_hdr_val(srv.req_headers[0], "Authorization:", auth_hdr, sizeof(auth_hdr)), "auth hdr");
+    snprintf(host_str, sizeof(host_str), "127.0.0.1:%d", srv.port);
+    compute_expected_sigv4(host_str, "/bedrock-runtime.eu-west-1.amazonaws.com/model/us.anthropic.claude-opus-4-6-v1/converse-stream",
+                           srv.req_bodies[0], amz_date, "us-east-1", "SECRETENVTEST123", tok1500, expected_sig);
+    snprintf(sig_needle, sizeof(sig_needle), "Signature=%s", expected_sig);
+    PM_ASSERT(strstr(auth_hdr, sig_needle) != NULL, "finding 1: 1500-char env token SigV4 verified");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"text\":\"<empty>\"") != NULL, "finding 19: blank user/toolResult text -> <empty>");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"text\":\"\\n\"") == NULL &&
+              strstr(srv.req_bodies[0], "\"text\":\"\\n\\t \"") == NULL, "finding 19: blank assistant text omitted");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"input\":{}") != NULL, "finding 10: truncated toolUse input replaced with {}");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"target\":{\"type\":\"string\"}") != NULL, "finding 20: bedrock extension tool params");
+    pm_msg_free(&r0);
+    for (int i = 0; i < 4; i++) pm_msg_free(&msgs[i]);
+
+    char creds_path[256];
+    snprintf(creds_path, sizeof(creds_path), "%s/creds_long", dir);
+    char ini_buf[2048];
+    snprintf(ini_buf, sizeof(ini_buf),
+        "[longprof]\naws_access_key_id = AKIAPROFLONG\naws_secret_access_key = SECRETPROFLONG\naws_session_token = %s\n",
+        tok1500);
+    write_file_raw(creds_path, ini_buf, strlen(ini_buf));
+    unsetenv("AWS_ACCESS_KEY_ID");
+    unsetenv("AWS_SECRET_ACCESS_KEY");
+    unsetenv("AWS_SESSION_TOKEN");
+    setenv("AWS_SHARED_CREDENTIALS_FILE", creds_path, 1);
+    setenv("AWS_PROFILE", "longprof", 1);
+
+    pm_message_t u = pm_msg_user("hello");
+    pm_message_t r1 = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r1.stop_reason == PM_STOP_STOP, "finding 1: 1500-char profile token ok");
+    PM_ASSERT(strstr(srv.req_headers[1], tok1500) != NULL, "finding 1: full 1500-char profile session token sent");
+    PM_ASSERT(extract_hdr_val(srv.req_headers[1], "X-Amz-Date:", amz_date, sizeof(amz_date)), "prof date hdr");
+    PM_ASSERT(extract_hdr_val(srv.req_headers[1], "Authorization:", auth_hdr, sizeof(auth_hdr)), "prof auth hdr");
+    compute_expected_sigv4(host_str, "/bedrock-runtime.eu-west-1.amazonaws.com/model/us.anthropic.claude-opus-4-6-v1/converse-stream",
+                           srv.req_bodies[1], amz_date, "us-east-1", "SECRETPROFLONG", tok1500, expected_sig);
+    snprintf(sig_needle, sizeof(sig_needle), "Signature=%s", expected_sig);
+    PM_ASSERT(strstr(auth_hdr, sig_needle) != NULL, "finding 1: 1500-char profile token SigV4 verified");
+    pm_msg_free(&r1);
+
+    unsetenv("AWS_PROFILE");
+    setenv("AWS_ACCESS_KEY_ID", "AKIAX", 1);
+    setenv("AWS_SECRET_ACCESS_KEY", "SECRETX", 1);
+    char *tok9000 = (char *)malloc(9001);
+    memset(tok9000, 'S', 9000);
+    tok9000[9000] = '\0';
+    setenv("AWS_SESSION_TOKEN", tok9000, 1);
+    pm_message_t r_tokov = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r_tokov.stop_reason == PM_STOP_ERROR, "finding 1: oversized session token rejected");
+    pm_msg_free(&r_tokov);
+    free(tok9000);
+    unsetenv("AWS_SESSION_TOKEN");
+
+    setenv("AWS_REGION", "x.evil.example/", 1);
+    pm_message_t r_badreg = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r_badreg.stop_reason == PM_STOP_ERROR && r_badreg.error_message &&
+              strstr(r_badreg.error_message, "region") != NULL, "finding 11: invalid AWS_REGION rejected");
+    pm_msg_free(&r_badreg);
+    setenv("AWS_REGION", "us-east-1", 1);
+
+    pm_message_t r2 = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r2.stop_reason == PM_STOP_STOP, "baseline ok");
+    pm_msg_free(&r2);
+
+    pm_message_t r3 = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r3.stop_reason == PM_STOP_ERROR && r3.error_message &&
+              strstr(r3.error_message, "InternalFailure") != NULL, "finding 6: :message-type error caught");
+    pm_msg_free(&r3);
+
+    pm_message_t r4 = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r4.stop_reason == PM_STOP_ERROR && r4.error_message &&
+              strstr(r4.error_message, "throttlingException") != NULL, "finding 6: empty-body exception caught");
+    pm_msg_free(&r4);
+
+    pm_message_t r5 = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r5.stop_reason == PM_STOP_ERROR, "finding 5: bedrock stream without messageStop -> error");
+    pm_msg_free(&r5);
+
+    pm_message_t r6 = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r6.stop_reason == PM_STOP_ERROR && r6.error_message &&
+              strstr(r6.error_message, "mid-frame") != NULL, "finding 5: bedrock trailing half-frame -> error");
+    pm_msg_free(&r6);
+
+    pm_message_t r7 = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r7.stop_reason == PM_STOP_ERROR && r7.error_message &&
+              strstr(r7.error_message, "CRC") != NULL, "finding 2: truncated fixed-size header -> damaged frame error");
+    pm_msg_free(&r7);
+
+    pm_message_t r8 = pm_bedrock_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r8.stop_reason == PM_STOP_TOOL_USE && r8.tool_call_count == 36, "finding 16: bedrock 36 tool calls preserved");
+    PM_ASSERT(strcmp(r8.tool_calls[35].id, "bt_35") == 0 && strcmp(r8.tool_calls[35].args_json, "{\"n\":35}") == 0, "finding 16: bedrock 36th call intact");
+    pm_msg_free(&r8);
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+    pm_tool_registry_destroy(&reg);
+    pm_msg_free(&u);
+    unsetenv("AWS_REGION");
+    unsetenv("AWS_ACCESS_KEY_ID");
+    unsetenv("AWS_SECRET_ACCESS_KEY");
+    unsetenv("AWS_SHARED_CREDENTIALS_FILE");
+    if (prev_ad[0]) setenv("PI_CODING_AGENT_DIR", prev_ad, 1);
+    else unsetenv("PI_CODING_AGENT_DIR");
+    unlink(creds_path);
+    rmdir(dir);
+    return 0;
+}
+
 int main(void) {
     RUN_TEST(test_google_genai_loopback);
     RUN_TEST(test_google_vertex_loopback);
     RUN_TEST(test_mistral_loopback);
     RUN_TEST(test_bedrock_sigv4_and_eventstream);
+    RUN_TEST(test_review_google_vertex_and_json_fixes);
+    RUN_TEST(test_review_mistral_fixes);
+    RUN_TEST(test_review_bedrock_fixes);
     printf("clouds tests: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
