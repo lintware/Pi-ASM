@@ -824,6 +824,535 @@ static int test_cancel_timeout_and_unsupported(void) {
     return 0;
 }
 
+typedef struct {
+    char last_path[256];
+    char last_body[2048];
+    char last_auth[512];
+    char base_url[128];
+    int poll_count;
+    int refresh_attempts;
+    int untrusted_uri;
+    int deny_device;
+} mock_other_state_t;
+
+static void capture_hdr(const char *hdrs, const char *name, char *out, size_t cap) {
+    out[0] = '\0';
+    size_t nlen = strlen(name);
+    const char *p = hdrs;
+    while (*p) {
+        if (strncasecmp(p, name, nlen) == 0 && p[nlen] == ':') {
+            p += nlen + 1;
+            while (*p == ' ') p++;
+            size_t i = 0;
+            while (p[i] && p[i] != '\r' && p[i] != '\n' && i + 1 < cap) {
+                out[i] = p[i];
+                i++;
+            }
+            out[i] = '\0';
+            return;
+        }
+        p = strstr(p, "\r\n");
+        if (!p) break;
+        p += 2;
+    }
+}
+
+static void handle_other_mock(
+    const char *method,
+    const char *path,
+    const char *hdrs,
+    const char *body,
+    int *status_out,
+    char *resp_body,
+    size_t resp_cap,
+    void *ctx) {
+    (void)method;
+    mock_other_state_t *st = (mock_other_state_t *)ctx;
+    snprintf(st->last_path, sizeof(st->last_path), "%s", path);
+    snprintf(st->last_body, sizeof(st->last_body), "%s", body);
+    capture_hdr(hdrs, "Authorization", st->last_auth, sizeof(st->last_auth));
+
+    if (strcmp(path, "/oauth2/device/code") == 0) {
+        const char *vuri = st->untrusted_uri ? "javascript:alert(1)" : "https://auth.x.ai/activate";
+        snprintf(resp_body, resp_cap,
+            "{\"device_code\":\"xai_dc_1\",\"user_code\":\"XAI-9999\",\"verification_uri\":\"%s\",\"verification_uri_complete\":\"%s?c=1\",\"expires_in\":300,\"interval\":1}",
+            vuri, vuri);
+        *status_out = 200;
+        return;
+    }
+    if (strcmp(path, "/oauth2/token") == 0) {
+        if (strstr(body, "grant_type=refresh_token")) {
+            snprintf(resp_body, resp_cap, "{\"access_token\":\"xai_acc_ref\",\"expires_in\":3600}");
+            *status_out = 200;
+            return;
+        }
+        st->poll_count++;
+        if (st->deny_device) {
+            *status_out = 400;
+            snprintf(resp_body, resp_cap, "{\"error\":\"access_denied\"}");
+            return;
+        }
+        if (st->poll_count == 1) {
+            *status_out = 400;
+            snprintf(resp_body, resp_cap, "{\"error\":\"authorization_pending\"}");
+            return;
+        }
+        *status_out = 200;
+        snprintf(resp_body, resp_cap,
+            "{\"access_token\":\"xai_acc_1\",\"refresh_token\":\"xai_rt_1\",\"expires_in\":3600}");
+        return;
+    }
+    if (strcmp(path, "/api/oauth/device_authorization") == 0) {
+        snprintf(resp_body, resp_cap,
+            "{\"device_code\":\"kimi_dc_1\",\"user_code\":\"KIMI-42\",\"verification_uri\":\"https://auth.kimi.com/dev\",\"verification_uri_complete\":\"https://auth.kimi.com/dev?c=KIMI-42\",\"interval\":1,\"expires_in\":300}");
+        *status_out = 200;
+        return;
+    }
+    if (strcmp(path, "/api/oauth/token") == 0) {
+        if (strstr(body, "grant_type=refresh_token")) {
+            st->refresh_attempts++;
+            if (st->refresh_attempts == 1) {
+                *status_out = 503;
+                snprintf(resp_body, resp_cap, "{\"error\":\"unavailable\"}");
+                return;
+            }
+            *status_out = 200;
+            snprintf(resp_body, resp_cap,
+                "{\"access_token\":\"kimi_acc_ref\",\"refresh_token\":\"kimi_rt_ref\",\"expires_in\":3600}");
+            return;
+        }
+        st->poll_count++;
+        if (st->poll_count == 1) {
+            *status_out = 400;
+            snprintf(resp_body, resp_cap, "{\"error\":\"slow_down\",\"interval\":1}");
+            return;
+        }
+        *status_out = 200;
+        snprintf(resp_body, resp_cap,
+            "{\"access_token\":\"kimi_acc_1\",\"refresh_token\":\"kimi_rt_1\",\"expires_in\":3600}");
+        return;
+    }
+    if (strcmp(path, "/oidc/device/authorization/") == 0) {
+        snprintf(resp_body, resp_cap,
+            "{\"device_code\":\"meta_dc_1\",\"user_code\":\"META-88\",\"verification_uri\":\"https://auth.meta.com/device\",\"interval\":1,\"expires_in\":300}");
+        *status_out = 200;
+        return;
+    }
+    if (strcmp(path, "/oidc/device/token/") == 0) {
+        st->poll_count++;
+        if (st->poll_count == 1) {
+            *status_out = 400;
+            snprintf(resp_body, resp_cap, "{\"error\":\"authorization_pending\"}");
+            return;
+        }
+        *status_out = 200;
+        snprintf(resp_body, resp_cap, "{\"access_token\":\"meta_id_tok_secret\"}");
+        return;
+    }
+    if (strcmp(path, "/muse-code/key") == 0) {
+        if (strcmp(st->last_auth, "Bearer meta_id_tok_secret") != 0) {
+            *status_out = 401;
+            snprintf(resp_body, resp_cap, "{\"error\":\"unauthorized\"}");
+            return;
+        }
+        st->refresh_attempts++;
+        snprintf(resp_body, resp_cap, "{\"api_key\":\"meta_minted_key_%d\"}", st->refresh_attempts);
+        *status_out = 200;
+        return;
+    }
+    if (strcmp(path, "/api/v1/auth/keys") == 0) {
+        if (!strstr(body, "\"code_challenge_method\":\"S256\"") || !strstr(body, "\"code\":\"or_code_77\"")) {
+            *status_out = 400;
+            snprintf(resp_body, resp_cap, "{\"error\":\"bad_request\"}");
+            return;
+        }
+        *status_out = 200;
+        snprintf(resp_body, resp_cap, "{\"key\":\"sk-or-v1-permanent-key\"}");
+        return;
+    }
+    if (strcmp(path, "/v1/oauth") == 0) {
+        snprintf(resp_body, resp_cap, "{\"authorizationEndpoint\":\"%s/authorize\"}", st->base_url);
+        *status_out = 200;
+        return;
+    }
+    if (strcmp(path, "/v1/oauth/device") == 0) {
+        snprintf(resp_body, resp_cap,
+            "{\"device_code\":\"rad_dc_1\",\"user_code\":\"RAD-55\",\"verification_uri\":\"https://radius.pi.dev/dev\",\"expires_in\":300,\"interval\":1}");
+        *status_out = 200;
+        return;
+    }
+    if (strcmp(path, "/v1/oauth/token") == 0) {
+        if (strstr(body, "grant_type=refresh_token")) {
+            *status_out = 200;
+            snprintf(resp_body, resp_cap,
+                "{\"access_token\":\"rad_acc_ref\",\"refresh_token\":\"rad_rt_ref\",\"expires_in\":3600,\"scope\":\"gateway offline_access\"}");
+            return;
+        }
+        if (strstr(body, "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code")) {
+            st->poll_count++;
+            if (st->poll_count == 1) {
+                *status_out = 400;
+                snprintf(resp_body, resp_cap, "{\"error\":\"authorization_pending\"}");
+                return;
+            }
+        }
+        *status_out = 200;
+        snprintf(resp_body, resp_cap,
+            "{\"access_token\":\"rad_acc_1\",\"refresh_token\":\"rad_rt_1\",\"expires_in\":3600,\"scope\":\"gateway offline_access\"}");
+        return;
+    }
+    *status_out = 404;
+    snprintf(resp_body, resp_cap, "{\"error\":\"not_found\"}");
+}
+
+static int test_xai_device_and_refresh_and_guards(void) {
+    clear_test_env();
+    mock_other_state_t mst;
+    memset(&mst, 0, sizeof(mst));
+    mock_srv_t srv;
+    OA_ASSERT(mock_srv_start(&srv, handle_other_mock, &mst) == 0, "xai srv start");
+    snprintf(mst.base_url, sizeof(mst.base_url), "http://127.0.0.1:%u", srv.port);
+    setenv("PI_OAUTH_TEST_BASE_URL", mst.base_url, 1);
+    setenv("PI_OAUTH_TEST_NO_BROWSER", "1", 1);
+    setenv("PI_OAUTH_TEST_POLL_MIN_MS", "20", 1);
+    setenv("PI_OAUTH_TEST_TIMEOUT_MS", "5000", 1);
+
+    test_ui_state_t uis;
+    memset(&uis, 0, sizeof(uis));
+    pthread_mutex_init(&uis.mu, NULL);
+    pm_oauth_ui_t ui = {ui_show_cb, ui_status_cb, NULL, &uis};
+    pm_abort_signal_t sig;
+    pm_abort_init(&sig);
+    pm_auth_cred_t cred;
+
+    mst.untrusted_uri = 1;
+    OA_ASSERT(pm_oauth_login("xai", &ui, &sig, &cred) != 0, "xai rejects untrusted verification URI");
+    OA_ASSERT(strstr(mst.last_body, "referrer=pi-asm") != NULL, "xai honest referrer=pi-asm");
+
+    mst.untrusted_uri = 0;
+    mst.deny_device = 1;
+    OA_ASSERT(pm_oauth_login("xai", &ui, &sig, &cred) != 0, "xai access_denied fails");
+    OA_ASSERT(strstr(uis.last_status, "denied") != NULL, "xai denied status");
+
+    mst.deny_device = 0;
+    mst.poll_count = 0;
+    OA_ASSERT(pm_oauth_login("xai", &ui, &sig, &cred) == 0, "xai device login ok");
+    OA_ASSERT(strcmp(uis.user_code, "XAI-9999") == 0, "xai user_code");
+    OA_ASSERT(strcmp(cred.key, "xai_acc_1") == 0, "xai access");
+    OA_ASSERT(strcmp(cred.refresh, "xai_rt_1") == 0, "xai refresh");
+
+    OA_ASSERT(pm_oauth_refresh("xai", &cred) == 0, "xai refresh ok");
+    OA_ASSERT(strcmp(cred.key, "xai_acc_ref") == 0, "xai refreshed access");
+    OA_ASSERT(strcmp(cred.refresh, "xai_rt_1") == 0, "xai keeps previous refresh token when omitted");
+
+    pthread_mutex_destroy(&uis.mu);
+    mock_srv_stop(&srv);
+    clear_test_env();
+    return 0;
+}
+
+static int test_kimi_device_and_retry_refresh(void) {
+    clear_test_env();
+    mock_other_state_t mst;
+    memset(&mst, 0, sizeof(mst));
+    mock_srv_t srv;
+    OA_ASSERT(mock_srv_start(&srv, handle_other_mock, &mst) == 0, "kimi srv start");
+    snprintf(mst.base_url, sizeof(mst.base_url), "http://127.0.0.1:%u", srv.port);
+    setenv("PI_OAUTH_TEST_BASE_URL", mst.base_url, 1);
+    setenv("PI_OAUTH_TEST_NO_BROWSER", "1", 1);
+    setenv("PI_OAUTH_TEST_POLL_MIN_MS", "20", 1);
+    setenv("PI_OAUTH_TEST_TIMEOUT_MS", "5000", 1);
+
+    test_ui_state_t uis;
+    memset(&uis, 0, sizeof(uis));
+    pthread_mutex_init(&uis.mu, NULL);
+    pm_oauth_ui_t ui = {ui_show_cb, ui_status_cb, NULL, &uis};
+    pm_abort_signal_t sig;
+    pm_abort_init(&sig);
+    pm_auth_cred_t cred;
+
+    OA_ASSERT(pm_oauth_login("kimi-coding", &ui, &sig, &cred) == 0, "kimi device login ok");
+    OA_ASSERT(strcmp(uis.user_code, "KIMI-42") == 0, "kimi user_code");
+    OA_ASSERT(strcmp(cred.key, "kimi_acc_1") == 0, "kimi access");
+    OA_ASSERT(strcmp(cred.refresh, "kimi_rt_1") == 0, "kimi refresh");
+
+    OA_ASSERT(pm_oauth_refresh("kimi-coding", &cred) == 0, "kimi refresh retries 503 and succeeds");
+    OA_ASSERT(mst.refresh_attempts == 2, "kimi retried once on 503");
+    OA_ASSERT(strcmp(cred.key, "kimi_acc_ref") == 0, "kimi refreshed access");
+    OA_ASSERT(strcmp(cred.refresh, "kimi_rt_ref") == 0, "kimi refreshed rt");
+
+    pthread_mutex_destroy(&uis.mu);
+    mock_srv_stop(&srv);
+    clear_test_env();
+    return 0;
+}
+
+static int test_meta_device_mint_and_refresh(void) {
+    clear_test_env();
+    mock_other_state_t mst;
+    memset(&mst, 0, sizeof(mst));
+    mock_srv_t srv;
+    OA_ASSERT(mock_srv_start(&srv, handle_other_mock, &mst) == 0, "meta srv start");
+    snprintf(mst.base_url, sizeof(mst.base_url), "http://127.0.0.1:%u", srv.port);
+    setenv("PI_OAUTH_TEST_BASE_URL", mst.base_url, 1);
+    setenv("PI_OAUTH_TEST_MINT_URL", mst.base_url, 1);
+    setenv("PI_OAUTH_TEST_NO_BROWSER", "1", 1);
+    setenv("PI_OAUTH_TEST_POLL_MIN_MS", "20", 1);
+    setenv("PI_OAUTH_TEST_TIMEOUT_MS", "5000", 1);
+
+    test_ui_state_t uis;
+    memset(&uis, 0, sizeof(uis));
+    pthread_mutex_init(&uis.mu, NULL);
+    pm_oauth_ui_t ui = {ui_show_cb, ui_status_cb, NULL, &uis};
+    pm_abort_signal_t sig;
+    pm_abort_init(&sig);
+    pm_auth_cred_t cred;
+
+    OA_ASSERT(pm_oauth_login("meta", &ui, &sig, &cred) == 0, "meta device + mint ok");
+    OA_ASSERT(strcmp(uis.user_code, "META-88") == 0, "meta user_code");
+    OA_ASSERT(strcmp(cred.key, "meta_minted_key_1") == 0, "meta minted key stored as access");
+    OA_ASSERT(strcmp(cred.refresh, "meta_id_tok_secret") == 0, "meta identity token stored as refresh");
+
+    OA_ASSERT(pm_oauth_refresh("meta", &cred) == 0, "meta refresh re-mints key");
+    OA_ASSERT(strcmp(cred.key, "meta_minted_key_2") == 0, "meta newly minted key");
+    OA_ASSERT(strcmp(cred.refresh, "meta_id_tok_secret") == 0, "meta identity token preserved");
+
+    pthread_mutex_destroy(&uis.mu);
+    mock_srv_stop(&srv);
+    clear_test_env();
+    return 0;
+}
+
+static int test_openrouter_pkce_and_noop_refresh(void) {
+    clear_test_env();
+    mock_other_state_t mst;
+    memset(&mst, 0, sizeof(mst));
+    mock_srv_t srv;
+    OA_ASSERT(mock_srv_start(&srv, handle_other_mock, &mst) == 0, "openrouter srv start");
+    snprintf(mst.base_url, sizeof(mst.base_url), "http://127.0.0.1:%u", srv.port);
+    setenv("PI_OAUTH_TEST_BASE_URL", mst.base_url, 1);
+    setenv("PI_OAUTH_TEST_NO_BROWSER", "1", 1);
+    setenv("PI_OAUTH_TEST_TIMEOUT_MS", "5000", 1);
+
+    test_ui_state_t uis;
+    memset(&uis, 0, sizeof(uis));
+    pthread_mutex_init(&uis.mu, NULL);
+    login_job_t job;
+    memset(&job, 0, sizeof(job));
+    job.provider = "openrouter";
+    job.ui.show = ui_show_cb;
+    job.ui.status = ui_status_cb;
+    job.ui.ctx = &uis;
+    pm_abort_init(&job.sig);
+
+    pthread_t th;
+    pthread_create(&th, NULL, login_worker, &job);
+    OA_ASSERT(wait_ui_shown(&uis, 3000), "openrouter auth url shown");
+
+    char cb_url[256] = {0};
+    OA_ASSERT(parse_query_val(uis.url, "callback_url", cb_url, sizeof(cb_url)), "callback_url param");
+    OA_ASSERT(strstr(cb_url, "/oauth/callback/") != NULL, "random uuid callback path");
+    const char *pstart = strstr(cb_url, "/oauth/callback/");
+    const char *colon = strrchr(cb_url, ':');
+    uint16_t cb_port = (uint16_t)atoi(colon + 1);
+
+    char resp[1024], req_path[512];
+    snprintf(req_path, sizeof(req_path), "%s?code=or_code_77", pstart);
+    OA_ASSERT(send_http_get_loopback(cb_port, req_path, resp, sizeof(resp)) == 0, "openrouter callback");
+    OA_ASSERT(strstr(resp, "200 OK") != NULL, "openrouter callback 200");
+
+    pthread_join(th, NULL);
+    OA_ASSERT(job.rc == 0, "openrouter login ok");
+    OA_ASSERT(strcmp(job.cred.key, "sk-or-v1-permanent-key") == 0, "openrouter permanent key");
+    OA_ASSERT(job.cred.refresh[0] == '\0', "openrouter empty refresh");
+    OA_ASSERT(job.cred.expires == 9007199254740991LL, "openrouter MAX_SAFE_INTEGER expiry");
+    OA_ASSERT(pm_oauth_refresh("openrouter", &job.cred) == 0, "openrouter refresh is noop");
+    OA_ASSERT(strcmp(job.cred.key, "sk-or-v1-permanent-key") == 0, "openrouter key unchanged");
+
+    pthread_mutex_destroy(&uis.mu);
+    mock_srv_stop(&srv);
+    clear_test_env();
+    return 0;
+}
+
+static int test_radius_browser_device_and_refresh(void) {
+    clear_test_env();
+    mock_other_state_t mst;
+    memset(&mst, 0, sizeof(mst));
+    mock_srv_t srv;
+    OA_ASSERT(mock_srv_start(&srv, handle_other_mock, &mst) == 0, "radius srv start");
+    snprintf(mst.base_url, sizeof(mst.base_url), "http://127.0.0.1:%u", srv.port);
+    setenv("PI_OAUTH_TEST_BASE_URL", mst.base_url, 1);
+    setenv("PI_OAUTH_TEST_CALLBACK_PORT", "0", 1);
+    setenv("PI_OAUTH_TEST_NO_BROWSER", "1", 1);
+    setenv("PI_OAUTH_TEST_POLL_MIN_MS", "20", 1);
+    setenv("PI_OAUTH_TEST_TIMEOUT_MS", "5000", 1);
+
+    test_ui_state_t uis;
+    memset(&uis, 0, sizeof(uis));
+    pthread_mutex_init(&uis.mu, NULL);
+    login_job_t job;
+    memset(&job, 0, sizeof(job));
+    job.provider = "radius";
+    job.ui.show = ui_show_cb;
+    job.ui.status = ui_status_cb;
+    job.ui.ctx = &uis;
+    pm_abort_init(&job.sig);
+
+    pthread_t th;
+    pthread_create(&th, NULL, login_worker, &job);
+    OA_ASSERT(wait_ui_shown(&uis, 3000), "radius auth url shown");
+    OA_ASSERT(strstr(uis.url, "/authorize?") != NULL, "radius discovered auth endpoint");
+    OA_ASSERT(strstr(uis.url, "client_id=pi-gateway") != NULL, "radius client_id");
+    OA_ASSERT(strstr(uis.url, "handoff=url") != NULL, "radius handoff=url");
+
+    char state[128] = {0}, redir[256] = {0};
+    OA_ASSERT(parse_query_val(uis.url, "state", state, sizeof(state)), "radius state");
+    OA_ASSERT(parse_query_val(uis.url, "redirect_uri", redir, sizeof(redir)), "radius redirect_uri");
+    uint16_t cb_port = (uint16_t)atoi(strrchr(redir, ':') + 1);
+
+    char resp[1024], req_path[512];
+    snprintf(req_path, sizeof(req_path), "/oauth/callback?code=rad_code_1&state=%s", state);
+    OA_ASSERT(send_http_get_loopback(cb_port, req_path, resp, sizeof(resp)) == 0, "radius callback");
+    OA_ASSERT(strstr(resp, "200 OK") != NULL, "radius callback 200");
+
+    pthread_join(th, NULL);
+    OA_ASSERT(job.rc == 0, "radius browser login ok");
+    OA_ASSERT(strcmp(job.cred.key, "rad_acc_1") == 0, "radius access");
+    OA_ASSERT(strcmp(job.cred.refresh, "rad_rt_1") == 0, "radius refresh");
+    OA_ASSERT(strcmp(job.cred.extra_scope, "gateway offline_access") == 0, "radius scope");
+
+    OA_ASSERT(pm_oauth_refresh("radius", &job.cred) == 0, "radius refresh ok");
+    OA_ASSERT(strcmp(job.cred.key, "rad_acc_ref") == 0, "radius refreshed access");
+    OA_ASSERT(strcmp(job.cred.refresh, "rad_rt_ref") == 0, "radius refreshed rt");
+
+    memset(&uis, 0, sizeof(uis));
+    pthread_mutex_init(&uis.mu, NULL);
+    pm_oauth_ui_t ui = {ui_show_cb, ui_status_cb, NULL, &uis};
+    pm_abort_signal_t sig;
+    pm_abort_init(&sig);
+    pm_auth_cred_t dcred;
+    OA_ASSERT(pm_oauth_login("radius-device", &ui, &sig, &dcred) == 0, "radius device login ok");
+    OA_ASSERT(strcmp(uis.user_code, "RAD-55") == 0, "radius device user_code");
+    OA_ASSERT(strcmp(dcred.key, "rad_acc_1") == 0, "radius device access");
+
+    pthread_mutex_destroy(&uis.mu);
+    mock_srv_stop(&srv);
+    clear_test_env();
+    return 0;
+}
+
+static int test_chatgpt_strict_guards_and_auth_json_roundtrip(void) {
+    clear_test_env();
+    mock_codex_state_t mst;
+    memset(&mst, 0, sizeof(mst));
+    mock_srv_t srv;
+    OA_ASSERT(mock_srv_start(&srv, handle_openai_mock, &mst) == 0, "srv start");
+
+    char base[128];
+    snprintf(base, sizeof(base), "http://127.0.0.1:%u", srv.port);
+    setenv("PI_OAUTH_TEST_BASE_URL", base, 1);
+    setenv("PI_OAUTH_TEST_NO_BROWSER", "1", 1);
+    setenv("PI_OAUTH_TEST_TIMEOUT_MS", "5000", 1);
+
+    int blocker = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    inet_pton(AF_INET, "127.0.0.1", &sa.sin_addr);
+    OA_ASSERT(bind(blocker, (struct sockaddr *)&sa, sizeof(sa)) == 0, "blocker bind");
+    socklen_t sl = sizeof(sa);
+    getsockname(blocker, (struct sockaddr *)&sa, &sl);
+    uint16_t busy_port = ntohs(sa.sin_port);
+    listen(blocker, 1);
+
+    char port_s[16];
+    snprintf(port_s, sizeof(port_s), "%u", busy_port);
+    setenv("PI_OAUTH_TEST_CALLBACK_PORT", port_s, 1);
+
+    test_ui_state_t uis;
+    memset(&uis, 0, sizeof(uis));
+    pthread_mutex_init(&uis.mu, NULL);
+    pm_oauth_ui_t ui = {ui_show_cb, ui_status_cb, NULL, &uis};
+    pm_abort_signal_t sig;
+    pm_abort_init(&sig);
+    pm_auth_cred_t cred;
+    OA_ASSERT(pm_oauth_login("openai", &ui, &sig, &cred) != 0, "chatgpt fails when callback port busy");
+    OA_ASSERT(strstr(uis.last_status, "in use") != NULL, "port busy status reported");
+    close(blocker);
+
+    setenv("PI_OAUTH_TEST_CALLBACK_PORT", "0", 1);
+    mst.omit_id_token = 1;
+    memset(&uis, 0, sizeof(uis));
+    pthread_mutex_init(&uis.mu, NULL);
+    login_job_t job;
+    memset(&job, 0, sizeof(job));
+    job.provider = "openai";
+    job.ui.show = ui_show_cb;
+    job.ui.status = ui_status_cb;
+    job.ui.pasted = ui_pasted_cb;
+    job.ui.ctx = &uis;
+    pm_abort_init(&job.sig);
+
+    pthread_t th;
+    pthread_create(&th, NULL, login_worker, &job);
+    OA_ASSERT(wait_ui_shown(&uis, 3000), "chatgpt shown for manual paste");
+    char state[128] = {0}, redir[256] = {0};
+    OA_ASSERT(parse_query_val(uis.url, "state", state, sizeof(state)), "state");
+    OA_ASSERT(parse_query_val(uis.url, "redirect_uri", redir, sizeof(redir)), "redir");
+    pthread_mutex_lock(&uis.mu);
+    snprintf(uis.paste_str, sizeof(uis.paste_str), "%s?code=c_paste&state=%s&client_id=cid_paste", redir, state);
+    uis.paste_ready = 1;
+    pthread_mutex_unlock(&uis.mu);
+    pthread_join(th, NULL);
+    OA_ASSERT(job.rc != 0, "chatgpt rejects token response missing id_token");
+
+    mst.omit_id_token = 0;
+    memset(&uis, 0, sizeof(uis));
+    pthread_mutex_init(&uis.mu, NULL);
+    memset(&job, 0, sizeof(job));
+    job.provider = "openai";
+    job.ui.show = ui_show_cb;
+    job.ui.status = ui_status_cb;
+    job.ui.pasted = ui_pasted_cb;
+    job.ui.ctx = &uis;
+    pm_abort_init(&job.sig);
+
+    pthread_create(&th, NULL, login_worker, &job);
+    OA_ASSERT(wait_ui_shown(&uis, 3000), "chatgpt shown for valid paste");
+    OA_ASSERT(parse_query_val(uis.url, "state", state, sizeof(state)), "state2");
+    OA_ASSERT(parse_query_val(uis.url, "redirect_uri", redir, sizeof(redir)), "redir2");
+    pthread_mutex_lock(&uis.mu);
+    snprintf(uis.paste_str, sizeof(uis.paste_str), "%s?code=c_paste2&state=%s&client_id=cid_paste2", redir, state);
+    uis.paste_ready = 1;
+    pthread_mutex_unlock(&uis.mu);
+    pthread_join(th, NULL);
+    OA_ASSERT(job.rc == 0, "chatgpt manual paste ok");
+
+    char tmpdir[] = "/tmp/pi-oauth-authjson-XXXXXX";
+    OA_ASSERT(mkdtemp(tmpdir) != NULL, "mkdtemp");
+    setenv("PI_CODING_AGENT_DIR", tmpdir, 1);
+    OA_ASSERT(pm_auth_write("openai", &job.cred) == 0, "pm_auth_write openai oauth");
+    pm_auth_cred_t loaded;
+    OA_ASSERT(pm_auth_read("openai", &loaded) == 1, "pm_auth_read openai oauth");
+    OA_ASSERT(loaded.type == PM_AUTH_CRED_OAUTH, "loaded oauth type");
+    OA_ASSERT(strcmp(loaded.key, "cgpt_access_1") == 0, "loaded access matches");
+    OA_ASSERT(strcmp(loaded.refresh, "cgpt_rt_1") == 0, "loaded refresh matches");
+    OA_ASSERT(strcmp(loaded.extra_id, "cid_paste2") == 0, "loaded clientId matches");
+    OA_ASSERT(strstr(loaded.extra_scope, "chatgpt.tokens.use.direct") != NULL, "loaded scope matches");
+    pm_auth_zero_cred(&loaded);
+    pm_auth_zero_cred(&job.cred);
+    unsetenv("PI_CODING_AGENT_DIR");
+    char rm_cmd[256];
+    snprintf(rm_cmd, sizeof(rm_cmd), "rm -rf '%s'", tmpdir);
+    (void)system(rm_cmd);
+
+    pthread_mutex_destroy(&uis.mu);
+    mock_srv_stop(&srv);
+    clear_test_env();
+    return 0;
+}
+
 int pm_run_oauth_tests(void) {
     (void)pm_neon_sse_scan_line((const uint8_t *)"\n", 1);
     g_run = 0;
@@ -833,6 +1362,12 @@ int pm_run_oauth_tests(void) {
     RUN_OA(test_codex_device_code_and_oversized_token);
     RUN_OA(test_chatgpt_browser_and_refresh_and_guards);
     RUN_OA(test_cancel_timeout_and_unsupported);
+    RUN_OA(test_xai_device_and_refresh_and_guards);
+    RUN_OA(test_kimi_device_and_retry_refresh);
+    RUN_OA(test_meta_device_mint_and_refresh);
+    RUN_OA(test_openrouter_pkce_and_noop_refresh);
+    RUN_OA(test_radius_browser_device_and_refresh);
+    RUN_OA(test_chatgpt_strict_guards_and_auth_json_roundtrip);
     printf("OAuth tests: %d run, %d failed\n", g_run, g_fail);
     return g_fail ? 1 : 0;
 }

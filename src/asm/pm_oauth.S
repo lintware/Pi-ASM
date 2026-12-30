@@ -36,6 +36,17 @@
 .equ OFF_CDP_VERIF, 40
 .equ SZ_CDP_CTX, 48
 
+.equ OFF_SDP_URL, 0
+.equ OFF_SDP_CID, 8
+.equ OFF_SDP_DCODE, 16
+.equ OFF_SDP_SIG, 24
+.equ OFF_SDP_UI, 32
+.equ OFF_SDP_CRED, 40
+.equ OFF_SDP_IDTOK, 48
+.equ OFF_SDP_SKEW, 56
+.equ OFF_SDP_MODE, 64
+.equ SZ_SDP_CTX, 80
+
 .section __TEXT,__text,regular,pure_instructions
 .subsections_via_symbols
 
@@ -3281,6 +3292,2290 @@ Lrcg_err0:
     mov w0, #-1
     b _pm_ep_26
 
+.p2align 2
+l_parse_std_token:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #128
+    mov x23, x4
+    mov x24, x5
+    mov x25, x6
+    add x0, sp, #0
+    mov x1, x19
+    bl l_json_parse_resp
+    mov x26, x0
+    cbz x26, Lpst_err
+    mov w0, #OS_JK_ACCESS
+    bl l_os
+    mov x1, x0
+    mov x0, x26
+    add x2, sp, #32
+    bl _pm_json_get_str
+    cbz w0, Lpst_err
+    ldr x9, [sp, #40]
+    cbz x9, Lpst_err
+    mov w0, #OS_JK_REFRESH
+    bl l_os
+    mov x1, x0
+    mov x0, x26
+    add x2, sp, #48
+    bl _pm_json_get_str
+    cbnz w0, Lpst_ref_ok
+    cbz x22, Lpst_err
+    mov x0, x22
+    bl _strlen
+    cbz x0, Lpst_err
+    stp x22, x0, [sp, #48]
+    b Lpst_exp
+Lpst_ref_ok:
+    ldr x9, [sp, #56]
+    cbz x9, Lpst_err
+Lpst_exp:
+    mov x0, x26
+    mov w1, #OS_JK_EXPIRES
+    add x2, sp, #64
+    bl l_json_pos_num
+    cbnz w0, Lpst_scope
+    tst w25, #1
+    b.eq Lpst_err
+    mov w0, #OS_JK_EXPIRES
+    bl l_os
+    mov x1, x0
+    mov x0, x26
+    bl _pm_json_obj_get
+    cbnz x0, Lpst_err
+    mov x9, #3600
+    str x9, [sp, #64]
+Lpst_scope:
+    stp xzr, xzr, [sp, #80]
+    tst w25, #2
+    b.eq Lpst_fill
+    mov w0, #OS_JK_SCOPE
+    bl l_os
+    mov x1, x0
+    mov x0, x26
+    add x2, sp, #80
+    bl _pm_json_get_str
+Lpst_fill:
+    mov x0, x20
+    bl _pm_auth_zero_cred
+    mov w9, #2
+    str w9, [x20, #OFF_AC_TYPE]
+    bl _pm_now_ms
+    ldr x9, [sp, #64]
+    mov w10, #1000
+    madd x9, x9, x10, x0
+    sub x9, x9, x23
+    str x9, [x20, #OFF_AC_EXPIRES]
+    add x0, x20, #OFF_AC_KEY
+    mov x1, #CAP_AC_KEY
+    ldp x2, x3, [sp, #32]
+    bl l_cred_copy_strict
+    cbnz w0, Lpst_long
+    add x0, x20, #OFF_AC_REFRESH
+    mov x1, #CAP_AC_REFRESH
+    ldp x2, x3, [sp, #48]
+    bl l_cred_copy_strict
+    cbnz w0, Lpst_long
+    ldp x2, x3, [sp, #80]
+    cbz x3, Lpst_ok
+    add x0, x20, #OFF_AC_EXTRA_SC
+    mov x1, #CAP_AC_EXTRA_SC
+    bl l_cred_copy_strict
+    cbnz w0, Lpst_long
+Lpst_ok:
+    add x0, sp, #0
+    bl l_arena_zero_destroy
+    mov w0, #0
+    b _pm_ep_28
+Lpst_long:
+    mov x0, x20
+    bl _pm_auth_zero_cred
+    mov x0, x21
+    mov w1, #OS_ST_TOKEN_LONG
+    bl l_ui_status
+Lpst_err:
+    add x0, sp, #0
+    bl l_arena_zero_destroy
+    mov w0, #-1
+    b _pm_ep_28
+
+.p2align 2
+l_std_dev_poll_cb:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #160
+    add x0, sp, #0
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #24
+    mov x1, #512
+    bl _pm_buf_init
+    str wzr, [sp, #80]
+    mov w0, #OS_P_GT_DEV
+    bl l_os
+    mov x3, x0
+    add x0, sp, #0
+    add x1, sp, #80
+    mov w2, #OS_P_GRANT
+    bl l_form_add
+    ldr x3, [x19, #OFF_SDP_CID]
+    add x0, sp, #0
+    add x1, sp, #80
+    mov w2, #OS_P_CID
+    bl l_form_add
+    ldr x3, [x19, #OFF_SDP_DCODE]
+    add x0, sp, #0
+    add x1, sp, #80
+    mov w2, #OS_P_DEV_CODE
+    bl l_form_add
+    mov w0, #OS_HDR_ACCEPT
+    bl l_os
+    str x0, [sp, #48]
+    mov w0, #OS_HDR_FORM
+    bl l_os
+    str x0, [sp, #56]
+    str xzr, [sp, #64]
+    ldr x0, [x19, #OFF_SDP_URL]
+    add x1, sp, #48
+    ldp x2, x3, [sp, #(0 + OFF_BUF_DATA)]
+    ldr x4, [x19, #OFF_SDP_SIG]
+    add x5, sp, #24
+    add x6, sp, #72
+    bl l_http_do
+    mov w21, w0
+    cbnz w21, Lsdpc_fin
+    ldr x22, [sp, #72]
+    ldr w23, [x19, #OFF_SDP_MODE]
+    cmp w23, #1
+    b.ne Lsdpc_chk2xx
+    cmp x22, #500
+    b.ge Lsdpc_fail
+Lsdpc_chk2xx:
+    cmp x22, #200
+    b.lt Lsdpc_err_parse
+    cmp x22, #300
+    b.ge Lsdpc_err_parse
+    cmp w23, #2
+    b.ne Lsdpc_std_tok
+    add x0, sp, #88
+    add x1, sp, #24
+    bl l_json_parse_resp
+    mov x24, x0
+    cbz x24, Lsdpc_err_a
+    mov w0, #OS_JK_ACCESS
+    bl l_os
+    mov x1, x0
+    mov x0, x24
+    add x2, sp, #120
+    bl _pm_json_get_str
+    cbz w0, Lsdpc_err_a
+    ldr x9, [sp, #128]
+    cbz x9, Lsdpc_err_a
+    ldr x0, [x19, #OFF_SDP_IDTOK]
+    bl _pm_buf_clear
+    ldr x0, [x19, #OFF_SDP_IDTOK]
+    ldp x1, x2, [sp, #120]
+    bl _pm_buf_append
+    add x0, sp, #88
+    bl l_arena_zero_destroy
+    mov w21, #0
+    b Lsdpc_fin
+Lsdpc_std_tok:
+    mov w6, #0
+    cmp w23, #0
+    mov w9, #1
+    csel w6, w9, w6, eq
+    cmp w23, #3
+    mov w9, #2
+    csel w6, w9, w6, eq
+    add x0, sp, #24
+    ldr x1, [x19, #OFF_SDP_CRED]
+    ldr x2, [x19, #OFF_SDP_UI]
+    mov x3, #0
+    ldr x4, [x19, #OFF_SDP_SKEW]
+    mov x5, #0
+    bl l_parse_std_token
+    mov w21, w0
+    b Lsdpc_fin
+Lsdpc_err_parse:
+    add x0, sp, #88
+    add x1, sp, #24
+    bl l_json_parse_resp
+    mov x24, x0
+    cbz x24, Lsdpc_err_a
+    mov w0, #OS_JK_ERROR
+    bl l_os
+    mov x1, x0
+    mov x0, x24
+    add x2, sp, #120
+    bl _pm_json_get_str
+    cbz w0, Lsdpc_err_a
+    mov w0, #OS_ERR_PEND
+    bl l_os
+    mov x2, x0
+    ldp x0, x1, [sp, #120]
+    bl l_str_eq_c
+    cbnz w0, Lsdpc_pend_a
+    mov w0, #OS_ERR_SLOW
+    bl l_os
+    mov x2, x0
+    ldp x0, x1, [sp, #120]
+    bl l_str_eq_c
+    cbnz w0, Lsdpc_slow_a
+    mov w0, #OS_ERR_DENIED
+    bl l_os
+    mov x2, x0
+    ldp x0, x1, [sp, #120]
+    bl l_str_eq_c
+    cbnz w0, Lsdpc_denied_a
+    mov w0, #OS_ERR_ADENIED
+    bl l_os
+    mov x2, x0
+    ldp x0, x1, [sp, #120]
+    bl l_str_eq_c
+    cbnz w0, Lsdpc_denied_a
+    mov w0, #OS_ERR_EXPIRED
+    bl l_os
+    mov x2, x0
+    ldp x0, x1, [sp, #120]
+    bl l_str_eq_c
+    cbnz w0, Lsdpc_exp_a
+    b Lsdpc_err_a
+Lsdpc_slow_a:
+    mov x0, x24
+    mov w1, #OS_JK_INTERVAL
+    add x2, sp, #136
+    bl l_json_pos_num
+    cbz w0, Lsdpc_slow_done
+    ldr x9, [sp, #136]
+    str x9, [x20]
+Lsdpc_slow_done:
+    add x0, sp, #88
+    bl l_arena_zero_destroy
+    mov w21, #2
+    b Lsdpc_fin
+Lsdpc_pend_a:
+    add x0, sp, #88
+    bl l_arena_zero_destroy
+    mov w21, #1
+    b Lsdpc_fin
+Lsdpc_denied_a:
+    ldr x0, [x19, #OFF_SDP_UI]
+    mov w1, #OS_ST_DENIED
+    bl l_ui_status
+    b Lsdpc_err_a
+Lsdpc_exp_a:
+    ldr x0, [x19, #OFF_SDP_UI]
+    mov w1, #OS_ST_EXPIRED
+    bl l_ui_status
+Lsdpc_err_a:
+    add x0, sp, #88
+    bl l_arena_zero_destroy
+Lsdpc_fail:
+    mov w21, #-1
+Lsdpc_fin:
+    add x0, sp, #24
+    bl l_buf_zero_free
+    add x0, sp, #0
+    bl l_buf_zero_free
+    mov w0, w21
+    b _pm_ep_28
+
+.p2align 2
+l_login_xai:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #464
+    add x0, sp, #0
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #24
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #48
+    mov x1, #512
+    bl _pm_buf_init
+    add x0, sp, #72
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #96
+    mov x1, #64
+    bl _pm_buf_init
+    add x0, sp, #120
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #0
+    mov w1, #OS_XAI_BASE
+    mov w2, #OS_TENV_BASE
+    bl l_base_url
+    mov w0, #OS_XAI_DEV_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    str wzr, [sp, #144]
+    mov w0, #OS_XAI_CID
+    bl l_os
+    mov x3, x0
+    add x0, sp, #24
+    add x1, sp, #144
+    mov w2, #OS_P_CID
+    bl l_form_add
+    mov w0, #OS_XAI_SCOPE
+    bl l_os
+    mov x3, x0
+    add x0, sp, #24
+    add x1, sp, #144
+    mov w2, #OS_P_SCOPE
+    bl l_form_add
+    mov w0, #OS_ORIGINATOR
+    bl l_os
+    mov x3, x0
+    add x0, sp, #24
+    add x1, sp, #144
+    mov w2, #OS_P_REFERRER
+    bl l_form_add
+    mov w0, #OS_HDR_ACCEPT
+    bl l_os
+    str x0, [sp, #152]
+    mov w0, #OS_HDR_FORM
+    bl l_os
+    str x0, [sp, #160]
+    str xzr, [sp, #168]
+    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
+    add x1, sp, #152
+    ldp x2, x3, [sp, #(24 + OFF_BUF_DATA)]
+    mov x4, x20
+    add x5, sp, #48
+    add x6, sp, #176
+    bl l_http_do
+    mov w22, w0
+    cbnz w22, Llx_fin
+    ldr x9, [sp, #176]
+    cmp x9, #200
+    b.lt Llx_err
+    cmp x9, #300
+    b.ge Llx_err
+    add x0, sp, #184
+    add x1, sp, #48
+    bl l_json_parse_resp
+    mov x23, x0
+    cbz x23, Llx_err_a
+    mov w0, #OS_JK_DEV_CODE
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #216
+    bl _pm_json_get_str
+    cbz w0, Llx_err_a
+    ldr x9, [sp, #224]
+    cbz x9, Llx_err_a
+    mov w0, #OS_JK_USER_CODE
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #232
+    bl _pm_json_get_str
+    cbz w0, Llx_err_a
+    ldr x9, [sp, #240]
+    cbz x9, Llx_err_a
+    mov w0, #OS_JK_VERIF_URI
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #248
+    bl _pm_json_get_str
+    cbz w0, Llx_err_a
+    ldr x9, [sp, #256]
+    cbz x9, Llx_err_a
+    add x0, sp, #120
+    ldp x1, x2, [sp, #248]
+    bl _pm_buf_append
+    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
+    mov w1, #1
+    bl l_url_is_trusted
+    cbz w0, Llx_bad_uri
+    mov w0, #OS_JK_VERIF_URIC
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #264
+    bl _pm_json_get_str
+    cbz w0, Llx_chk_exp
+    ldr x9, [sp, #272]
+    cbz x9, Llx_chk_exp
+    add x0, sp, #120
+    bl _pm_buf_clear
+    add x0, sp, #120
+    ldp x1, x2, [sp, #264]
+    bl _pm_buf_append
+    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
+    mov w1, #1
+    bl l_url_is_trusted
+    cbz w0, Llx_bad_uri
+Llx_chk_exp:
+    mov x0, x23
+    mov w1, #OS_JK_EXPIRES
+    add x2, sp, #280
+    bl l_json_pos_num
+    cbz w0, Llx_err_a
+    str xzr, [sp, #288]
+    mov x0, x23
+    mov w1, #OS_JK_INTERVAL
+    add x2, sp, #288
+    bl l_json_pos_num
+    add x0, sp, #72
+    ldp x1, x2, [sp, #216]
+    bl _pm_buf_append
+    add x0, sp, #96
+    ldp x1, x2, [sp, #232]
+    bl _pm_buf_append
+    add x0, sp, #184
+    bl l_arena_zero_destroy
+    mov x0, x19
+    ldr x1, [sp, #(120 + OFF_BUF_DATA)]
+    ldr x2, [sp, #(96 + OFF_BUF_DATA)]
+    bl l_ui_show
+    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
+    bl l_open_browser
+    mov x0, x19
+    mov w1, #OS_ST_WAIT_DEV
+    bl l_ui_status
+    add x0, sp, #0
+    bl _pm_buf_clear
+    add x0, sp, #0
+    mov w1, #OS_XAI_BASE
+    mov w2, #OS_TENV_BASE
+    bl l_base_url
+    mov w0, #OS_XAI_TOK_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    ldr x9, [sp, #(0 + OFF_BUF_DATA)]
+    str x9, [sp, #(304 + OFF_SDP_URL)]
+    mov w0, #OS_XAI_CID
+    bl l_os
+    str x0, [sp, #(304 + OFF_SDP_CID)]
+    ldr x9, [sp, #(72 + OFF_BUF_DATA)]
+    str x9, [sp, #(304 + OFF_SDP_DCODE)]
+    str x20, [sp, #(304 + OFF_SDP_SIG)]
+    str x19, [sp, #(304 + OFF_SDP_UI)]
+    str x21, [sp, #(304 + OFF_SDP_CRED)]
+    str xzr, [sp, #(304 + OFF_SDP_IDTOK)]
+    movz x9, #0x0004, lsl #16
+    movk x9, #0x93e0
+    str x9, [sp, #(304 + OFF_SDP_SKEW)]
+    str wzr, [sp, #(304 + OFF_SDP_MODE)]
+    adrp x9, l_std_dev_poll_cb@PAGE
+    add x9, x9, l_std_dev_poll_cb@PAGEOFF
+    str x9, [sp, #(384 + OFF_DP_FN)]
+    add x9, sp, #304
+    str x9, [sp, #(384 + OFF_DP_CTX)]
+    str x20, [sp, #(384 + OFF_DP_SIG)]
+    str x19, [sp, #(384 + OFF_DP_UI)]
+    ldr x9, [sp, #288]
+    str x9, [sp, #(384 + OFF_DP_INT_S)]
+    ldr x9, [sp, #280]
+    str x9, [sp, #(384 + OFF_DP_EXP_S)]
+    mov x9, #1
+    str x9, [sp, #(384 + OFF_DP_WAIT0)]
+    add x0, sp, #384
+    bl l_device_poll
+    mov w22, w0
+    b Llx_fin
+Llx_bad_uri:
+    mov x0, x19
+    mov w1, #OS_ST_BAD_URI
+    bl l_ui_status
+Llx_err_a:
+    add x0, sp, #184
+    bl l_arena_zero_destroy
+Llx_err:
+    mov w22, #-1
+Llx_fin:
+    add x0, sp, #120
+    bl l_buf_zero_free
+    add x0, sp, #96
+    bl l_buf_zero_free
+    add x0, sp, #72
+    bl l_buf_zero_free
+    add x0, sp, #48
+    bl l_buf_zero_free
+    add x0, sp, #24
+    bl l_buf_zero_free
+    add x0, sp, #0
+    bl l_buf_zero_free
+    mov w0, w22
+    b _pm_ep_28
+
+.p2align 2
+l_refresh_xai:
+    mov x9, x30
+    bl _pm_pro_26m
+    sub sp, sp, #128
+    ldrb w9, [x19, #OFF_AC_REFRESH]
+    cbz w9, Lrx_err0
+    mov x0, #1
+    mov x1, #SZ_PM_AUTH_CRED
+    bl _calloc
+    mov x20, x0
+    cbz x20, Lrx_err0
+    add x0, sp, #0
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #24
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #48
+    mov x1, #512
+    bl _pm_buf_init
+    add x0, sp, #0
+    mov w1, #OS_XAI_BASE
+    mov w2, #OS_TENV_BASE
+    bl l_base_url
+    mov w0, #OS_XAI_TOK_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    str wzr, [sp, #104]
+    mov w0, #OS_P_GT_REF
+    bl l_os
+    mov x3, x0
+    add x0, sp, #24
+    add x1, sp, #104
+    mov w2, #OS_P_GRANT
+    bl l_form_add
+    mov w0, #OS_XAI_CID
+    bl l_os
+    mov x3, x0
+    add x0, sp, #24
+    add x1, sp, #104
+    mov w2, #OS_P_CID
+    bl l_form_add
+    add x0, sp, #24
+    add x1, sp, #104
+    mov w2, #OS_P_GT_REF
+    add x3, x19, #OFF_AC_REFRESH
+    bl l_form_add
+    mov w0, #OS_HDR_ACCEPT
+    bl l_os
+    str x0, [sp, #72]
+    mov w0, #OS_HDR_FORM
+    bl l_os
+    str x0, [sp, #80]
+    str xzr, [sp, #88]
+    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
+    add x1, sp, #72
+    ldp x2, x3, [sp, #(24 + OFF_BUF_DATA)]
+    mov x4, #0
+    add x5, sp, #48
+    add x6, sp, #96
+    bl l_http_do
+    mov w21, w0
+    cbnz w21, Lrx_fin
+    ldr x9, [sp, #96]
+    cmp x9, #200
+    b.lt Lrx_err
+    cmp x9, #300
+    b.ge Lrx_err
+    add x0, sp, #48
+    mov x1, x20
+    mov x2, #0
+    add x3, x19, #OFF_AC_REFRESH
+    movz x4, #0x0004, lsl #16
+    movk x4, #0x93e0
+    mov x5, #0
+    mov w6, #1
+    bl l_parse_std_token
+    mov w21, w0
+    cbnz w21, Lrx_fin
+    mov x0, x19
+    mov x1, x20
+    mov x2, #SZ_PM_AUTH_CRED
+    bl _memcpy
+    b Lrx_fin
+Lrx_err:
+    mov w21, #-1
+Lrx_fin:
+    add x0, sp, #48
+    bl l_buf_zero_free
+    add x0, sp, #24
+    bl l_buf_zero_free
+    add x0, sp, #0
+    bl l_buf_zero_free
+    mov x0, x20
+    bl _pm_auth_zero_cred
+    mov x0, x20
+    bl _free
+    mov w0, w21
+    b _pm_ep_26
+Lrx_err0:
+    mov w0, #-1
+    b _pm_ep_26
+
+.p2align 2
+l_kimi_base_url:
+    mov x9, x30
+    bl _pm_pro_20m
+    mov w0, #OS_TENV_BASE
+    bl l_tov
+    cbnz x0, Lkbu_app
+    mov w0, #OS_ENV_KIMI_1
+    bl l_os
+    bl _getenv
+    cbz x0, Lkbu_e2
+    ldrb w9, [x0]
+    cbnz w9, Lkbu_app
+Lkbu_e2:
+    mov w0, #OS_ENV_KIMI_2
+    bl l_os
+    bl _getenv
+    cbz x0, Lkbu_def
+    ldrb w9, [x0]
+    cbnz w9, Lkbu_app
+Lkbu_def:
+    mov w0, #OS_KIMI_BASE
+    bl l_os
+Lkbu_app:
+    mov x1, x0
+    mov x0, x19
+    bl _pm_buf_append_cstr
+    mov x0, x19
+    bl l_buf_strip_slash
+    b _pm_ep_20
+
+.p2align 2
+l_login_kimi:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #464
+    add x0, sp, #0
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #24
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #48
+    mov x1, #512
+    bl _pm_buf_init
+    add x0, sp, #72
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #96
+    mov x1, #64
+    bl _pm_buf_init
+    add x0, sp, #120
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #0
+    bl l_kimi_base_url
+    mov w0, #OS_KIMI_DEV_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    str wzr, [sp, #144]
+    mov w0, #OS_KIMI_CID
+    bl l_os
+    mov x3, x0
+    add x0, sp, #24
+    add x1, sp, #144
+    mov w2, #OS_P_CID
+    bl l_form_add
+    mov w0, #OS_HDR_ACCEPT
+    bl l_os
+    str x0, [sp, #152]
+    mov w0, #OS_HDR_FORM
+    bl l_os
+    str x0, [sp, #160]
+    str xzr, [sp, #168]
+    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
+    add x1, sp, #152
+    ldp x2, x3, [sp, #(24 + OFF_BUF_DATA)]
+    mov x4, x20
+    add x5, sp, #48
+    add x6, sp, #176
+    bl l_http_do
+    mov w22, w0
+    cbnz w22, Llk_fin
+    ldr x9, [sp, #176]
+    cmp x9, #200
+    b.lt Llk_err
+    cmp x9, #300
+    b.ge Llk_err
+    add x0, sp, #184
+    add x1, sp, #48
+    bl l_json_parse_resp
+    mov x23, x0
+    cbz x23, Llk_err_a
+    mov w0, #OS_JK_DEV_CODE
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #216
+    bl _pm_json_get_str
+    cbz w0, Llk_err_a
+    ldr x9, [sp, #224]
+    cbz x9, Llk_err_a
+    mov w0, #OS_JK_USER_CODE
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #232
+    bl _pm_json_get_str
+    cbz w0, Llk_err_a
+    ldr x9, [sp, #240]
+    cbz x9, Llk_err_a
+    mov w0, #OS_JK_VERIF_URI
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #248
+    bl _pm_json_get_str
+    cbz w0, Llk_err_a
+    add x0, sp, #120
+    ldp x1, x2, [sp, #248]
+    bl _pm_buf_append
+    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
+    mov w1, #0
+    bl l_url_is_trusted
+    cbz w0, Llk_bad_uri
+    mov w0, #OS_JK_VERIF_URIC
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #264
+    bl _pm_json_get_str
+    cbz w0, Llk_err_a
+    add x0, sp, #120
+    bl _pm_buf_clear
+    add x0, sp, #120
+    ldp x1, x2, [sp, #264]
+    bl _pm_buf_append
+    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
+    mov w1, #0
+    bl l_url_is_trusted
+    cbz w0, Llk_bad_uri
+    mov x9, #900
+    str x9, [sp, #280]
+    mov x0, x23
+    mov w1, #OS_JK_EXPIRES
+    add x2, sp, #280
+    bl l_json_pos_num
+    mov x9, #5
+    str x9, [sp, #288]
+    mov x0, x23
+    mov w1, #OS_JK_INTERVAL
+    add x2, sp, #288
+    bl l_json_pos_num
+    add x0, sp, #72
+    ldp x1, x2, [sp, #216]
+    bl _pm_buf_append
+    add x0, sp, #96
+    ldp x1, x2, [sp, #232]
+    bl _pm_buf_append
+    add x0, sp, #184
+    bl l_arena_zero_destroy
+    mov x0, x19
+    ldr x1, [sp, #(120 + OFF_BUF_DATA)]
+    ldr x2, [sp, #(96 + OFF_BUF_DATA)]
+    bl l_ui_show
+    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
+    bl l_open_browser
+    mov x0, x19
+    mov w1, #OS_ST_WAIT_DEV
+    bl l_ui_status
+    add x0, sp, #0
+    bl _pm_buf_clear
+    add x0, sp, #0
+    bl l_kimi_base_url
+    mov w0, #OS_KIMI_TOK_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    ldr x9, [sp, #(0 + OFF_BUF_DATA)]
+    str x9, [sp, #(304 + OFF_SDP_URL)]
+    mov w0, #OS_KIMI_CID
+    bl l_os
+    str x0, [sp, #(304 + OFF_SDP_CID)]
+    ldr x9, [sp, #(72 + OFF_BUF_DATA)]
+    str x9, [sp, #(304 + OFF_SDP_DCODE)]
+    str x20, [sp, #(304 + OFF_SDP_SIG)]
+    str x19, [sp, #(304 + OFF_SDP_UI)]
+    str x21, [sp, #(304 + OFF_SDP_CRED)]
+    str xzr, [sp, #(304 + OFF_SDP_IDTOK)]
+    str xzr, [sp, #(304 + OFF_SDP_SKEW)]
+    mov w9, #1
+    str w9, [sp, #(304 + OFF_SDP_MODE)]
+    adrp x9, l_std_dev_poll_cb@PAGE
+    add x9, x9, l_std_dev_poll_cb@PAGEOFF
+    str x9, [sp, #(384 + OFF_DP_FN)]
+    add x9, sp, #304
+    str x9, [sp, #(384 + OFF_DP_CTX)]
+    str x20, [sp, #(384 + OFF_DP_SIG)]
+    str x19, [sp, #(384 + OFF_DP_UI)]
+    ldr x9, [sp, #288]
+    str x9, [sp, #(384 + OFF_DP_INT_S)]
+    ldr x9, [sp, #280]
+    str x9, [sp, #(384 + OFF_DP_EXP_S)]
+    mov x9, #1
+    str x9, [sp, #(384 + OFF_DP_WAIT0)]
+    add x0, sp, #384
+    bl l_device_poll
+    mov w22, w0
+    b Llk_fin
+Llk_bad_uri:
+    mov x0, x19
+    mov w1, #OS_ST_BAD_URI
+    bl l_ui_status
+Llk_err_a:
+    add x0, sp, #184
+    bl l_arena_zero_destroy
+Llk_err:
+    mov w22, #-1
+Llk_fin:
+    add x0, sp, #120
+    bl l_buf_zero_free
+    add x0, sp, #96
+    bl l_buf_zero_free
+    add x0, sp, #72
+    bl l_buf_zero_free
+    add x0, sp, #48
+    bl l_buf_zero_free
+    add x0, sp, #24
+    bl l_buf_zero_free
+    add x0, sp, #0
+    bl l_buf_zero_free
+    mov w0, w22
+    b _pm_ep_28
+
+.p2align 2
+l_refresh_kimi:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #176
+    ldrb w9, [x19, #OFF_AC_REFRESH]
+    cbz w9, Lrk_err0
+    mov x0, #1
+    mov x1, #SZ_PM_AUTH_CRED
+    bl _calloc
+    mov x20, x0
+    cbz x20, Lrk_err0
+    add x0, sp, #0
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #24
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #48
+    mov x1, #512
+    bl _pm_buf_init
+    add x0, sp, #0
+    bl l_kimi_base_url
+    mov w0, #OS_KIMI_TOK_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    str wzr, [sp, #104]
+    mov w0, #OS_KIMI_CID
+    bl l_os
+    mov x3, x0
+    add x0, sp, #24
+    add x1, sp, #104
+    mov w2, #OS_P_CID
+    bl l_form_add
+    mov w0, #OS_P_GT_REF
+    bl l_os
+    mov x3, x0
+    add x0, sp, #24
+    add x1, sp, #104
+    mov w2, #OS_P_GRANT
+    bl l_form_add
+    add x0, sp, #24
+    add x1, sp, #104
+    mov w2, #OS_P_GT_REF
+    add x3, x19, #OFF_AC_REFRESH
+    bl l_form_add
+    mov w0, #OS_HDR_ACCEPT
+    bl l_os
+    str x0, [sp, #72]
+    mov w0, #OS_HDR_FORM
+    bl l_os
+    str x0, [sp, #80]
+    str xzr, [sp, #88]
+    mov w0, #OS_TENV_POLLMIN
+    mov x1, #1000
+    bl l_tov_u64
+    mov x22, x0
+    mov w23, #0
+    mov w21, #-1
+Lrk_try:
+    cbz w23, Lrk_req
+    sub w9, w23, #1
+    lsl x0, x22, x9
+    mov x1, #0
+    bl l_abortable_sleep
+Lrk_req:
+    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
+    add x1, sp, #72
+    ldp x2, x3, [sp, #(24 + OFF_BUF_DATA)]
+    mov x4, #0
+    add x5, sp, #48
+    add x6, sp, #96
+    bl l_http_do
+    cbnz w0, Lrk_retry
+    ldr x24, [sp, #96]
+    cmp x24, #200
+    b.lt Lrk_chk_fail
+    cmp x24, #300
+    b.ge Lrk_chk_fail
+    add x0, sp, #48
+    mov x1, x20
+    mov x2, #0
+    mov x3, #0
+    mov x4, #0
+    mov x5, #0
+    mov w6, #0
+    bl l_parse_std_token
+    mov w21, w0
+    cbnz w21, Lrk_fin
+    mov x0, x19
+    mov x1, x20
+    mov x2, #SZ_PM_AUTH_CRED
+    bl _memcpy
+    b Lrk_fin
+Lrk_chk_fail:
+    cmp x24, #401
+    b.eq Lrk_fin
+    cmp x24, #403
+    b.eq Lrk_fin
+    cmp x24, #429
+    b.eq Lrk_retry
+    cmp x24, #500
+    b.ge Lrk_retry
+    b Lrk_fin
+Lrk_retry:
+    add w23, w23, #1
+    cmp w23, #4
+    b.lo Lrk_try
+Lrk_fin:
+    add x0, sp, #48
+    bl l_buf_zero_free
+    add x0, sp, #24
+    bl l_buf_zero_free
+    add x0, sp, #0
+    bl l_buf_zero_free
+    mov x0, x20
+    bl _pm_auth_zero_cred
+    mov x0, x20
+    bl _free
+    mov w0, w21
+    b _pm_ep_28
+Lrk_err0:
+    mov w0, #-1
+    b _pm_ep_28
+
+.p2align 2
+l_meta_mint_key:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #208
+    add x0, sp, #0
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #24
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #48
+    mov x1, #512
+    bl _pm_buf_init
+    mov w0, #OS_TENV_MINT
+    bl l_tov
+    cbnz x0, Lmmk_app
+    mov w0, #OS_TENV_BASE
+    bl l_tov
+    cbnz x0, Lmmk_app
+    mov w0, #OS_META_MINT_BASE
+    bl l_os
+Lmmk_app:
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    add x0, sp, #0
+    bl l_buf_strip_slash
+    mov w0, #OS_META_MINT_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    mov w0, #OS_HDR_AUTH_BR
+    bl l_os
+    mov x1, x0
+    add x0, sp, #24
+    bl _pm_buf_append_cstr
+    add x0, sp, #24
+    mov x1, x19
+    bl _pm_buf_append_cstr
+    mov w0, #OS_HDR_ACCEPT
+    bl l_os
+    str x0, [sp, #72]
+    ldr x0, [sp, #(24 + OFF_BUF_DATA)]
+    str x0, [sp, #80]
+    mov w0, #OS_HDR_JSON
+    bl l_os
+    str x0, [sp, #88]
+    mov w0, #OS_HDR_META_VER
+    bl l_os
+    str x0, [sp, #96]
+    str xzr, [sp, #104]
+    mov w0, #OS_EOBJ
+    bl l_os
+    mov x2, x0
+    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
+    add x1, sp, #72
+    mov x3, #2
+    mov x4, x20
+    add x5, sp, #48
+    add x6, sp, #112
+    bl l_http_do
+    mov w23, w0
+    add x0, sp, #24
+    bl l_buf_zero_free
+    cbnz w23, Lmmk_fin_n24
+    ldr x9, [sp, #112]
+    cmp x9, #200
+    b.lt Lmmk_err_n24
+    cmp x9, #300
+    b.ge Lmmk_err_n24
+    add x0, sp, #120
+    add x1, sp, #48
+    bl l_json_parse_resp
+    mov x24, x0
+    cbz x24, Lmmk_err_a
+    mov w0, #OS_JK_API_KEY
+    bl l_os
+    mov x1, x0
+    mov x0, x24
+    add x2, sp, #152
+    bl _pm_json_get_str
+    cbz w0, Lmmk_err_a
+    ldr x9, [sp, #160]
+    cbz x9, Lmmk_err_a
+    mov x0, x22
+    bl _pm_auth_zero_cred
+    mov w9, #2
+    str w9, [x22, #OFF_AC_TYPE]
+    bl _pm_now_ms
+    movz x9, #0x0526, lsl #16
+    movk x9, #0x5c00
+    add x9, x0, x9
+    str x9, [x22, #OFF_AC_EXPIRES]
+    add x0, x22, #OFF_AC_KEY
+    mov x1, #CAP_AC_KEY
+    ldp x2, x3, [sp, #152]
+    bl l_cred_copy_strict
+    cbnz w0, Lmmk_long
+    mov x0, x19
+    bl _strlen
+    mov x3, x0
+    add x0, x22, #OFF_AC_REFRESH
+    mov x1, #CAP_AC_REFRESH
+    mov x2, x19
+    bl l_cred_copy_strict
+    cbnz w0, Lmmk_long
+    add x0, sp, #120
+    bl l_arena_zero_destroy
+    mov w23, #0
+    b Lmmk_fin_n24
+Lmmk_long:
+    mov x0, x22
+    bl _pm_auth_zero_cred
+    mov x0, x21
+    mov w1, #OS_ST_TOKEN_LONG
+    bl l_ui_status
+Lmmk_err_a:
+    add x0, sp, #120
+    bl l_arena_zero_destroy
+Lmmk_err_n24:
+    mov w23, #-1
+Lmmk_fin_n24:
+    add x0, sp, #48
+    bl l_buf_zero_free
+    add x0, sp, #0
+    bl l_buf_zero_free
+    mov w0, w23
+    b _pm_ep_28
+
+.p2align 2
+l_login_meta:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #496
+    add x0, sp, #0
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #24
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #48
+    mov x1, #512
+    bl _pm_buf_init
+    add x0, sp, #72
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #96
+    mov x1, #64
+    bl _pm_buf_init
+    add x0, sp, #120
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #144
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #0
+    mov w1, #OS_META_AUTH_BASE
+    mov w2, #OS_TENV_BASE
+    bl l_base_url
+    mov w0, #OS_META_DEV_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    str wzr, [sp, #168]
+    mov w0, #OS_META_CID
+    bl l_os
+    mov x3, x0
+    add x0, sp, #24
+    add x1, sp, #168
+    mov w2, #OS_P_CID
+    bl l_form_add
+    mov w0, #OS_HDR_ACCEPT
+    bl l_os
+    str x0, [sp, #176]
+    mov w0, #OS_HDR_FORM
+    bl l_os
+    str x0, [sp, #184]
+    str xzr, [sp, #192]
+    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
+    add x1, sp, #176
+    ldp x2, x3, [sp, #(24 + OFF_BUF_DATA)]
+    mov x4, x20
+    add x5, sp, #48
+    add x6, sp, #200
+    bl l_http_do
+    mov w22, w0
+    cbnz w22, Llm_fin
+    ldr x9, [sp, #200]
+    cmp x9, #200
+    b.lt Llm_err
+    cmp x9, #300
+    b.ge Llm_err
+    add x0, sp, #208
+    add x1, sp, #48
+    bl l_json_parse_resp
+    mov x23, x0
+    cbz x23, Llm_err_a
+    mov w0, #OS_JK_DEV_CODE
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #240
+    bl _pm_json_get_str
+    cbz w0, Llm_err_a
+    ldr x9, [sp, #248]
+    cbz x9, Llm_err_a
+    mov w0, #OS_JK_USER_CODE
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #256
+    bl _pm_json_get_str
+    cbz w0, Llm_err_a
+    ldr x9, [sp, #264]
+    cbz x9, Llm_err_a
+    mov w0, #OS_JK_VERIF_URIC
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #272
+    bl _pm_json_get_str
+    cbz w0, Llm_try_vu
+    ldr x9, [sp, #280]
+    cbz x9, Llm_try_vu
+    add x0, sp, #120
+    ldp x1, x2, [sp, #272]
+    bl _pm_buf_append
+    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
+    mov w1, #0
+    bl l_url_is_trusted
+    cbnz w0, Llm_uri_ok
+    add x0, sp, #120
+    bl _pm_buf_clear
+Llm_try_vu:
+    mov w0, #OS_JK_VERIF_URI
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #272
+    bl _pm_json_get_str
+    cbz w0, Llm_bad_uri
+    add x0, sp, #120
+    ldp x1, x2, [sp, #272]
+    bl _pm_buf_append
+    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
+    mov w1, #0
+    bl l_url_is_trusted
+    cbz w0, Llm_bad_uri
+Llm_uri_ok:
+    mov x9, #900
+    str x9, [sp, #296]
+    mov x0, x23
+    mov w1, #OS_JK_EXPIRES
+    add x2, sp, #296
+    bl l_json_pos_num
+    str xzr, [sp, #304]
+    mov x0, x23
+    mov w1, #OS_JK_INTERVAL
+    add x2, sp, #304
+    bl l_json_pos_num
+    add x0, sp, #72
+    ldp x1, x2, [sp, #240]
+    bl _pm_buf_append
+    add x0, sp, #96
+    ldp x1, x2, [sp, #256]
+    bl _pm_buf_append
+    add x0, sp, #208
+    bl l_arena_zero_destroy
+    mov x0, x19
+    ldr x1, [sp, #(120 + OFF_BUF_DATA)]
+    ldr x2, [sp, #(96 + OFF_BUF_DATA)]
+    bl l_ui_show
+    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
+    bl l_open_browser
+    mov x0, x19
+    mov w1, #OS_ST_WAIT_DEV
+    bl l_ui_status
+    add x0, sp, #0
+    bl _pm_buf_clear
+    add x0, sp, #0
+    mov w1, #OS_META_AUTH_BASE
+    mov w2, #OS_TENV_BASE
+    bl l_base_url
+    mov w0, #OS_META_TOK_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    ldr x9, [sp, #(0 + OFF_BUF_DATA)]
+    str x9, [sp, #(320 + OFF_SDP_URL)]
+    mov w0, #OS_META_CID
+    bl l_os
+    str x0, [sp, #(320 + OFF_SDP_CID)]
+    ldr x9, [sp, #(72 + OFF_BUF_DATA)]
+    str x9, [sp, #(320 + OFF_SDP_DCODE)]
+    str x20, [sp, #(320 + OFF_SDP_SIG)]
+    str x19, [sp, #(320 + OFF_SDP_UI)]
+    str xzr, [sp, #(320 + OFF_SDP_CRED)]
+    add x9, sp, #144
+    str x9, [sp, #(320 + OFF_SDP_IDTOK)]
+    str xzr, [sp, #(320 + OFF_SDP_SKEW)]
+    mov w9, #2
+    str w9, [sp, #(320 + OFF_SDP_MODE)]
+    adrp x9, l_std_dev_poll_cb@PAGE
+    add x9, x9, l_std_dev_poll_cb@PAGEOFF
+    str x9, [sp, #(400 + OFF_DP_FN)]
+    add x9, sp, #320
+    str x9, [sp, #(400 + OFF_DP_CTX)]
+    str x20, [sp, #(400 + OFF_DP_SIG)]
+    str x19, [sp, #(400 + OFF_DP_UI)]
+    ldr x9, [sp, #304]
+    str x9, [sp, #(400 + OFF_DP_INT_S)]
+    ldr x9, [sp, #296]
+    str x9, [sp, #(400 + OFF_DP_EXP_S)]
+    mov x9, #1
+    str x9, [sp, #(400 + OFF_DP_WAIT0)]
+    add x0, sp, #400
+    bl l_device_poll
+    mov w22, w0
+    cbnz w22, Llm_fin
+    mov x0, x19
+    mov w1, #OS_ST_MINT
+    bl l_ui_status
+    ldr x0, [sp, #(144 + OFF_BUF_DATA)]
+    mov x1, x20
+    mov x2, x19
+    mov x3, x21
+    bl l_meta_mint_key
+    mov w22, w0
+    b Llm_fin
+Llm_bad_uri:
+    mov x0, x19
+    mov w1, #OS_ST_BAD_URI
+    bl l_ui_status
+Llm_err_a:
+    add x0, sp, #208
+    bl l_arena_zero_destroy
+Llm_err:
+    mov w22, #-1
+Llm_fin:
+    add x0, sp, #144
+    bl l_buf_zero_free
+    add x0, sp, #120
+    bl l_buf_zero_free
+    add x0, sp, #96
+    bl l_buf_zero_free
+    add x0, sp, #72
+    bl l_buf_zero_free
+    add x0, sp, #48
+    bl l_buf_zero_free
+    add x0, sp, #24
+    bl l_buf_zero_free
+    add x0, sp, #0
+    bl l_buf_zero_free
+    mov w0, w22
+    b _pm_ep_28
+
+.p2align 2
+l_refresh_meta:
+    mov x9, x30
+    bl _pm_pro_22m
+    ldrb w9, [x19, #OFF_AC_REFRESH]
+    cbz w9, Lrm_err0
+    mov x0, #1
+    mov x1, #SZ_PM_AUTH_CRED
+    bl _calloc
+    mov x20, x0
+    cbz x20, Lrm_err0
+    add x0, x19, #OFF_AC_REFRESH
+    mov x1, #0
+    mov x2, #0
+    mov x3, x20
+    bl l_meta_mint_key
+    mov w21, w0
+    cbnz w21, Lrm_fin
+    mov x0, x19
+    mov x1, x20
+    mov x2, #SZ_PM_AUTH_CRED
+    bl _memcpy
+Lrm_fin:
+    mov x0, x20
+    bl _pm_auth_zero_cred
+    mov x0, x20
+    bl _free
+    mov w0, w21
+    b _pm_ep_22
+Lrm_err0:
+    mov w0, #-1
+    b _pm_ep_22
+
+.p2align 2
+l_login_openrouter:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #496
+    add x0, sp, #0
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #24
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #48
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #72
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #96
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #120
+    mov x1, #512
+    bl _pm_buf_init
+    add x0, sp, #224
+    add x1, sp, #272
+    bl l_pkce_gen
+    mov w0, #OS_OR_CB_PFX
+    bl l_os
+    mov x1, x0
+    add x0, sp, #72
+    bl _pm_buf_append_cstr
+    add x0, sp, #320
+    bl l_gen_uuid_v4
+    add x0, sp, #72
+    add x1, sp, #320
+    bl _pm_buf_append_cstr
+    mov w0, #OS_ENV_CB_HOST
+    bl l_os
+    bl _getenv
+    mov x22, x0
+    cbz x22, Llor_defh
+    ldrb w9, [x22]
+    cbnz w9, Llor_bind
+Llor_defh:
+    mov w0, #OS_LOOPBACK
+    bl l_os
+    mov x22, x0
+Llor_bind:
+    mov x0, x22
+    mov w1, #0
+    add x2, sp, #144
+    add x3, sp, #148
+    add x4, sp, #368
+    bl l_cb_start
+    cbnz w0, Llor_err
+    mov w0, #OS_HTTP_PFX
+    bl l_os
+    mov x1, x0
+    add x0, sp, #24
+    bl _pm_buf_append_cstr
+    add x0, sp, #24
+    mov x1, x22
+    bl _pm_buf_append_cstr
+    add x0, sp, #24
+    mov w1, #0x3a
+    bl _pm_buf_append_char
+    ldrh w1, [sp, #148]
+    add x0, sp, #24
+    bl _pm_buf_append_u64
+    add x0, sp, #24
+    ldr x1, [sp, #(72 + OFF_BUF_DATA)]
+    bl _pm_buf_append_cstr
+    add x0, sp, #0
+    mov w1, #OS_OR_BASE
+    mov w2, #OS_TENV_BASE
+    bl l_base_url
+    mov w0, #OS_OR_AUTH_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    add x0, sp, #0
+    mov w1, #0x3f
+    bl _pm_buf_append_char
+    str wzr, [sp, #372]
+    ldr x3, [sp, #(24 + OFF_BUF_DATA)]
+    add x0, sp, #0
+    add x1, sp, #372
+    mov w2, #OS_P_CB_URL
+    bl l_form_add
+    add x0, sp, #0
+    add x1, sp, #372
+    mov w2, #OS_P_CHAL
+    add x3, sp, #272
+    bl l_form_add
+    mov w0, #OS_P_S256
+    bl l_os
+    mov x3, x0
+    add x0, sp, #0
+    add x1, sp, #372
+    mov w2, #OS_P_CHAL_M
+    bl l_form_add
+    mov x0, x19
+    ldr x1, [sp, #(0 + OFF_BUF_DATA)]
+    mov x2, #0
+    bl l_ui_show
+    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
+    bl l_open_browser
+    mov x0, x19
+    mov w1, #OS_ST_WAIT
+    bl l_ui_status
+    mov w9, #CB_FL_BARE_CODE
+    strh w9, [sp, #(144 + OFF_CB_FLAGS)]
+    ldr x9, [sp, #(72 + OFF_BUF_DATA)]
+    str x9, [sp, #(144 + OFF_CB_PATH)]
+    str xzr, [sp, #(144 + OFF_CB_STATE)]
+    str xzr, [sp, #(144 + OFF_CB_PFX)]
+    str x19, [sp, #(144 + OFF_CB_UI)]
+    str x20, [sp, #(144 + OFF_CB_SIG)]
+    movz x9, #0x0004, lsl #16
+    movk x9, #0x93e0
+    str x9, [sp, #(144 + OFF_CB_TIMEOUT)]
+    add x9, sp, #48
+    str x9, [sp, #(144 + OFF_CB_CODE)]
+    str xzr, [sp, #(144 + OFF_CB_CID)]
+    add x0, sp, #144
+    bl l_cb_wait
+    mov w24, w0
+    ldr w0, [sp, #144]
+    tbnz w0, #31, Llor_nocl
+    bl _close
+Llor_nocl:
+    cbnz w24, Llor_fin
+    mov x0, x19
+    mov w1, #OS_ST_EXCH
+    bl l_ui_status
+    add x0, sp, #0
+    bl _pm_buf_clear
+    add x0, sp, #0
+    mov w1, #OS_OR_BASE
+    mov w2, #OS_TENV_BASE
+    bl l_base_url
+    mov w0, #OS_OR_TOK_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    mov w0, #OS_J_OR0
+    bl l_os
+    mov x1, x0
+    add x0, sp, #96
+    bl _pm_buf_append_cstr
+    add x0, sp, #96
+    ldp x1, x2, [sp, #(48 + OFF_BUF_DATA)]
+    bl _pm_buf_append_json_str
+    mov w0, #OS_J_OR1
+    bl l_os
+    mov x1, x0
+    add x0, sp, #96
+    bl _pm_buf_append_cstr
+    add x0, sp, #224
+    bl _strlen
+    mov x2, x0
+    add x0, sp, #96
+    add x1, sp, #224
+    bl _pm_buf_append_json_str
+    mov w0, #OS_J_OR2
+    bl l_os
+    mov x1, x0
+    add x0, sp, #96
+    bl _pm_buf_append_cstr
+    mov w0, #OS_HDR_ACCEPT
+    bl l_os
+    str x0, [sp, #384]
+    mov w0, #OS_HDR_JSON
+    bl l_os
+    str x0, [sp, #392]
+    str xzr, [sp, #400]
+    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
+    add x1, sp, #384
+    ldp x2, x3, [sp, #(96 + OFF_BUF_DATA)]
+    mov x4, x20
+    add x5, sp, #120
+    add x6, sp, #408
+    bl l_http_do
+    mov w24, w0
+    cbnz w24, Llor_fin
+    ldr x9, [sp, #408]
+    cmp x9, #200
+    b.lt Llor_err
+    cmp x9, #300
+    b.ge Llor_err
+    add x0, sp, #416
+    add x1, sp, #120
+    bl l_json_parse_resp
+    mov x25, x0
+    cbz x25, Llor_err_a
+    mov w0, #OS_JK_KEY
+    bl l_os
+    mov x1, x0
+    mov x0, x25
+    add x2, sp, #448
+    bl _pm_json_get_str
+    cbz w0, Llor_err_a
+    ldr x9, [sp, #456]
+    cbz x9, Llor_err_a
+    mov x0, x21
+    bl _pm_auth_zero_cred
+    mov w9, #2
+    str w9, [x21, #OFF_AC_TYPE]
+    movz x9, #0x001f, lsl #48
+    movk x9, #0xffff, lsl #32
+    movk x9, #0xffff, lsl #16
+    movk x9, #0xffff
+    str x9, [x21, #OFF_AC_EXPIRES]
+    add x0, x21, #OFF_AC_KEY
+    mov x1, #CAP_AC_KEY
+    ldp x2, x3, [sp, #448]
+    bl l_cred_copy_strict
+    cbnz w0, Llor_long
+    add x0, sp, #416
+    bl l_arena_zero_destroy
+    mov w24, #0
+    b Llor_fin
+Llor_long:
+    mov x0, x21
+    bl _pm_auth_zero_cred
+    mov x0, x19
+    mov w1, #OS_ST_TOKEN_LONG
+    bl l_ui_status
+Llor_err_a:
+    add x0, sp, #416
+    bl l_arena_zero_destroy
+Llor_err:
+    mov w24, #-1
+Llor_fin:
+    add x0, sp, #224
+    mov x1, #144
+    bl _pm_zero
+    add x0, sp, #120
+    bl l_buf_zero_free
+    add x0, sp, #96
+    bl l_buf_zero_free
+    add x0, sp, #72
+    bl l_buf_zero_free
+    add x0, sp, #48
+    bl l_buf_zero_free
+    add x0, sp, #24
+    bl l_buf_zero_free
+    add x0, sp, #0
+    bl l_buf_zero_free
+    mov w0, w24
+    b _pm_ep_28
+
+.p2align 2
+l_radius_base_url:
+    mov x9, x30
+    bl _pm_pro_22m
+    mov w0, #OS_TENV_BASE
+    bl l_tov
+    cbnz x0, Lrbu_app
+    mov w0, #OS_ENV_RADIUS_GW
+    bl l_os
+    bl _getenv
+    mov x20, x0
+    cbz x20, Lrbu_def
+    ldrb w9, [x20]
+    cbz w9, Lrbu_def
+    mov x0, x20
+    mov w1, #0
+    bl l_url_is_trusted
+    cbnz w0, Lrbu_app20
+    mov w0, #OS_HTTPS_PFX
+    bl l_os
+    mov x1, x0
+    mov x0, x19
+    bl _pm_buf_append_cstr
+Lrbu_app20:
+    mov x0, x20
+    b Lrbu_app
+Lrbu_def:
+    mov w0, #OS_RAD_BASE
+    bl l_os
+Lrbu_app:
+    mov x1, x0
+    mov x0, x19
+    bl _pm_buf_append_cstr
+    mov x0, x19
+    bl l_buf_strip_slash
+    b _pm_ep_22
+
+.p2align 2
+l_login_radius_browser:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #576
+    add x0, sp, #0
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #24
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #48
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #72
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #96
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #120
+    mov x1, #512
+    bl _pm_buf_init
+    add x0, sp, #0
+    bl l_radius_base_url
+    mov w0, #OS_RAD_DISC_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    mov w0, #OS_HDR_ACCEPT
+    bl l_os
+    str x0, [sp, #384]
+    str xzr, [sp, #392]
+    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
+    add x1, sp, #384
+    mov x2, #0
+    mov x3, #0
+    mov x4, x20
+    add x5, sp, #120
+    add x6, sp, #408
+    bl l_http_do
+    mov w24, w0
+    cbnz w24, Llrb_fin
+    ldr x9, [sp, #408]
+    cmp x9, #200
+    b.lt Llrb_err
+    cmp x9, #300
+    b.ge Llrb_err
+    add x0, sp, #416
+    add x1, sp, #120
+    bl l_json_parse_resp
+    mov x25, x0
+    cbz x25, Llrb_err_a
+    mov w0, #OS_JK_AUTH_EP
+    bl l_os
+    mov x1, x0
+    mov x0, x25
+    add x2, sp, #448
+    bl _pm_json_get_str
+    cbz w0, Llrb_err_a
+    ldr x9, [sp, #456]
+    cbz x9, Llrb_err_a
+    add x0, sp, #72
+    ldp x1, x2, [sp, #448]
+    bl _pm_buf_append
+    add x0, sp, #416
+    bl l_arena_zero_destroy
+    ldr x0, [sp, #(72 + OFF_BUF_DATA)]
+    mov w1, #0
+    bl l_url_is_trusted
+    cbz w0, Llrb_bad_uri
+    add x0, sp, #224
+    add x1, sp, #272
+    bl l_pkce_gen
+    add x0, sp, #320
+    bl l_gen_uuid_v4
+    mov w0, #OS_TENV_PORT
+    bl l_tov
+    mov w23, #1456
+    cbz x0, Llrb_bind
+    mov x1, #0
+    mov w2, #10
+    bl _strtoull
+    mov w23, w0
+Llrb_bind:
+    mov w0, #OS_LOOPBACK
+    bl l_os
+    mov w1, w23
+    add x2, sp, #144
+    add x3, sp, #148
+    add x4, sp, #464
+    bl l_cb_start
+    cbz w0, Llrb_redir
+    mov x0, x19
+    mov w1, #OS_ST_PORT_BUSY
+    bl l_ui_status
+    b Llrb_err
+Llrb_redir:
+    mov w0, #OS_HTTP_PFX
+    bl l_os
+    mov x1, x0
+    add x0, sp, #24
+    bl _pm_buf_append_cstr
+    mov w0, #OS_LOOPBACK
+    bl l_os
+    mov x1, x0
+    add x0, sp, #24
+    bl _pm_buf_append_cstr
+    add x0, sp, #24
+    mov w1, #0x3a
+    bl _pm_buf_append_char
+    ldrh w1, [sp, #148]
+    add x0, sp, #24
+    bl _pm_buf_append_u64
+    mov w0, #OS_RAD_CB_PATH
+    bl l_os
+    mov x1, x0
+    add x0, sp, #24
+    bl _pm_buf_append_cstr
+    add x0, sp, #0
+    bl _pm_buf_clear
+    add x0, sp, #0
+    ldp x1, x2, [sp, #(72 + OFF_BUF_DATA)]
+    bl _pm_buf_append
+    add x0, sp, #0
+    mov w1, #0x3f
+    bl _pm_buf_append_char
+    str wzr, [sp, #468]
+    mov w0, #OS_P_CODE
+    bl l_os
+    mov x3, x0
+    add x0, sp, #0
+    add x1, sp, #468
+    mov w2, #OS_P_RESP_TYPE
+    bl l_form_add
+    mov w0, #OS_RAD_CID
+    bl l_os
+    mov x3, x0
+    add x0, sp, #0
+    add x1, sp, #468
+    mov w2, #OS_P_CID
+    bl l_form_add
+    ldr x3, [sp, #(24 + OFF_BUF_DATA)]
+    add x0, sp, #0
+    add x1, sp, #468
+    mov w2, #OS_P_REDIR
+    bl l_form_add
+    mov w0, #OS_RAD_SCOPE
+    bl l_os
+    mov x3, x0
+    add x0, sp, #0
+    add x1, sp, #468
+    mov w2, #OS_P_SCOPE
+    bl l_form_add
+    add x0, sp, #0
+    add x1, sp, #468
+    mov w2, #OS_P_CHAL
+    add x3, sp, #272
+    bl l_form_add
+    mov w0, #OS_P_S256
+    bl l_os
+    mov x3, x0
+    add x0, sp, #0
+    add x1, sp, #468
+    mov w2, #OS_P_CHAL_M
+    bl l_form_add
+    mov w0, #OS_P_URL
+    bl l_os
+    mov x3, x0
+    add x0, sp, #0
+    add x1, sp, #468
+    mov w2, #OS_P_HANDOFF
+    bl l_form_add
+    add x0, sp, #0
+    add x1, sp, #468
+    mov w2, #OS_P_STATE
+    add x3, sp, #320
+    bl l_form_add
+    mov x0, x19
+    ldr x1, [sp, #(0 + OFF_BUF_DATA)]
+    mov x2, #0
+    bl l_ui_show
+    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
+    bl l_open_browser
+    mov x0, x19
+    mov w1, #OS_ST_WAIT
+    bl l_ui_status
+    mov w9, #CB_FL_BARE_CODE
+    strh w9, [sp, #(144 + OFF_CB_FLAGS)]
+    mov w0, #OS_RAD_CB_PATH
+    bl l_os
+    str x0, [sp, #(144 + OFF_CB_PATH)]
+    add x9, sp, #320
+    str x9, [sp, #(144 + OFF_CB_STATE)]
+    str xzr, [sp, #(144 + OFF_CB_PFX)]
+    str x19, [sp, #(144 + OFF_CB_UI)]
+    str x20, [sp, #(144 + OFF_CB_SIG)]
+    movz x9, #0x0004, lsl #16
+    movk x9, #0x93e0
+    str x9, [sp, #(144 + OFF_CB_TIMEOUT)]
+    add x9, sp, #48
+    str x9, [sp, #(144 + OFF_CB_CODE)]
+    str xzr, [sp, #(144 + OFF_CB_CID)]
+    add x0, sp, #144
+    bl l_cb_wait
+    mov w24, w0
+    ldr w0, [sp, #144]
+    tbnz w0, #31, Llrb_nocl
+    bl _close
+Llrb_nocl:
+    cbnz w24, Llrb_fin
+    mov x0, x19
+    mov w1, #OS_ST_EXCH
+    bl l_ui_status
+    add x0, sp, #0
+    bl _pm_buf_clear
+    add x0, sp, #0
+    bl l_radius_base_url
+    mov w0, #OS_RAD_TOK_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    str wzr, [sp, #468]
+    mov w0, #OS_P_GT_CODE
+    bl l_os
+    mov x3, x0
+    add x0, sp, #96
+    add x1, sp, #468
+    mov w2, #OS_P_GRANT
+    bl l_form_add
+    mov w0, #OS_RAD_CID
+    bl l_os
+    mov x3, x0
+    add x0, sp, #96
+    add x1, sp, #468
+    mov w2, #OS_P_CID
+    bl l_form_add
+    ldr x3, [sp, #(24 + OFF_BUF_DATA)]
+    add x0, sp, #96
+    add x1, sp, #468
+    mov w2, #OS_P_REDIR
+    bl l_form_add
+    ldr x3, [sp, #(48 + OFF_BUF_DATA)]
+    add x0, sp, #96
+    add x1, sp, #468
+    mov w2, #OS_P_CODE
+    bl l_form_add
+    add x0, sp, #96
+    add x1, sp, #468
+    mov w2, #OS_P_VERIF
+    add x3, sp, #224
+    bl l_form_add
+    mov w0, #OS_HDR_ACCEPT
+    bl l_os
+    str x0, [sp, #384]
+    mov w0, #OS_HDR_FORM
+    bl l_os
+    str x0, [sp, #392]
+    str xzr, [sp, #400]
+    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
+    add x1, sp, #384
+    ldp x2, x3, [sp, #(96 + OFF_BUF_DATA)]
+    mov x4, x20
+    add x5, sp, #120
+    add x6, sp, #408
+    bl l_http_do
+    mov w24, w0
+    cbnz w24, Llrb_fin
+    ldr x9, [sp, #408]
+    cmp x9, #200
+    b.lt Llrb_err
+    cmp x9, #300
+    b.ge Llrb_err
+    add x0, sp, #120
+    mov x1, x21
+    mov x2, x19
+    mov x3, #0
+    mov x4, #60000
+    mov x5, #0
+    mov w6, #2
+    bl l_parse_std_token
+    mov w24, w0
+    b Llrb_fin
+Llrb_bad_uri:
+    mov x0, x19
+    mov w1, #OS_ST_BAD_URI
+    bl l_ui_status
+    b Llrb_err
+Llrb_err_a:
+    add x0, sp, #416
+    bl l_arena_zero_destroy
+Llrb_err:
+    mov w24, #-1
+Llrb_fin:
+    add x0, sp, #224
+    mov x1, #144
+    bl _pm_zero
+    add x0, sp, #120
+    bl l_buf_zero_free
+    add x0, sp, #96
+    bl l_buf_zero_free
+    add x0, sp, #72
+    bl l_buf_zero_free
+    add x0, sp, #48
+    bl l_buf_zero_free
+    add x0, sp, #24
+    bl l_buf_zero_free
+    add x0, sp, #0
+    bl l_buf_zero_free
+    mov w0, w24
+    b _pm_ep_28
+
+.p2align 2
+l_login_radius_device:
+    mov x9, x30
+    bl _pm_pro_28m
+    sub sp, sp, #464
+    add x0, sp, #0
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #24
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #48
+    mov x1, #512
+    bl _pm_buf_init
+    add x0, sp, #72
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #96
+    mov x1, #64
+    bl _pm_buf_init
+    add x0, sp, #120
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #0
+    bl l_radius_base_url
+    mov w0, #OS_RAD_DEV_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    str wzr, [sp, #144]
+    mov w0, #OS_RAD_CID
+    bl l_os
+    mov x3, x0
+    add x0, sp, #24
+    add x1, sp, #144
+    mov w2, #OS_P_CID
+    bl l_form_add
+    mov w0, #OS_RAD_SCOPE
+    bl l_os
+    mov x3, x0
+    add x0, sp, #24
+    add x1, sp, #144
+    mov w2, #OS_P_SCOPE
+    bl l_form_add
+    mov w0, #OS_HDR_ACCEPT
+    bl l_os
+    str x0, [sp, #152]
+    mov w0, #OS_HDR_FORM
+    bl l_os
+    str x0, [sp, #160]
+    str xzr, [sp, #168]
+    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
+    add x1, sp, #152
+    ldp x2, x3, [sp, #(24 + OFF_BUF_DATA)]
+    mov x4, x20
+    add x5, sp, #48
+    add x6, sp, #176
+    bl l_http_do
+    mov w22, w0
+    cbnz w22, Llrd_fin
+    ldr x9, [sp, #176]
+    cmp x9, #200
+    b.lt Llrd_err
+    cmp x9, #300
+    b.ge Llrd_err
+    add x0, sp, #184
+    add x1, sp, #48
+    bl l_json_parse_resp
+    mov x23, x0
+    cbz x23, Llrd_err_a
+    mov w0, #OS_JK_DEV_CODE
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #216
+    bl _pm_json_get_str
+    cbz w0, Llrd_err_a
+    ldr x9, [sp, #224]
+    cbz x9, Llrd_err_a
+    mov w0, #OS_JK_USER_CODE
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #232
+    bl _pm_json_get_str
+    cbz w0, Llrd_err_a
+    ldr x9, [sp, #240]
+    cbz x9, Llrd_err_a
+    mov w0, #OS_JK_VERIF_URI
+    bl l_os
+    mov x1, x0
+    mov x0, x23
+    add x2, sp, #248
+    bl _pm_json_get_str
+    cbz w0, Llrd_err_a
+    add x0, sp, #120
+    ldp x1, x2, [sp, #248]
+    bl _pm_buf_append
+    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
+    mov w1, #0
+    bl l_url_is_trusted
+    cbz w0, Llrd_bad_uri
+    mov x0, x23
+    mov w1, #OS_JK_EXPIRES
+    add x2, sp, #280
+    bl l_json_pos_num
+    cbz w0, Llrd_err_a
+    str xzr, [sp, #288]
+    mov x0, x23
+    mov w1, #OS_JK_INTERVAL
+    add x2, sp, #288
+    bl l_json_pos_num
+    add x0, sp, #72
+    ldp x1, x2, [sp, #216]
+    bl _pm_buf_append
+    add x0, sp, #96
+    ldp x1, x2, [sp, #232]
+    bl _pm_buf_append
+    add x0, sp, #184
+    bl l_arena_zero_destroy
+    mov x0, x19
+    ldr x1, [sp, #(120 + OFF_BUF_DATA)]
+    ldr x2, [sp, #(96 + OFF_BUF_DATA)]
+    bl l_ui_show
+    ldr x0, [sp, #(120 + OFF_BUF_DATA)]
+    bl l_open_browser
+    mov x0, x19
+    mov w1, #OS_ST_WAIT_DEV
+    bl l_ui_status
+    add x0, sp, #0
+    bl _pm_buf_clear
+    add x0, sp, #0
+    bl l_radius_base_url
+    mov w0, #OS_RAD_TOK_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    ldr x9, [sp, #(0 + OFF_BUF_DATA)]
+    str x9, [sp, #(304 + OFF_SDP_URL)]
+    mov w0, #OS_RAD_CID
+    bl l_os
+    str x0, [sp, #(304 + OFF_SDP_CID)]
+    ldr x9, [sp, #(72 + OFF_BUF_DATA)]
+    str x9, [sp, #(304 + OFF_SDP_DCODE)]
+    str x20, [sp, #(304 + OFF_SDP_SIG)]
+    str x19, [sp, #(304 + OFF_SDP_UI)]
+    str x21, [sp, #(304 + OFF_SDP_CRED)]
+    str xzr, [sp, #(304 + OFF_SDP_IDTOK)]
+    mov x9, #60000
+    str x9, [sp, #(304 + OFF_SDP_SKEW)]
+    mov w9, #3
+    str w9, [sp, #(304 + OFF_SDP_MODE)]
+    adrp x9, l_std_dev_poll_cb@PAGE
+    add x9, x9, l_std_dev_poll_cb@PAGEOFF
+    str x9, [sp, #(384 + OFF_DP_FN)]
+    add x9, sp, #304
+    str x9, [sp, #(384 + OFF_DP_CTX)]
+    str x20, [sp, #(384 + OFF_DP_SIG)]
+    str x19, [sp, #(384 + OFF_DP_UI)]
+    ldr x9, [sp, #288]
+    str x9, [sp, #(384 + OFF_DP_INT_S)]
+    ldr x9, [sp, #280]
+    str x9, [sp, #(384 + OFF_DP_EXP_S)]
+    str xzr, [sp, #(384 + OFF_DP_WAIT0)]
+    add x0, sp, #384
+    bl l_device_poll
+    mov w22, w0
+    b Llrd_fin
+Llrd_bad_uri:
+    mov x0, x19
+    mov w1, #OS_ST_BAD_URI
+    bl l_ui_status
+Llrd_err_a:
+    add x0, sp, #184
+    bl l_arena_zero_destroy
+Llrd_err:
+    mov w22, #-1
+Llrd_fin:
+    add x0, sp, #120
+    bl l_buf_zero_free
+    add x0, sp, #96
+    bl l_buf_zero_free
+    add x0, sp, #72
+    bl l_buf_zero_free
+    add x0, sp, #48
+    bl l_buf_zero_free
+    add x0, sp, #24
+    bl l_buf_zero_free
+    add x0, sp, #0
+    bl l_buf_zero_free
+    mov w0, w22
+    b _pm_ep_28
+
+.p2align 2
+l_refresh_radius:
+    mov x9, x30
+    bl _pm_pro_26m
+    sub sp, sp, #128
+    ldrb w9, [x19, #OFF_AC_REFRESH]
+    cbz w9, Lrr_err0
+    mov x0, #1
+    mov x1, #SZ_PM_AUTH_CRED
+    bl _calloc
+    mov x20, x0
+    cbz x20, Lrr_err0
+    add x0, sp, #0
+    mov x1, #128
+    bl _pm_buf_init
+    add x0, sp, #24
+    mov x1, #256
+    bl _pm_buf_init
+    add x0, sp, #48
+    mov x1, #512
+    bl _pm_buf_init
+    add x0, sp, #0
+    bl l_radius_base_url
+    mov w0, #OS_RAD_TOK_P
+    bl l_os
+    mov x1, x0
+    add x0, sp, #0
+    bl _pm_buf_append_cstr
+    str wzr, [sp, #104]
+    mov w0, #OS_P_GT_REF
+    bl l_os
+    mov x3, x0
+    add x0, sp, #24
+    add x1, sp, #104
+    mov w2, #OS_P_GRANT
+    bl l_form_add
+    mov w0, #OS_RAD_CID
+    bl l_os
+    mov x3, x0
+    add x0, sp, #24
+    add x1, sp, #104
+    mov w2, #OS_P_CID
+    bl l_form_add
+    add x0, sp, #24
+    add x1, sp, #104
+    mov w2, #OS_P_GT_REF
+    add x3, x19, #OFF_AC_REFRESH
+    bl l_form_add
+    mov w0, #OS_HDR_ACCEPT
+    bl l_os
+    str x0, [sp, #72]
+    mov w0, #OS_HDR_FORM
+    bl l_os
+    str x0, [sp, #80]
+    str xzr, [sp, #88]
+    ldr x0, [sp, #(0 + OFF_BUF_DATA)]
+    add x1, sp, #72
+    ldp x2, x3, [sp, #(24 + OFF_BUF_DATA)]
+    mov x4, #0
+    add x5, sp, #48
+    add x6, sp, #96
+    bl l_http_do
+    mov w21, w0
+    cbnz w21, Lrr_fin
+    ldr x9, [sp, #96]
+    cmp x9, #200
+    b.lt Lrr_err
+    cmp x9, #300
+    b.ge Lrr_err
+    add x0, sp, #48
+    mov x1, x20
+    mov x2, #0
+    mov x3, #0
+    mov x4, #60000
+    mov x5, #0
+    mov w6, #2
+    bl l_parse_std_token
+    mov w21, w0
+    cbnz w21, Lrr_fin
+    mov x0, x19
+    mov x1, x20
+    mov x2, #SZ_PM_AUTH_CRED
+    bl _memcpy
+    b Lrr_fin
+Lrr_err:
+    mov w21, #-1
+Lrr_fin:
+    add x0, sp, #48
+    bl l_buf_zero_free
+    add x0, sp, #24
+    bl l_buf_zero_free
+    add x0, sp, #0
+    bl l_buf_zero_free
+    mov x0, x20
+    bl _pm_auth_zero_cred
+    mov x0, x20
+    bl _free
+    mov w0, w21
+    b _pm_ep_26
+Lrr_err0:
+    mov w0, #-1
+    b _pm_ep_26
+
 .globl _pm_oauth_login
 .p2align 2
 _pm_oauth_login:
@@ -3335,12 +5630,84 @@ Loal_chk_oai:
     mov x1, x0
     mov x0, x19
     bl _strcmp
-    cbnz w0, Loal_unsup
+    cbnz w0, Loal_chk_xai
 Loal_do_cgpt:
     mov x0, x20
     mov x1, x21
     mov x2, x22
     bl l_login_chatgpt
+    b _pm_ep_24
+Loal_chk_xai:
+    mov w0, #OS_PID_XAI
+    bl l_os
+    mov x1, x0
+    mov x0, x19
+    bl _strcmp
+    cbnz w0, Loal_chk_kimi
+    mov x0, x20
+    mov x1, x21
+    mov x2, x22
+    bl l_login_xai
+    b _pm_ep_24
+Loal_chk_kimi:
+    mov w0, #OS_PID_KIMI
+    bl l_os
+    mov x1, x0
+    mov x0, x19
+    bl _strcmp
+    cbnz w0, Loal_chk_meta
+    mov x0, x20
+    mov x1, x21
+    mov x2, x22
+    bl l_login_kimi
+    b _pm_ep_24
+Loal_chk_meta:
+    mov w0, #OS_PID_META
+    bl l_os
+    mov x1, x0
+    mov x0, x19
+    bl _strcmp
+    cbnz w0, Loal_chk_or
+    mov x0, x20
+    mov x1, x21
+    mov x2, x22
+    bl l_login_meta
+    b _pm_ep_24
+Loal_chk_or:
+    mov w0, #OS_PID_OPENROUTER
+    bl l_os
+    mov x1, x0
+    mov x0, x19
+    bl _strcmp
+    cbnz w0, Loal_chk_rad
+    mov x0, x20
+    mov x1, x21
+    mov x2, x22
+    bl l_login_openrouter
+    b _pm_ep_24
+Loal_chk_rad:
+    mov w0, #OS_PID_RADIUS
+    bl l_os
+    mov x1, x0
+    mov x0, x19
+    bl _strcmp
+    cbnz w0, Loal_chk_rdev
+    mov x0, x20
+    mov x1, x21
+    mov x2, x22
+    bl l_login_radius_browser
+    b _pm_ep_24
+Loal_chk_rdev:
+    mov w0, #OS_PID_RADIUS_DEV
+    bl l_os
+    mov x1, x0
+    mov x0, x19
+    bl _strcmp
+    cbnz w0, Loal_unsup
+    mov x0, x20
+    mov x1, x21
+    mov x2, x22
+    bl l_login_radius_device
     b _pm_ep_24
 Loal_unsup:
     mov x0, x20
@@ -3386,10 +5753,66 @@ Loar_chk_oai:
     mov x1, x0
     mov x0, x19
     bl _strcmp
-    cbnz w0, Loar_err
+    cbnz w0, Loar_chk_xai
 Loar_cgpt:
     mov x0, x20
     bl l_refresh_chatgpt
+    b _pm_ep_22
+Loar_chk_xai:
+    mov w0, #OS_PID_XAI
+    bl l_os
+    mov x1, x0
+    mov x0, x19
+    bl _strcmp
+    cbnz w0, Loar_chk_kimi
+    mov x0, x20
+    bl l_refresh_xai
+    b _pm_ep_22
+Loar_chk_kimi:
+    mov w0, #OS_PID_KIMI
+    bl l_os
+    mov x1, x0
+    mov x0, x19
+    bl _strcmp
+    cbnz w0, Loar_chk_meta
+    mov x0, x20
+    bl l_refresh_kimi
+    b _pm_ep_22
+Loar_chk_meta:
+    mov w0, #OS_PID_META
+    bl l_os
+    mov x1, x0
+    mov x0, x19
+    bl _strcmp
+    cbnz w0, Loar_chk_or
+    mov x0, x20
+    bl l_refresh_meta
+    b _pm_ep_22
+Loar_chk_or:
+    mov w0, #OS_PID_OPENROUTER
+    bl l_os
+    mov x1, x0
+    mov x0, x19
+    bl _strcmp
+    cbnz w0, Loar_chk_rad
+    mov w0, #0
+    b _pm_ep_22
+Loar_chk_rad:
+    mov w0, #OS_PID_RADIUS
+    bl l_os
+    mov x1, x0
+    mov x0, x19
+    bl _strcmp
+    cbz w0, Loar_rad
+    mov w0, #OS_PID_RADIUS_DEV
+    bl l_os
+    mov x1, x0
+    mov x0, x19
+    bl _strcmp
+    cbnz w0, Loar_err
+Loar_rad:
+    mov x0, x20
+    bl l_refresh_radius
     b _pm_ep_22
 Loar_err:
     mov w0, #-1
