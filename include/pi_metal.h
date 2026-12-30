@@ -878,6 +878,20 @@ int pm_auth_get_env(const char *provider_id, const char *var_name, char *out, si
 void pm_auth_zero_cred(pm_auth_cred_t *cred);
 void pm_auth_reset_cmd_cache(void);
 
+int pm_http_stream(const char *url, const char *const *headers, const char *body, size_t body_len,
+                   pm_abort_signal_t *sig, int (*on_bytes)(const char *, size_t, void *), void *ctx,
+                   long *status, char *err, size_t err_cap);
+
+typedef struct {
+    void (*show)(const char *url, const char *user_code, void *ctx);
+    void (*status)(const char *text, void *ctx);
+    int (*pasted)(char *out, size_t cap, void *ctx);
+    void *ctx;
+} pm_oauth_ui_t;
+
+int pm_oauth_login(const char *provider_id, const pm_oauth_ui_t *ui, pm_abort_signal_t *sig, pm_auth_cred_t *out);
+int pm_oauth_refresh(const char *provider_id, pm_auth_cred_t *cred);
+
 typedef struct {
     pm_model_entry_t *entries;
     size_t count;
