@@ -169,3 +169,7 @@ All 24 suites in `tests/test_pi_ported.c` link `build/asm_*.o` and pass with zer
 ---
 
 **Deep Dive:** Read [BENCHMARKS.md](BENCHMARKS.md) for the full 3-way Mach-O binary size audit, per-object byte breakdown, complete 37-workload Apple M3 Ultra and Apple M5 tables, hardware counter micro-ops, Metal 3/4 crossover sweeps, and roofline analysis.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Pi-ASM is a port of [Pi](https://github.com/earendil-works/pi) by Earendil Inc., which is also MIT licensed.
