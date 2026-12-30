@@ -2445,6 +2445,31 @@ Lpst_noab0:
     mov x0, x23
     bl _pm_provider_detect
     mov w24, w0
+    cmp w24, #3
+    ccmp w24, #4, #4, ne
+    b.eq Lpst_disp_resp
+    cmp w24, #9
+    b.eq Lpst_disp_pim
+    b Lpst_after_disp
+Lpst_disp_resp:
+    mov x8, x19
+    mov x0, x20
+    mov x1, x21
+    mov x2, x22
+    ldp x3, x4, [sp, #0]
+    mov x5, x23
+    bl _pm_responses_stream
+    b Lpst_exit
+Lpst_disp_pim:
+    mov x8, x19
+    mov x0, x20
+    mov x1, x21
+    mov x2, x22
+    ldp x3, x4, [sp, #0]
+    mov x5, x23
+    bl _pm_pi_messages_stream
+    b Lpst_exit
+Lpst_after_disp:
     mov w2, #PS_ENV_MOD
     mov w3, #PS_DEF_AMOD
     mov w9, #PS_DEF_OMOD

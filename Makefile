@@ -21,7 +21,7 @@ BENCH_OBJS := $(BUILD)/bench_pm_bench.o $(BUILD)/bench_main.o
 
 .PHONY: all clean test test-responses bench check-pure-asm
 
-all: $(TARGET) $(TEST_BIN) $(BENCH_BIN)
+all: $(TARGET) $(TEST_BIN) $(RESP_TEST_BIN) $(BENCH_BIN)
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -98,8 +98,9 @@ $(BENCH_BIN): $(ASM_LIB_OBJS) $(BENCH_OBJS)
 check-pure-asm:
 	@test -z "$$(find src -name '*.c' -o -name '*.m')" && echo "pure-asm verified: 0 C/ObjC files in src/"
 
-test: $(TEST_BIN)
+test: $(TEST_BIN) $(RESP_TEST_BIN)
 	./$(TEST_BIN)
+	./$(RESP_TEST_BIN)
 
 test-responses: $(RESP_TEST_BIN)
 	./$(RESP_TEST_BIN)
