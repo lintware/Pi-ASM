@@ -52,6 +52,14 @@ _pm_scmp:
     add x1, x9, w1, uxtw
     b _strcmp
 
+.globl _pm_sstrstr
+.p2align 2
+_pm_sstrstr:
+    adrp x9, Lpm_common_bss@PAGE
+    add x9, x9, Lpm_common_bss@PAGEOFF
+    add x1, x9, w1, uxtw
+    b _strstr
+
 .globl _pm_bcs
 .p2align 2
 _pm_bcs:
@@ -59,6 +67,53 @@ _pm_bcs:
     add x9, x9, Lpm_common_bss@PAGEOFF
     add x1, x9, w1, uxtw
     b _pm_buf_append_cstr
+
+.globl _pm_bcs_cstr
+.p2align 2
+_pm_bcs_cstr:
+    mov x9, x30
+    bl _pm_pro_22m
+    bl _pm_bcs
+    mov x0, x19
+    mov x1, x21
+    bl _pm_buf_append_cstr
+    b _pm_ep_22
+
+.globl _pm_bcs19
+.p2align 2
+_pm_bcs19:
+    mov x0, x19
+    b _pm_bcs
+
+.globl _pm_bch19
+.p2align 2
+_pm_bch19:
+    mov x0, x19
+    b _pm_buf_append_char
+
+.globl _pm_bkv19
+.p2align 2
+_pm_bkv19:
+    mov x0, x19
+    b _pm_bkv
+
+.globl _pm_bkvn19
+.p2align 2
+_pm_bkvn19:
+    mov x0, x19
+    b _pm_bkvn
+
+.globl _pm_comma19
+.p2align 2
+_pm_comma19:
+    mov x0, x19
+    b _pm_comma
+
+.globl _pm_jemit19
+.p2align 2
+_pm_jemit19:
+    mov x0, x19
+    b _pm_jemit
 
 .globl _pm_jog
 .p2align 2

@@ -1172,11 +1172,10 @@ add_script("CS_SCR_M_HDR", [
     (OP_LIT, "CS_M_J_STREAM"),
 ])
 add_script("CS_SCR_M_UIMG", [
-    (OP_KVN, "CS_M_J_RUARR", 0),
     (OP_LIT, "CS_M_J_UIMG0"),
-    (OP_LIT_SLOT, 2),
+    (OP_LIT_SLOT, 0),
     (OP_LIT, "CS_M_J_UIMG1"),
-    (OP_RAW, 3),
+    (OP_RAW, 1),
     (OP_LIT, "CS_M_J_UIMG2"),
 ])
 add_script("CS_SCR_M_TC", [
@@ -1259,6 +1258,23 @@ add_bytes(
 add_bytes(
     "RS_MOD_DEFS",
     struct.pack("<4H", OFFS["RS_OAI_DEF_MOD"], OFFS["RS_CODEX_DEF_MOD"], OFFS["RS_AZ_DEF_MOD"], OFFS["RS_RAD_DEF_MOD"]),
+)
+add_bytes(
+    "CS_V_ADC_FIELDS",
+    struct.pack(
+        "<6H",
+        OFFS["CS_V_K_CID"], OFFS["CS_V_FORM_0"],
+        OFFS["CS_V_K_CSEC"], OFFS["CS_V_FORM_1"],
+        OFFS["CS_V_K_REF"], OFFS["CS_V_FORM_2"],
+    ),
+)
+add_bytes(
+    "CS_B_SIGV4_ENV",
+    struct.pack("<3H", OFFS["CS_B_ENV_AK"], OFFS["CS_B_ENV_SK"], OFFS["CS_B_ENV_ST"]),
+)
+add_bytes(
+    "CS_B_SIGV4_INI",
+    struct.pack("<3H", OFFS["CS_B_INI_AK"], OFFS["CS_B_INI_SK"], OFFS["CS_B_INI_ST"]),
 )
 for _tname, _tkeys in (
     ("TOOL_FMT_OAI", ("RS_J_TOOLS", "RS_J_RT0", "RS_J_DESC", "RS_J_PARAMS", "RS_RBRACE", "RS_RBRACK")),

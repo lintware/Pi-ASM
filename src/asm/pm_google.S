@@ -8,36 +8,6 @@
 .section __TEXT,__text,regular,pure_instructions
 .subsections_via_symbols
 
-.p2align 2
-l_gbcs19:
-    mov x0, x19
-    b _pm_bcs
-
-.p2align 2
-l_gbch19:
-    mov x0, x19
-    b _pm_buf_append_char
-
-.p2align 2
-l_gbkv19:
-    mov x0, x19
-    b _pm_bkv
-
-.p2align 2
-l_gbkvn19:
-    mov x0, x19
-    b _pm_bkvn
-
-.p2align 2
-l_gcomma19:
-    mov x0, x19
-    b _pm_comma
-
-.p2align 2
-l_gjemit19:
-    mov x0, x19
-    b _pm_jemit
-
 .globl _pm_cl_is_valid_region
 .p2align 2
 _pm_cl_is_valid_region:
@@ -567,13 +537,96 @@ Lcrm_done:
 _pm_cl_hdr_kv:
     mov x9, x30
     bl _pm_pro_22m
-    bl _pm_bcs
-    mov x0, x19
-    mov x1, x21
-    bl _pm_buf_append_cstr
+    bl _pm_bcs_cstr
     ldr x0, [x19, #OFF_BUF_DATA]
     str x0, [x22], #8
     mov x0, x22
+    b _pm_ep_22
+
+.globl _pm_cl_abort_if
+.p2align 2
+_pm_cl_abort_if:
+    cbz x1, Lcai_no
+    ldarb w9, [x1]
+    cbz w9, Lcai_no
+    mov x9, x30
+    bl _pm_pro_20m
+    mov x8, x19
+    mov w0, #CS_EMPTY
+    bl _pm_sp
+    mov w1, #4
+    bl _pm_msg_assistant
+    mov w0, #1
+    b _pm_ep_20
+Lcai_no:
+    mov w0, #0
+    ret
+
+.globl _pm_cl_emit_img
+.p2align 2
+_pm_cl_emit_img:
+    mov x9, x30
+    bl _pm_pro_22m
+    sub sp, sp, #64
+    mov x0, sp
+    mov x1, #1024
+    bl _pm_buf_init
+    mov x0, x20
+    mov x1, sp
+    add x2, sp, #24
+    bl _pm_load_image_b64
+    cbnz w0, Lcei_fail
+    ldr w9, [sp, #24]
+    mov w10, #CS_PNG
+    mov w11, #CS_JPEG
+    cmp w9, #0
+    csel w10, w10, w11, eq
+    str x10, [sp, #32]
+    ldp x9, x10, [sp]
+    stp x9, x10, [sp, #40]
+    mov x0, x19
+    mov w1, w21
+    add x2, sp, #32
+    bl _pm_jemit
+    mov w22, #0
+    b Lcei_end
+Lcei_fail:
+    mov w22, #1
+Lcei_end:
+    mov x0, sp
+    bl _pm_buf_free
+    mov w0, w22
+    b _pm_ep_22
+
+.globl _pm_cl_url_base
+.p2align 2
+_pm_cl_url_base:
+    mov x9, x30
+    bl _pm_pro_22m
+    mov x9, #0
+    cbz x20, Lcub_env
+    ldr x9, [x20, #OFF_PCFG_URL]
+    cbz x9, Lcub_env
+    ldrb w10, [x9]
+    cbnz w10, Lcub_app
+Lcub_env:
+    cbz w21, Lcub_def
+    mov w0, w21
+    bl _pm_senv
+    mov x9, x0
+    cbz x9, Lcub_def
+    ldrb w10, [x9]
+    cbnz w10, Lcub_app
+Lcub_def:
+    mov w0, w22
+    bl _pm_sp
+    mov x9, x0
+Lcub_app:
+    mov x0, x19
+    mov x1, x9
+    bl _pm_buf_append_cstr
+    mov x0, x19
+    bl _pm_buf_strip_slash
     b _pm_ep_22
 
 .globl _pm_cl_http_post
@@ -671,7 +724,7 @@ Lcsob_sse:
     mov x23, #0
 Lcsob_slice:
     cmp x23, x20
-    b.hs Lcsob_ok
+    b.hs Lcsob_chkab
     sub x24, x20, x23
     cmp x24, #256
     mov x9, #256
@@ -689,6 +742,11 @@ Lcsob_slice:
     bl _pm_cl_sse_drain
     add x23, x23, x24
     b Lcsob_slice
+Lcsob_chkab:
+    ldr x9, [x21, #OFF_CS_SIG]
+    cbz x9, Lcsob_ok
+    ldarb w10, [x9]
+    cbz w10, Lcsob_ok
 Lcsob_ab:
     mov w0, #1
     b _pm_ep_26
@@ -720,16 +778,10 @@ _pm_cl_finish:
     bl _pm_pro_28m
     sub sp, sp, #48
     mov x23, x4
-    ldr x9, [x20, #OFF_CS_SIG]
-    cbz x9, Lcf_noab
-    ldarb w10, [x9]
-    cbz w10, Lcf_noab
-    mov x8, x19
-    mov w0, #CS_EMPTY
-    bl _pm_sp
-    mov w1, #4
-    bl _pm_msg_assistant
-    b _pm_ep_28
+    mov x0, x19
+    ldr x1, [x20, #OFF_CS_SIG]
+    bl _pm_cl_abort_if
+    cbnz w0, Lcf_ret
 Lcf_noab:
     cbnz w21, Lcf_err
     sub x9, x22, #200
@@ -843,6 +895,7 @@ Lcf_usg_st:
     stp x9, x10, [x19, #(OFF_MSG_USAGE + OFF_USG_IN)]
     stp x11, x12, [x19, #(OFF_MSG_USAGE + OFF_USG_CR)]
     str x13, [x19, #(OFF_MSG_USAGE + OFF_USG_TOT)]
+Lcf_ret:
     b _pm_ep_28
 
 .globl _pm_cl_get_env_id
@@ -1199,17 +1252,12 @@ Lgpk_yes:
 l_g_has_api_ver:
     mov x9, x30
     bl _pm_pro_20m
-    mov w0, #CS_V_P_V1
-    bl _pm_sp
-    mov x1, x0
-    mov x0, x19
-    bl _strstr
+    mov w1, #CS_V_P_V1
+    bl _pm_sstrstr
     cbnz x0, Lghv_yes
-    mov w0, #CS_V_P_V1B
-    bl _pm_sp
-    mov x1, x0
     mov x0, x19
-    bl _strstr
+    mov w1, #CS_V_P_V1B
+    bl _pm_sstrstr
     cmp x0, #0
     cset w0, ne
     b _pm_ep_20
@@ -1231,7 +1279,7 @@ l_g_opt_tcid:
     bl _pm_cl_san_tcid
     mov w1, #CS_G_J_PFC_ID
     mov x2, sp
-    bl l_gbkv19
+    bl _pm_bkv19
     b _pm_ep_20
 Lgot_r:
     ret
@@ -1247,7 +1295,7 @@ l_g_build_body:
     bl l_g_req_tcid
     str w0, [sp, #96]
     mov w1, #0x7b
-    bl l_gbch19
+    bl _pm_bch19
     mov x0, sp
     mov x1, #128
     bl _pm_buf_init
@@ -1259,9 +1307,9 @@ l_g_build_body:
     ldp x2, x3, [sp]
     cbz x3, Lgbb_sys_fr
     mov w1, #CS_G_J_SYS
-    bl l_gbkvn19
+    bl _pm_bkvn19
     mov w1, #CS_G_J_SYS_END
-    bl l_gbcs19
+    bl _pm_bcs19
 Lgbb_sys_fr:
     mov x0, sp
     bl _pm_buf_free
@@ -1271,7 +1319,7 @@ Lgbb_sys_fr:
     bl _pm_cl_find_img_user
     str x0, [sp, #72]
     mov w1, #CS_G_J_CONT0
-    bl l_gbcs19
+    bl _pm_bcs19
     str xzr, [sp, #32]
     mov x25, #0
 Lgbb_mloop:
@@ -1290,46 +1338,26 @@ Lgbb_mloop:
     b Lgbb_mloop
 Lgbb_user:
     add x1, sp, #32
-    bl l_gcomma19
+    bl _pm_comma19
     mov w1, #CS_G_J_U0
-    bl l_gbcs19
+    bl _pm_bcs19
     mov w1, #CS_G_J_PTXT
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl l_gbkvn19
+    bl _pm_bkvn19
     mov w1, #0x7d
-    bl l_gbch19
+    bl _pm_bch19
     ldr x9, [sp, #64]
     cmp x26, x9
     b.ne Lgbb_u_close
-    mov x0, sp
-    mov x1, #1024
-    bl _pm_buf_init
-    ldr x0, [sp, #72]
-    mov x1, sp
-    add x2, sp, #80
-    bl _pm_load_image_b64
-    cbz w0, Lgbb_u_imgok
-    mov x0, sp
-    bl _pm_buf_free
-    mov w0, #1
+    mov x0, x19
+    ldr x1, [sp, #72]
+    mov w2, #CS_SCR_G_IMG
+    bl _pm_cl_emit_img
+    cbz w0, Lgbb_u_close
     b _pm_ep_28
-Lgbb_u_imgok:
-    ldr w9, [sp, #80]
-    mov w10, #CS_PNG
-    mov w11, #CS_JPEG
-    cmp w9, #0
-    csel w10, w10, w11, eq
-    str x10, [sp, #104]
-    ldp x9, x10, [sp]
-    stp x9, x10, [sp, #112]
-    mov w1, #CS_SCR_G_IMG
-    add x2, sp, #104
-    bl l_gjemit19
-    mov x0, sp
-    bl _pm_buf_free
 Lgbb_u_close:
     mov w1, #CS_G_J_ARR_END
-    bl l_gbcs19
+    bl _pm_bcs19
     add x25, x25, #1
     b Lgbb_mloop
 Lgbb_asst:
@@ -1339,35 +1367,35 @@ Lgbb_asst:
     cbz x10, Lgbb_a_skip
 Lgbb_a_go:
     add x1, sp, #32
-    bl l_gcomma19
+    bl _pm_comma19
     mov w1, #CS_G_J_M0
-    bl l_gbcs19
+    bl _pm_bcs19
     str xzr, [sp, #40]
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
     cbz x2, Lgbb_a_tcs
     cbz x3, Lgbb_a_tcs
     add x1, sp, #40
-    bl l_gcomma19
+    bl _pm_comma19
     mov w1, #CS_G_J_PTXT
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl l_gbkvn19
+    bl _pm_bkvn19
     mov w1, #0x7d
-    bl l_gbch19
+    bl _pm_bch19
 Lgbb_a_tcs:
     mov x28, #0
 Lgbb_a_tcl:
     cmp x28, x27
     b.hs Lgbb_a_end
     add x1, sp, #40
-    bl l_gcomma19
+    bl _pm_comma19
     ldr x10, [x26, #OFF_MSG_TCS]
     add x10, x10, x28, lsl #5
     str x10, [sp, #48]
     mov w1, #CS_G_J_PFC0
     ldr x2, [x10, #OFF_TC_NAME]
-    bl l_gbkv19
+    bl _pm_bkv19
     mov w1, #CS_G_J_PFC_ARGS
-    bl l_gbcs19
+    bl _pm_bcs19
     ldr x10, [sp, #48]
     mov x0, x19
     ldp x1, x2, [x10, #OFF_TC_ARGS]
@@ -1378,7 +1406,7 @@ Lgbb_a_tcl:
     ldr x2, [x10, #OFF_TC_ID]
     bl l_g_opt_tcid
     mov w1, #0x7d
-    bl l_gbch19
+    bl _pm_bch19
     ldr x10, [sp, #48]
     ldr x11, [x10, #OFF_TC_ID]
     cbz x11, Lgbb_a_notg
@@ -1401,26 +1429,26 @@ Lgbb_a_tcl:
 Lgbb_a_emittg:
     mov w1, #CS_G_J_TSIG
     ldp x2, x3, [sp]
-    bl l_gbkvn19
+    bl _pm_bkvn19
 Lgbb_a_frtg:
     mov x0, sp
     bl _pm_buf_free
 Lgbb_a_notg:
     mov w1, #0x7d
-    bl l_gbch19
+    bl _pm_bch19
     add x28, x28, #1
     b Lgbb_a_tcl
 Lgbb_a_end:
     mov w1, #CS_G_J_ARR_END
-    bl l_gbcs19
+    bl _pm_bcs19
 Lgbb_a_skip:
     add x25, x25, #1
     b Lgbb_mloop
 Lgbb_tr:
     add x1, sp, #32
-    bl l_gcomma19
+    bl _pm_comma19
     mov w1, #CS_G_J_U0
-    bl l_gbcs19
+    bl _pm_bcs19
     str xzr, [sp, #40]
 Lgbb_trl:
     cmp x25, x22
@@ -1431,34 +1459,34 @@ Lgbb_trl:
     cmp w10, #3
     b.ne Lgbb_tre
     add x1, sp, #40
-    bl l_gcomma19
+    bl _pm_comma19
     mov w1, #CS_G_J_PFR0
     ldr x2, [x26, #OFF_MSG_TNAME]
-    bl l_gbkv19
+    bl _pm_bkv19
     ldrb w9, [x26, #OFF_MSG_IS_ERR]
     mov w1, #CS_G_J_PFR_ERR
     mov w2, #CS_G_J_PFR_OUT
     cmp w9, #0
     csel w1, w1, w2, ne
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl l_gbkvn19
+    bl _pm_bkvn19
     mov w1, #0x7d
-    bl l_gbch19
+    bl _pm_bch19
     mov x0, x19
     ldr w1, [sp, #96]
     ldr x2, [x26, #OFF_MSG_TCID]
     bl l_g_opt_tcid
     mov w1, #CS_G_J_CC
-    bl l_gbcs19
+    bl _pm_bcs19
     add x25, x25, #1
     b Lgbb_trl
 Lgbb_tre:
     mov w1, #CS_G_J_ARR_END
-    bl l_gbcs19
+    bl _pm_bcs19
     b Lgbb_mloop
 Lgbb_mend:
     mov w1, #0x5d
-    bl l_gbch19
+    bl _pm_bch19
     mov x0, x19
     mov x1, x20
     mov w2, #TOOL_FMT_GOOGLE
@@ -1466,7 +1494,7 @@ Lgbb_mend:
     str x24, [sp, #104]
     mov w1, #CS_SCR_G_GEN
     add x2, sp, #104
-    bl l_gjemit19
+    bl _pm_jemit19
     mov w0, #0
     b _pm_ep_28
 
@@ -1808,7 +1836,7 @@ Lgtua_no:
 l_g_vertex_adc_token:
     mov x9, x30
     bl _pm_pro_28m
-    sub sp, sp, #896
+    sub sp, sp, #1104
     stp x4, x5, [sp, #0]
     stp x6, x7, [sp, #16]
     strb wzr, [x20]
@@ -1900,21 +1928,21 @@ Lvat_open:
     bl _pm_has_crlf
     cbnz w0, Lvat_qp_crlf
 Lvat_noqp:
+    mov w0, #CS_V_ADC_FIELDS
+    bl _pm_sp
+    mov x23, x0
+    mov x24, #0
+Lvat_jloop:
+    add x9, x23, x24, lsl #2
+    ldrh w1, [x9]
     mov x0, x27
-    mov w1, #CS_V_K_CID
     add x2, sp, #64
+    add x2, x2, x24, lsl #4
     bl _pm_jgs
     cbz w0, Lvat_fa_noadc
-    mov x0, x27
-    mov w1, #CS_V_K_CSEC
-    add x2, sp, #80
-    bl _pm_jgs
-    cbz w0, Lvat_fa_noadc
-    mov x0, x27
-    mov w1, #CS_V_K_REF
-    add x2, sp, #96
-    bl _pm_jgs
-    cbz w0, Lvat_fa_noadc
+    add x24, x24, #1
+    cmp x24, #3
+    b.lo Lvat_jloop
     add x0, sp, #112
     mov x1, #256
     bl _pm_buf_init
@@ -1944,24 +1972,20 @@ Lvat_mkform:
     mov w1, #2
     mov x2, #512
     bl _pm_buf_init_n
+    mov x24, #0
+Lvat_floop:
+    add x9, x23, x24, lsl #2
+    ldrh w1, [x9, #2]
     add x0, sp, #160
-    mov w1, #CS_V_FORM_0
     bl _pm_bcs
+    add x9, sp, #64
+    add x9, x9, x24, lsl #4
     add x0, sp, #160
-    ldp x1, x2, [sp, #64]
+    ldp x1, x2, [x9]
     bl _pm_cl_urlencode
-    add x0, sp, #160
-    mov w1, #CS_V_FORM_1
-    bl _pm_bcs
-    add x0, sp, #160
-    ldp x1, x2, [sp, #80]
-    bl _pm_cl_urlencode
-    add x0, sp, #160
-    mov w1, #CS_V_FORM_2
-    bl _pm_bcs
-    add x0, sp, #160
-    ldp x1, x2, [sp, #96]
-    bl _pm_cl_urlencode
+    add x24, x24, #1
+    cmp x24, #3
+    b.lo Lvat_floop
     add x0, sp, #32
     bl _pm_arena_destroy
     mov x0, x25
@@ -1970,22 +1994,16 @@ Lvat_mkform:
     mov w0, #CS_HDR_FORM
     bl _pm_sp
     stp x0, xzr, [sp, #208]
-    str xzr, [sp, #224]
-    strb wzr, [sp, #240]
     ldr x0, [sp, #(112 + OFF_BUF_DATA)]
     add x1, sp, #208
-    ldp x2, x3, [sp, #160]
-    mov x4, x19
-    adrp x5, l_raw_collect_cb@PAGE
-    add x5, x5, l_raw_collect_cb@PAGEOFF
-    add x6, sp, #184
-    add x7, sp, #224
-    sub sp, sp, #16
-    add x9, sp, #(16 + 240)
-    mov x10, #80
-    stp x9, x10, [sp, #0]
-    bl _pm_http_stream
-    add sp, sp, #16
+    add x2, sp, #160
+    mov x3, x19
+    adrp x4, l_raw_collect_cb@PAGE
+    add x4, x4, l_raw_collect_cb@PAGEOFF
+    add x5, sp, #184
+    add x6, sp, #224
+    add x7, sp, #832
+    bl _pm_cl_http_post
     mov w26, w0
     add x0, sp, #160
     bl _pm_buf_zero_free
@@ -2100,26 +2118,24 @@ l_g_append_vpath:
     ldrb w9, [x21]
     cbz w9, Lgav_pub
     mov w1, #CS_V_P_PROJS
-    bl l_gbcs19
+    bl _pm_bcs19
     mov x0, x20
     bl _strlen
     mov x2, x0
     mov x0, x19
     mov x1, x20
     bl _pm_cl_urlencode
+    mov x0, x19
     mov w1, #CS_V_P_LOCS
-    bl l_gbcs19
-    mov x0, x19
-    mov x1, x21
-    bl _pm_buf_append_cstr
+    mov x2, x21
+    bl _pm_bcs_cstr
 Lgav_pub:
-    mov w1, #CS_V_P_PUBG
-    bl l_gbcs19
     mov x0, x19
-    mov x1, x22
-    bl _pm_buf_append_cstr
+    mov w1, #CS_V_P_PUBG
+    mov x2, x22
+    bl _pm_bcs_cstr
     mov w1, #CS_G_P_STREAM
-    bl l_gbcs19
+    bl _pm_bcs19
     b _pm_ep_22
 
 .globl _pm_google_stream
@@ -2135,15 +2151,10 @@ _pm_google_stream:
     mov x23, x5
     stp x3, x4, [sp, #0]
     bl _pm_str_ensure
-    cbz x22, Lgs_noab0
-    ldarb w9, [x22]
-    cbz w9, Lgs_noab0
-    mov x8, x19
-    mov w0, #CS_EMPTY
-    bl _pm_sp
-    mov w1, #4
-    bl _pm_msg_assistant
-    b Lgs_exit
+    mov x0, x19
+    mov x1, x22
+    bl _pm_cl_abort_if
+    cbnz w0, Lgs_exit
 Lgs_noab0:
     mov w24, #5
     cbz x23, Lgs_model
@@ -2182,22 +2193,11 @@ Lgs_model:
     csel w1, w9, w1, eq
     b Lgs_err_id
 Lgs_g_key_ok:
-    mov x9, #0
-    cbz x23, Lgs_g_url_def
-    ldr x9, [x23, #OFF_PCFG_URL]
-    cbz x9, Lgs_g_url_def
-    ldrb w10, [x9]
-    cbnz w10, Lgs_g_url_set
-Lgs_g_url_def:
-    mov w0, #CS_G_DEF_URL
-    bl _pm_sp
-    mov x9, x0
-Lgs_g_url_set:
     add x0, sp, #32
-    mov x1, x9
-    bl _pm_buf_append_cstr
-    add x0, sp, #32
-    bl _pm_buf_strip_slash
+    mov x1, x23
+    mov w2, #0
+    mov w3, #CS_G_DEF_URL
+    bl _pm_cl_url_base
     ldr x0, [sp, #(32 + OFF_BUF_DATA)]
     mov w1, #CS_G_DEF_URL
     bl _pm_scmp
@@ -2206,11 +2206,9 @@ Lgs_g_url_set:
     mov w1, #CS_G_ERR_KEY
     b Lgs_err_id
 Lgs_g_url_build:
-    mov w0, #CS_G_P_SC_CHK
-    bl _pm_sp
-    mov x1, x0
     ldr x0, [sp, #(32 + OFF_BUF_DATA)]
-    bl _strstr
+    mov w1, #CS_G_P_SC_CHK
+    bl _pm_sstrstr
     cbnz x0, Lgs_build_body
     mov x0, x25
     mov w1, #CS_G_P_MODELS_PFX
@@ -2319,40 +2317,27 @@ Lgs_v_url:
     ldrb w10, [x9]
     cbz w10, Lgs_v_url_def
     mov x28, x9
-    mov w0, #CS_V_LOC_TPL
-    bl _pm_sp
-    mov x1, x0
     mov x0, x28
-    bl _strstr
+    mov w1, #CS_V_LOC_TPL
+    bl _pm_sstrstr
     cbz x0, Lgs_v_url_cust
 Lgs_v_url_def:
     ldrb w9, [sp, #928]
     cbz w9, Lgs_v_nopl
     ldrb w9, [sp, #1056]
     cbz w9, Lgs_v_nopl
-    add x0, sp, #32
-    mov w1, #CS_V_HTTPS
-    bl _pm_bcs
     add x0, sp, #1056
     mov w1, #CS_V_GLOBAL
     bl _pm_scmp
-    cbnz w0, Lgs_v_reg_host
+    cbz w0, Lgs_v_glb_host
     add x0, sp, #32
-    mov w1, #CS_V_HOST_GLB
-    bl _pm_bcs
-    b Lgs_v_pl_path
-Lgs_v_reg_host:
-    add x0, sp, #32
-    add x1, sp, #1056
-    bl _pm_buf_append_cstr
+    mov w1, #CS_V_HTTPS
+    add x2, sp, #1056
+    bl _pm_bcs_cstr
     add x0, sp, #32
     mov w1, #CS_V_HOST_SFX
     bl _pm_bcs
-Lgs_v_pl_path:
-    add x0, sp, #32
-    mov w1, #CS_V_P_V1
-    bl _pm_bcs
-    b Lgs_v_tail
+    b Lgs_v_pl_path
 Lgs_v_nopl:
     ldr w9, [sp, #16]
     cbz w9, Lgs_v_nopl_go
@@ -2360,24 +2345,27 @@ Lgs_v_nopl:
     b Lgs_err_id
 Lgs_v_nopl_go:
     strb wzr, [sp, #928]
+Lgs_v_glb_host:
     add x0, sp, #32
     mov w1, #CS_V_HTTPS
     bl _pm_bcs
     add x0, sp, #32
     mov w1, #CS_V_HOST_GLB
     bl _pm_bcs
-    b Lgs_v_pl_path
+Lgs_v_pl_path:
+    add x0, sp, #32
+    mov w1, #CS_V_P_V1
+    bl _pm_bcs
+    b Lgs_v_tail
 Lgs_v_url_cust:
     add x0, sp, #32
     mov x1, x28
     bl _pm_buf_append_cstr
     add x0, sp, #32
     bl _pm_buf_strip_slash
-    mov w0, #CS_G_P_SC_CHK
-    bl _pm_sp
-    mov x1, x0
     ldr x0, [sp, #(32 + OFF_BUF_DATA)]
-    bl _strstr
+    mov w1, #CS_G_P_SC_CHK
+    bl _pm_sstrstr
     cbnz x0, Lgs_build_body
     ldr x0, [sp, #(32 + OFF_BUF_DATA)]
     bl l_g_has_api_ver

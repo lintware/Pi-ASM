@@ -7,36 +7,6 @@
 .subsections_via_symbols
 
 .p2align 2
-l_mbcs19:
-    mov x0, x19
-    b _pm_bcs
-
-.p2align 2
-l_mbch19:
-    mov x0, x19
-    b _pm_buf_append_char
-
-.p2align 2
-l_mbkv19:
-    mov x0, x19
-    b _pm_bkv
-
-.p2align 2
-l_mbkvn19:
-    mov x0, x19
-    b _pm_bkvn
-
-.p2align 2
-l_mcomma19:
-    mov x0, x19
-    b _pm_comma
-
-.p2align 2
-l_mjemit19:
-    mov x0, x19
-    b _pm_jemit
-
-.p2align 2
 l_m_norm_id:
     mov x9, x30
     bl _pm_pro_24m
@@ -105,7 +75,7 @@ l_m_build_body:
     stp x4, x9, [sp, #104]
     mov w1, #CS_SCR_M_HDR
     add x2, sp, #104
-    bl l_mjemit19
+    bl _pm_jemit19
     mov x0, x19
     mov x1, x20
     mov w2, #TOOL_FMT_MISTRAL
@@ -116,7 +86,7 @@ l_m_build_body:
     bl _pm_cl_find_img_user
     str x0, [sp, #72]
     mov w1, #CS_M_J_MSGS
-    bl l_mbcs19
+    bl _pm_bcs19
     str xzr, [sp, #32]
     mov x25, #0
     mov x26, #0
@@ -142,12 +112,12 @@ Lmbb_semit:
     ldrb w9, [x27]
     cbz w9, Lmbb_ml0
     add x1, sp, #32
-    bl l_mcomma19
+    bl _pm_comma19
     mov w1, #CS_M_J_RSYS
     mov x2, x27
-    bl l_mbkv19
+    bl _pm_bkv19
     mov w1, #0x7d
-    bl l_mbch19
+    bl _pm_bch19
 Lmbb_ml0:
     mov x25, #0
 Lmbb_mloop:
@@ -168,55 +138,35 @@ Lmbb_sys:
     ldr x11, [x26, #OFF_MSG_TEXT_LEN]
     cbz x11, Lmbb_mnext
     add x1, sp, #32
-    bl l_mcomma19
+    bl _pm_comma19
     mov w1, #CS_M_J_RSYS
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl l_mbkvn19
+    bl _pm_bkvn19
     mov w1, #0x7d
-    bl l_mbch19
+    bl _pm_bch19
     b Lmbb_mnext
 Lmbb_user:
     add x1, sp, #32
-    bl l_mcomma19
+    bl _pm_comma19
     ldr x9, [sp, #64]
     cmp x26, x9
     b.eq Lmbb_u_img
     mov w1, #CS_M_J_RUSER
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
-    bl l_mbkvn19
+    bl _pm_bkvn19
     mov w1, #0x7d
-    bl l_mbch19
+    bl _pm_bch19
     b Lmbb_mnext
 Lmbb_u_img:
-    mov x0, sp
-    mov x1, #1024
-    bl _pm_buf_init
-    ldr x0, [sp, #72]
-    mov x1, sp
-    add x2, sp, #80
-    bl _pm_load_image_b64
-    cbz w0, Lmbb_u_imgok
-    mov x0, sp
-    bl _pm_buf_free
-    mov w0, #1
+    mov w1, #CS_M_J_RUARR
+    ldp x2, x3, [x26, #OFF_MSG_TEXT]
+    bl _pm_bkvn19
+    mov x0, x19
+    ldr x1, [sp, #72]
+    mov w2, #CS_SCR_M_UIMG
+    bl _pm_cl_emit_img
+    cbz w0, Lmbb_mnext
     b _pm_ep_28
-Lmbb_u_imgok:
-    ldp x9, x10, [x26, #OFF_MSG_TEXT]
-    stp x9, x10, [sp, #104]
-    ldr w9, [sp, #80]
-    mov w10, #CS_PNG
-    mov w11, #CS_JPEG
-    cmp w9, #0
-    csel w10, w10, w11, eq
-    str x10, [sp, #120]
-    ldp x9, x10, [sp]
-    stp x9, x10, [sp, #128]
-    mov w1, #CS_SCR_M_UIMG
-    add x2, sp, #104
-    bl l_mjemit19
-    mov x0, sp
-    bl _pm_buf_free
-    b Lmbb_mnext
 Lmbb_asst:
     ldr x27, [x26, #OFF_MSG_TC_CNT]
     ldp x9, x10, [x26, #OFF_MSG_TEXT]
@@ -224,27 +174,27 @@ Lmbb_asst:
     cbz x10, Lmbb_mnext
 Lmbb_a_go:
     add x1, sp, #32
-    bl l_mcomma19
+    bl _pm_comma19
     mov w1, #CS_M_J_RASST
-    bl l_mbcs19
+    bl _pm_bcs19
     ldp x2, x3, [x26, #OFF_MSG_TEXT]
     cbz x2, Lmbb_a_tcs
     cbz x3, Lmbb_a_tcs
     mov w1, #CS_M_J_ACONT
-    bl l_mbkvn19
+    bl _pm_bkvn19
     mov w1, #CS_M_J_ACEND
-    bl l_mbcs19
+    bl _pm_bcs19
 Lmbb_a_tcs:
     cbz x27, Lmbb_a_end
     mov w1, #CS_M_J_ATCS
-    bl l_mbcs19
+    bl _pm_bcs19
     mov x28, #0
 Lmbb_a_tcl:
     cmp x28, x27
     b.hs Lmbb_a_tce
     cbz x28, Lmbb_a_tc0
     mov w1, #0x2c
-    bl l_mbch19
+    bl _pm_bch19
 Lmbb_a_tc0:
     ldr x10, [x26, #OFF_MSG_TCS]
     add x10, x10, x28, lsl #5
@@ -267,33 +217,33 @@ Lmbb_a_tc0:
     stp x9, x10, [sp, #120]
     mov w1, #CS_SCR_M_TC
     add x2, sp, #104
-    bl l_mjemit19
+    bl _pm_jemit19
     mov x0, sp
     bl _pm_buf_free
     add x28, x28, #1
     b Lmbb_a_tcl
 Lmbb_a_tce:
     mov w1, #0x5d
-    bl l_mbch19
+    bl _pm_bch19
 Lmbb_a_end:
     mov w1, #0x7d
-    bl l_mbch19
+    bl _pm_bch19
     b Lmbb_mnext
 Lmbb_tool:
     add x1, sp, #32
-    bl l_mcomma19
+    bl _pm_comma19
     ldr x0, [x26, #OFF_MSG_TCID]
     add x1, sp, #88
     bl l_m_norm_id
     mov w1, #CS_M_J_RTOOL
     add x2, sp, #88
-    bl l_mbkv19
+    bl _pm_bkv19
     ldr x2, [x26, #OFF_MSG_TNAME]
     cbz x2, Lmbb_t_noname
     ldrb w9, [x2]
     cbz w9, Lmbb_t_noname
     mov w1, #CS_M_J_TNAME
-    bl l_mbkv19
+    bl _pm_bkv19
 Lmbb_t_noname:
     mov x0, sp
     mov x1, #128
@@ -317,17 +267,17 @@ Lmbb_t_empty:
 Lmbb_t_emit:
     mov w1, #CS_M_J_TCONT
     ldp x2, x3, [sp]
-    bl l_mbkvn19
+    bl _pm_bkvn19
     mov x0, sp
     bl _pm_buf_free
     mov w1, #CS_M_J_TEND
-    bl l_mbcs19
+    bl _pm_bcs19
 Lmbb_mnext:
     add x25, x25, #1
     b Lmbb_mloop
 Lmbb_end:
     mov w1, #CS_G_J_ARR_END
-    bl l_mbcs19
+    bl _pm_bcs19
     mov w0, #0
     b _pm_ep_28
 
@@ -666,15 +616,10 @@ _pm_mistral_stream:
     mov x23, x5
     stp x3, x4, [sp, #0]
     bl _pm_str_ensure
-    cbz x22, Lms_noab0
-    ldarb w9, [x22]
-    cbz w9, Lms_noab0
-    mov x8, x19
-    mov w0, #CS_EMPTY
-    bl _pm_sp
-    mov w1, #4
-    bl _pm_msg_assistant
-    b Lms_exit
+    mov x0, x19
+    mov x1, x22
+    bl _pm_cl_abort_if
+    cbnz w0, Lms_exit
 Lms_noab0:
     mov x0, x23
     mov w1, #CS_M_DEF_MOD
@@ -701,22 +646,11 @@ Lms_noab0:
     mov w1, w0
     b Lms_err_id
 Lms_key_ok:
-    mov x9, #0
-    cbz x23, Lms_url_def
-    ldr x9, [x23, #OFF_PCFG_URL]
-    cbz x9, Lms_url_def
-    ldrb w10, [x9]
-    cbnz w10, Lms_url_set
-Lms_url_def:
-    mov w0, #CS_M_DEF_URL
-    bl _pm_sp
-    mov x9, x0
-Lms_url_set:
     add x0, sp, #32
-    mov x1, x9
-    bl _pm_buf_append_cstr
-    add x0, sp, #32
-    bl _pm_buf_strip_slash
+    mov x1, x23
+    mov w2, #0
+    mov w3, #CS_M_DEF_URL
+    bl _pm_cl_url_base
     ldr x0, [sp, #(32 + OFF_BUF_DATA)]
     mov w1, #CS_M_DEF_URL
     bl _pm_scmp
