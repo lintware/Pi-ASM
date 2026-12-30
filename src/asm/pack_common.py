@@ -1739,6 +1739,100 @@ add_bytes(
 )
 add_bytes("PS_USAGE_OFFS", bytes([0, 8, 16, 24, 0, 8, 32]))
 
+if len(RAW) & 1:
+    RAW.append(0)
+add_bytes(
+    "CAT_S_BI_TBL",
+    b"\x01\x00\xc8\x00anthropic\x00claude-sonnet-4-20250514\x00https://api.anthropic.com\x00ANTHROPIC_API_KEY\x00\x00"
+    b"\x02\x00\x80\x00openai\x00gpt-4o\x00https://api.openai.com/v1\x00OPENAI_API_KEY\x00\x00"
+    b"\x02\x01\xe8\x03opencode\x00deepseek-v4.1-flash-ultra-fast\x00https://opencode.ai/inference/openai/v1\x00OPENCODE_API_KEY\x00\x00"
+    b"\x02\x01\xe8\x03opencode\x00deepseek-v4.1-flash-fast\x00https://opencode.ai/inference/openai/v1\x00OPENCODE_API_KEY\x00\x00"
+    b"\x02\x01\xe8\x03opencode\x00deepseek-v4.1-flash\x00https://opencode.ai/inference/openai/v1\x00OPENCODE_API_KEY\x00"
+    b"\x02\x01\xe8\x03opencode-go\x00deepseek-v4.1-flash\x00https://opencode.ai/inference/go/openai/v1\x00OPENCODE_API_KEY\x00"
+    b"\x02\x01\xe8\x03opencode-go\x00deepseek-v4.1-flash-fast\x00https://opencode.ai/inference/go/openai/v1\x00OPENCODE_API_KEY\x00\x00"
+    b"\x02\x00\xf4\x01xai\x00grok-4.7\x00https://api.x.ai/v1\x00XAI_API_KEY\x00\x00"
+    b"\x02\x00\xf4\x01xai\x00grok-4.7-build-fast\x00https://api.x.ai/v1\x00XAI_API_KEY\x00"
+    b"\x02\x00\xe8\x03deepseek\x00deepseek-v4-flash\x00https://api.deepseek.com/v1\x00DEEPSEEK_API_KEY\x00"
+    b"\x02\x00\xc8\x00openrouter\x00anthropic/claude-sonnet-4\x00https://openrouter.ai/api/v1\x00OPENROUTER_API_KEY\x00\x00\x00",
+)
+for _ck, _cv in (
+    ("CAT_S_home", "HOME"),
+    ("CAT_S_slash_fmt", "%s/%s"),
+    ("CAT_S_src_bi", "builtin"),
+    ("CAT_S_src_grok", "grok"),
+    ("CAT_S_src_oc", "opencode"),
+    ("CAT_S_src_pi", "pi"),
+    ("CAT_S_p_xai", "xai"),
+    ("CAT_S_p_oc", "opencode"),
+    ("CAT_S_p_ocgo", "opencode-go"),
+    ("CAT_S_anth", "anthropic"),
+    ("CAT_S_oai", "openai"),
+    ("CAT_S_goog", "google"),
+    ("CAT_S_true", "true"),
+    ("CAT_S_grok_toml", ".grok/config.toml"),
+    ("CAT_S_oc_cache", ".cache/opencode/models.json"),
+    ("CAT_S_oc_auth", ".local/share/opencode/auth.json"),
+    ("CAT_S_pi_mods_rel", "/models.json"),
+    ("CAT_S_env_cfacct", "CLOUDFLARE_ACCOUNT_ID"),
+    ("CAT_S_env_cfgw", "CLOUDFLARE_GATEWAY_ID"),
+    ("CAT_S_env_llurl", "LLAMA_BASE_URL"),
+    ("CAT_S_env_azurl", "AZURE_OPENAI_BASE_URL"),
+    ("CAT_S_env_azres", "AZURE_OPENAI_RESOURCE_NAME"),
+    ("CAT_S_az_fmt", "https://%s.openai.azure.com/openai/v1"),
+    ("CAT_S_cfw_fmt", "https://api.cloudflare.com/client/v4/accounts/%s/ai/v1"),
+    ("CAT_S_cfgw_fmt", "https://gateway.ai.cloudflare.com/v1/%s/%s/compat"),
+    ("CAT_S_env_atoken", "ANTHROPIC_AUTH_TOKEN"),
+    ("CAT_S_env_aoauth", "ANTHROPIC_OAUTH_TOKEN"),
+    ("CAT_S_sl_oc", '"opencode":{'),
+    ("CAT_S_sl_ocgo", '"opencode-go":{'),
+    ("CAT_S_sec_models", "models"),
+    ("CAT_S_sec_mprov", "model_providers."),
+    ("CAT_S_sec_aprov", "auth_provider."),
+    ("CAT_S_sec_mod", "model."),
+    ("CAT_S_k_def", "default"),
+    ("CAT_S_k_cmd", "command"),
+    ("CAT_S_k_apik", "api_key"),
+    ("CAT_S_j_prov", "provider"),
+    ("CAT_S_j_provs", "providers"),
+    ("CAT_S_j_opts", "options"),
+    ("CAT_S_j_bURL", "baseURL"),
+    ("CAT_S_j_bUrl", "baseUrl"),
+    ("CAT_S_j_api", "api"),
+    ("CAT_S_j_npm", "npm"),
+    ("CAT_S_j_mods", "models"),
+    ("CAT_S_j_lim", "limit"),
+    ("CAT_S_j_out", "output"),
+    ("CAT_S_j_ctx", "context"),
+    ("CAT_S_j_ctxw", "contextWindow"),
+    ("CAT_S_j_id", "id"),
+    ("CAT_S_j_akey", "apiKey"),
+    ("CAT_S_j_key", "key"),
+    ("CAT_S_env_oc", "OPENCODE_API_KEY"),
+    ("CAT_S_env_anth", "ANTHROPIC_API_KEY"),
+    ("CAT_S_env_oai", "OPENAI_API_KEY"),
+    ("CAT_S_env_only", "PM_ENV_ONLY"),
+    ("CAT_S_ctx_k", "%uk"),
+    ("CAT_S_ctx_m", "%u.%uM"),
+    ("CAT_S_list_fmt", "%-18s %-38s %5s  [%s]\n"),
+):
+    add_cstr(_ck, _cv)
+add_cstr_list("CAT_S_OC_CFGS", [
+    ".config/opencode/opencode.jsonc",
+    ".config/opencode/opencode.json",
+    "opencode.json",
+])
+add_cstr_list("CAT_S_P1_KEYS", ["base_url", "env_key", "api_backend"])
+add_cstr_list("CAT_S_P2_KEYS", [
+    "hidden",
+    "model",
+    "model_provider",
+    "base_url",
+    "env_key",
+    "auth_provider",
+    "context_window",
+    "api_backend",
+])
+
 assert len(RAW) + 8 < 65536
 z = compress_best(bytes(RAW))
 bss_len = ((len(RAW) + 8 + 7) & ~7)

@@ -1172,4 +1172,97 @@ Lparj_empty:
     bl _pm_bcs
     b _pm_ep_24
 
+.globl _pm_scpy
+.p2align 2
+_pm_scpy:
+    cbz x2, Lpscp_done
+    cbnz x1, Lpscp_go
+    strb wzr, [x0]
+    ret
+Lpscp_go:
+    sub x2, x2, #1
+    mov x3, #0
+Lpscp_l:
+    cmp x3, x2
+    b.hs Lpscp_t
+    ldrb w4, [x1, x3]
+    cbz w4, Lpscp_t
+    strb w4, [x0, x3]
+    add x3, x3, #1
+    b Lpscp_l
+Lpscp_t:
+    strb wzr, [x0, x3]
+Lpscp_done:
+    ret
+
+.globl _pm_scpy_n
+.p2align 2
+_pm_scpy_n:
+    cbz x3, Lpscpn_done
+    cbnz x1, Lpscpn_go
+    strb wzr, [x0]
+    ret
+Lpscpn_go:
+    sub x3, x3, #1
+    cmp x2, x3
+    csel x2, x3, x2, hi
+    mov x4, #0
+Lpscpn_l:
+    cmp x4, x2
+    b.hs Lpscpn_t
+    ldrb w5, [x1, x4]
+    strb w5, [x0, x4]
+    add x4, x4, #1
+    b Lpscpn_l
+Lpscpn_t:
+    strb wzr, [x0, x4]
+Lpscpn_done:
+    ret
+
+.globl _pm_scpy_id
+.p2align 2
+_pm_scpy_id:
+    mov x10, x30
+    bl _pm_sp1
+    mov x30, x10
+    b _pm_scpy
+
+.globl _pm_scasecmp
+.p2align 2
+_pm_scasecmp:
+    mov x10, x30
+    bl _pm_sp1
+    mov x30, x10
+    b _strcasecmp
+
+.globl _pm_buf_zero_free_n
+.p2align 2
+_pm_buf_zero_free_n:
+    mov x9, x30
+    bl _pm_pro_20m
+Lpbzfn_l:
+    cbz w20, Lpbzfn_d
+    mov x0, x19
+    bl _pm_buf_zero_free
+    add x19, x19, #24
+    sub w20, w20, #1
+    b Lpbzfn_l
+Lpbzfn_d:
+    b _pm_ep_20
+
+.globl _pm_arena_zero_destroy
+.p2align 2
+_pm_arena_zero_destroy:
+    mov x9, x30
+    bl _pm_pro_20m
+    ldr x0, [x19, #OFF_ARENA_BASE]
+    ldr x1, [x19, #OFF_ARENA_CAP]
+    cbz x0, Lpazd_d
+    cbz x1, Lpazd_d
+    bl _pm_zero
+Lpazd_d:
+    mov x0, x19
+    bl _pm_arena_destroy
+    b _pm_ep_20
+
 .zerofill __DATA,__bss,Lpm_common_bss,PM_COMMON_BSS_LEN,3
