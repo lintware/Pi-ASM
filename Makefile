@@ -2,6 +2,7 @@ CC := clang
 BUILD := build
 TARGET := $(BUILD)/pi-metal
 TEST_BIN := $(BUILD)/pi-metal-test
+RESP_TEST_BIN := $(BUILD)/test-responses
 BENCH_BIN := $(BUILD)/pi-metal-bench
 
 COMMON_FLAGS := -std=c11 -mcpu=native -D_FORTIFY_SOURCE=0 -fomit-frame-pointer -fno-math-errno -fvisibility=hidden -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables -Wall -Wextra -Wpedantic -Werror -Iinclude -I$(BUILD)
@@ -18,7 +19,7 @@ ASM_LIB_OBJS := $(filter-out $(BUILD)/asm_pm_main.o,$(ASM_OBJS))
 TEST_OBJS := $(BUILD)/test_pi_ported.o $(BUILD)/test_main.o
 BENCH_OBJS := $(BUILD)/bench_pm_bench.o $(BUILD)/bench_main.o
 
-.PHONY: all clean test bench check-pure-asm
+.PHONY: all clean test test-responses bench check-pure-asm
 
 all: $(TARGET) $(TEST_BIN) $(BENCH_BIN)
 
@@ -40,6 +41,9 @@ $(BUILD)/pm_proto_blob_z.inc: src/asm/pack_proto.py | $(BUILD)
 $(BUILD)/pm_tools_blob_z.inc: src/asm/pack_tools.py | $(BUILD)
 	python3 src/asm/pack_tools.py $@
 
+$(BUILD)/pm_resp_blob_z.inc: src/asm/pack_responses.py | $(BUILD)
+	python3 src/asm/pack_responses.py $@
+
 $(BUILD)/asm_pm_metal.o: src/asm/pm_metal.S $(BUILD)/pm_metal_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
@@ -55,6 +59,9 @@ $(BUILD)/asm_pm_proto.o: src/asm/pm_proto.S $(BUILD)/pm_proto_blob_z.inc include
 $(BUILD)/asm_pm_tools.o: src/asm/pm_tools.S $(BUILD)/pm_tools_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
+$(BUILD)/asm_pm_responses.o: src/asm/pm_responses.S $(BUILD)/pm_resp_blob_z.inc include/pm_asm_abi.inc | $(BUILD)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
 $(BUILD)/asm_%.o: src/asm/%.S include/pm_asm_abi.inc | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
@@ -62,6 +69,9 @@ $(BUILD)/test_pi_ported.o: tests/test_pi_ported.c include/pi_metal.h | $(BUILD)
 	$(CC) $(SIZE_FLAGS) -c $< -o $@
 
 $(BUILD)/test_main.o: tests/test_main.c include/pi_metal.h | $(BUILD)
+	$(CC) $(SIZE_FLAGS) -c $< -o $@
+
+$(BUILD)/test_responses.o: tests/test_responses.c include/pi_metal.h | $(BUILD)
 	$(CC) $(SIZE_FLAGS) -c $< -o $@
 
 $(BUILD)/bench_pm_bench.o: bench/pm_bench.c include/pi_metal.h | $(BUILD)
@@ -79,6 +89,9 @@ $(BUILD)/probe.dylib: tests/probe.S | $(BUILD)
 $(TEST_BIN): $(ASM_LIB_OBJS) $(TEST_OBJS) | $(BUILD)/probe.dylib
 	$(CC) $^ $(LDFLAGS_DEV) -o $@
 
+$(RESP_TEST_BIN): $(ASM_LIB_OBJS) $(BUILD)/test_responses.o
+	$(CC) $^ $(LDFLAGS_DEV) -o $@
+
 $(BENCH_BIN): $(ASM_LIB_OBJS) $(BENCH_OBJS)
 	$(CC) $^ $(LDFLAGS_DEV) -o $@
 
@@ -87,6 +100,9 @@ check-pure-asm:
 
 test: $(TEST_BIN)
 	./$(TEST_BIN)
+
+test-responses: $(RESP_TEST_BIN)
+	./$(RESP_TEST_BIN)
 
 bench: $(BENCH_BIN)
 	./$(BENCH_BIN) all
