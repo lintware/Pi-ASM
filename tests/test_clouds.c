@@ -539,9 +539,147 @@ static int test_google_vertex_loopback(void) {
     return 0;
 }
 
+static void mistral_respond(int idx, const char *path, const char *headers, const char *body, int cfd, void *uctx) {
+    (void)path; (void)headers; (void)body;
+    google_test_ctx_t *m = (google_test_ctx_t *)uctx;
+    char resp[4096];
+    if (idx == 0) {
+        snprintf(resp, sizeof(resp),
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {\"id\":\"cmpl_1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":[{\"type\":\"thinking\",\"thinking\":[{\"type\":\"text\",\"text\":\"secret thought\"}]},{\"type\":\"text\",\"text\":\"Checking \"}]},\"finish_reason\":null}]}\n\n"
+            "data: {\"id\":\"cmpl_1\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_long_unnormalized_99\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"%s\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
+            "data: [DONE]\n\n",
+            m->file_path);
+        pm_write_all(cfd, resp, strlen(resp));
+    } else if (idx == 1) {
+        snprintf(resp, sizeof(resp),
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {\"id\":\"cmpl_2\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Mistral \"},\"finish_reason\":null}]}\n\n"
+            "data: {\"id\":\"cmpl_2\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"verified!\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":80,\"completion_tokens\":14,\"total_tokens\":94,\"prompt_tokens_details\":{\"cached_tokens\":20}}}\n\n"
+            "data: [DONE]\n\n");
+        pm_write_all(cfd, resp, strlen(resp));
+    } else if (idx == 2) {
+        snprintf(resp, sizeof(resp),
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {\"id\":\"cmpl_3\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"jpeg ok\"},\"finish_reason\":\"model_length\"}]}\n\n"
+            "data: [DONE]\n\n");
+        pm_write_all(cfd, resp, strlen(resp));
+    } else if (idx == 3) {
+        snprintf(resp, sizeof(resp),
+            "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+            "{\"message\":\"invalid mistral api key\"}");
+        pm_write_all(cfd, resp, strlen(resp));
+    } else {
+        const char *hdr =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            "data: {\"id\":\"cmpl_4\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"part\"},\"finish_reason\":null}]}\n\n";
+        pm_write_all(cfd, hdr, strlen(hdr));
+        for (int w = 0; w < 50 && atomic_load(&m->hold_abort); w++) usleep(20000);
+    }
+}
+
+static int test_mistral_loopback(void) {
+    char dir[] = "/tmp/pm-test-mis-XXXXXX";
+    PM_ASSERT(mkdtemp(dir) != NULL, "mkdtemp mistral");
+    char fpath[256];
+    snprintf(fpath, sizeof(fpath), "%s/m.txt", dir);
+    write_file_raw(fpath, "MISTRAL_ASM_CONTENT\n", 20);
+
+    char jpg_path[256];
+    snprintf(jpg_path, sizeof(jpg_path), "%s/tiny.jpg", dir);
+    const unsigned char jpg_bytes[12] = { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01 };
+    write_file_raw(jpg_path, jpg_bytes, sizeof(jpg_bytes));
+
+    google_test_ctx_t mctx;
+    memset(&mctx, 0, sizeof(mctx));
+    snprintf(mctx.file_path, sizeof(mctx.file_path), "%s", fpath);
+    atomic_store(&mctx.hold_abort, true);
+
+    cloud_srv_t srv;
+    PM_ASSERT(start_cloud_srv(&srv, 5, mistral_respond, &mctx) == 0, "start mistral srv");
+    pthread_t th;
+    pthread_create(&th, NULL, cloud_srv_thread, &srv);
+
+    setenv("PM_TEST_MIS_KEY", "test_mistral_key_555", 1);
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d", srv.port);
+
+    pm_agent_t ag;
+    pm_provider_config_t pcfg;
+    memset(&pcfg, 0, sizeof(pcfg));
+    pcfg.kind = PM_PROV_MISTRAL;
+    pcfg.base_url = url;
+    pcfg.model = "devstral-medium-latest";
+    pcfg.api_key_env = "PM_TEST_MIS_KEY";
+    pcfg.system_prompt = "Mistral sys prompt";
+    pcfg.max_tokens = 512;
+
+    pm_agent_config_t acfg;
+    memset(&acfg, 0, sizeof(acfg));
+    acfg.cwd = dir;
+    acfg.stream_fn = pm_mistral_stream;
+    acfg.stream_ctx = &pcfg;
+    pm_agent_init(&ag, &acfg);
+    pm_register_builtin_tools(&ag.tools);
+    pcfg.tools = &ag.tools;
+
+    PM_ASSERT(pm_agent_prompt_text(&ag, "read m.txt") == 0, "mistral 2-turn prompt");
+    PM_ASSERT(ag.error_message == NULL, "no error on mistral 2-turn");
+    PM_ASSERT(ag.msg_count >= 4, "mistral 4 messages");
+    const pm_message_t *fin = &ag.messages[ag.msg_count - 1];
+    PM_ASSERT(strcmp(fin->text, "Mistral verified!") == 0, "mistral final text");
+    PM_ASSERT(strstr(ag.messages[1].text, "secret thought") == NULL, "mistral thinking chunk skipped");
+    PM_ASSERT(fin->usage.input == 60 && fin->usage.output == 14 && fin->usage.cache_read == 20 && fin->usage.total_tokens == 94, "mistral usage");
+    PM_ASSERT(strcmp(srv.req_paths[0], "/v1/chat/completions") == 0, "mistral endpoint path");
+    PM_ASSERT(strcasestr(srv.req_headers[0], "Authorization: Bearer test_mistral_key_555") != NULL, "mistral bearer header");
+    PM_ASSERT(strcasestr(srv.req_headers[0], "Accept: text/event-stream") != NULL, "mistral accept sse header");
+    PM_ASSERT(strstr(srv.req_bodies[0], "\"strict\":false") != NULL, "mistral tools strict:false");
+    PM_ASSERT(strstr(srv.req_bodies[1], "\"prefix\":false") != NULL, "mistral assistant prefix:false");
+    PM_ASSERT(strstr(srv.req_bodies[1], "MISTRAL_ASM_CONTENT") != NULL, "mistral tool result content sent");
+
+    const char *asst_id = strstr(srv.req_bodies[1], "\"tool_calls\":[{\"id\":\"");
+    const char *tool_id = strstr(srv.req_bodies[1], "\"tool_call_id\":\"");
+    PM_ASSERT(asst_id != NULL && tool_id != NULL, "normalized tool call ids present");
+    asst_id += 21;
+    tool_id += 16;
+    PM_ASSERT(asst_id[9] == '"' && tool_id[9] == '"', "mistral normalized tool call id is 9 chars");
+    PM_ASSERT(memcmp(asst_id, tool_id, 9) == 0, "assistant and tool_result normalized IDs match");
+
+    setenv("PI_IMAGE_PATH", jpg_path, 1);
+    pm_message_t u = pm_msg_user("describe jpeg");
+    pm_message_t r_img = pm_mistral_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    unsetenv("PI_IMAGE_PATH");
+    PM_ASSERT(r_img.stop_reason == PM_STOP_LENGTH, "model_length mapped to PM_STOP_LENGTH");
+    PM_ASSERT(strstr(srv.req_bodies[2], "\"image_url\":\"data:image/jpeg;base64,/9j/4AAQSkZJRgAB\"") != NULL, "mistral flat image_url jpeg base64");
+    pm_msg_free(&r_img);
+
+    pm_message_t r_err = pm_mistral_stream(&u, 1, NULL, NULL, NULL, &pcfg);
+    PM_ASSERT(r_err.stop_reason == PM_STOP_ERROR, "mistral 401 -> error");
+    PM_ASSERT(r_err.error_message && strstr(r_err.error_message, "401") != NULL, "mistral 401 msg");
+    pm_msg_free(&r_err);
+
+    pm_abort_signal_t sig;
+    pm_abort_init(&sig);
+    pm_message_t r_ab = pm_mistral_stream(&u, 1, &sig, on_abort_after_delta, &sig, &pcfg);
+    atomic_store(&mctx.hold_abort, false);
+    PM_ASSERT(r_ab.stop_reason == PM_STOP_ABORTED, "mistral mid-stream abort");
+    pm_msg_free(&r_ab);
+    pm_msg_free(&u);
+
+    pthread_join(th, NULL);
+    close(srv.listen_fd);
+    pm_agent_destroy(&ag);
+    unsetenv("PM_TEST_MIS_KEY");
+    unlink(fpath);
+    unlink(jpg_path);
+    rmdir(dir);
+    return 0;
+}
+
 int main(void) {
     RUN_TEST(test_google_genai_loopback);
     RUN_TEST(test_google_vertex_loopback);
+    RUN_TEST(test_mistral_loopback);
     printf("clouds tests: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
