@@ -1122,6 +1122,128 @@ add_cstr("CS_B_SR_MAX", "max_tokens")
 add_cstr("CS_B_SR_CTX", "model_context_window_exceeded")
 OFFS["CS_SCHEMA_TBL"] = OFFS["RS_SCHEMA_TBL"]
 
+add_cstr_list("CS_ERR_OBJ_KEYS", ["message", "Message", "detail"])
+add_cstr_list("CS_G_TCID_PFX", ["claude-", "gpt-oss-", "gemini-"])
+add_cstr_list("CS_G_STOP_TBL", ["STOP", "MAX_TOKENS"])
+add_cstr_list("CS_G_USG_KEYS", [
+    "promptTokenCount",
+    "candidatesTokenCount",
+    "thoughtsTokenCount",
+    "cachedContentTokenCount",
+    "totalTokenCount",
+])
+add_cstr_list("CS_V_CREDS_TYPES", ["service_account", "authorized_user"])
+add_cstr_list("CS_M_USG_KEYS", ["prompt_tokens", "completion_tokens", "total_tokens"])
+add_cstr_list("CS_M_STOP_TBL", ["stop", "tool_calls", "length", "model_length", "error"])
+add_cstr_list("CS_B_EV_TBL", ["contentBlockStart", "contentBlockDelta", "messageStop", "metadata"])
+add_cstr_list("CS_B_SR_TBL", ["end_turn", "stop_sequence", "tool_use", "max_tokens", "model_context_window_exceeded"])
+add_cstr_list("CS_B_USG_KEYS", [
+    "inputTokens",
+    "outputTokens",
+    "cacheReadInputTokens",
+    "cacheWriteInputTokens",
+    "totalTokens",
+])
+add_cstr_list("CS_B_HDR_TBL", [
+    ":message-type",
+    ":event-type",
+    ":exception-type",
+    ":error-code",
+    ":error-message",
+])
+add_bytes("CS_B_HTYPE_LEN", bytes([0, 0, 1, 2, 4, 8, 255, 254, 8, 16]))
+
+add_script("CS_SCR_G_IMG", [
+    (OP_CH, ","),
+    (OP_LIT, "CS_G_J_PIMG0"),
+    (OP_LIT_SLOT, 0),
+    (OP_LIT, "CS_G_J_PIMG1"),
+    (OP_RAW, 1),
+    (OP_LIT, "CS_G_J_PIMG2"),
+])
+add_script("CS_SCR_G_GEN", [
+    (OP_LIT, "CS_G_J_GENCFG"),
+    (OP_U64, 0),
+    (OP_LIT, "CS_G_J_CC"),
+])
+add_script("CS_SCR_M_HDR", [
+    (OP_KV, "CS_M_J_MOD", 0),
+    (OP_KV_U64, "CS_M_J_MAXTOK", 1),
+    (OP_LIT, "CS_M_J_STREAM"),
+])
+add_script("CS_SCR_M_UIMG", [
+    (OP_KVN, "CS_M_J_RUARR", 0),
+    (OP_LIT, "CS_M_J_UIMG0"),
+    (OP_LIT_SLOT, 2),
+    (OP_LIT, "CS_M_J_UIMG1"),
+    (OP_RAW, 3),
+    (OP_LIT, "CS_M_J_UIMG2"),
+])
+add_script("CS_SCR_M_TC", [
+    (OP_KV, "CS_M_J_TC0", 0),
+    (OP_KV, "CS_M_J_TCFN", 1),
+    (OP_KVN, "CS_M_J_TCARG", 2),
+    (OP_LIT, "CS_M_J_TCEND"),
+])
+add_script("CS_SCR_B_IMG", [
+    (OP_CH, ","),
+    (OP_LIT, "CS_B_J_IMG0"),
+    (OP_LIT_SLOT, 0),
+    (OP_LIT, "CS_B_J_IMG1"),
+    (OP_RAW, 1),
+    (OP_LIT, "CS_B_J_IMG2"),
+])
+add_script("CS_SCR_B_TU", [
+    (OP_KV, "CS_B_J_TU0", 0),
+    (OP_KV, "CS_B_J_TU_NAME", 1),
+    (OP_LIT, "CS_B_J_TU_IN"),
+])
+add_script("CS_SCR_B_CREQ0", [
+    (OP_LIT, "CS_B_SIG_POST"),
+    (OP_CSTR, 0),
+    (OP_LIT, "CS_NL2"),
+    (OP_LIT, "CS_B_SIG_H0"),
+    (OP_CSTR, 1),
+    (OP_LIT, "CS_B_SIG_H1"),
+    (OP_CSTR, 2),
+    (OP_LIT, "CS_B_SIG_H2"),
+    (OP_CSTR, 3),
+])
+add_script("CS_SCR_B_CREQ1", [
+    (OP_LIT, "CS_NL2"),
+    (OP_LIT_SLOT, 0),
+    (OP_CH, "\n"),
+    (OP_CSTR, 1),
+])
+add_script("CS_SCR_B_SCOPE", [
+    (OP_CSTR, 0),
+    (OP_CH, "/"),
+    (OP_CSTR, 1),
+    (OP_CH, "/"),
+    (OP_LIT, "CS_B_SIG_SVC"),
+    (OP_CH, "/"),
+    (OP_LIT, "CS_B_SIG_REQ"),
+])
+add_script("CS_SCR_B_STS", [
+    (OP_LIT, "CS_B_SIG_ALG"),
+    (OP_CH, "\n"),
+    (OP_CSTR, 0),
+    (OP_CH, "\n"),
+    (OP_RAW, 1),
+    (OP_CH, "\n"),
+    (OP_CSTR, 3),
+])
+add_script("CS_SCR_B_AUTH", [
+    (OP_LIT, "CS_B_HDR_AUTH0"),
+    (OP_CSTR, 0),
+    (OP_CH, "/"),
+    (OP_RAW, 1),
+    (OP_LIT, "CS_B_HDR_AUTH1"),
+    (OP_LIT_SLOT, 3),
+    (OP_LIT, "CS_B_HDR_AUTH2"),
+    (OP_CSTR, 4),
+])
+
 if (len(RAW) + 8) & 1:
     RAW.append(0)
 
