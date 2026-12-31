@@ -1,0 +1,43 @@
+DOCKER_IMAGE ?= pi-asm-riscv64-test
+BUILD_DIR := build/esp32c6
+SRC_DIR := src/asm_esp32c6
+SRCS := startup.S usb_jtag.S core.S json_sse.S agent.S repl.S
+OBJS := $(patsubst %.S,$(BUILD_DIR)/%.o,$(SRCS))
+ELF := $(BUILD_DIR)/pi-asm-esp32c6.elf
+RAW_BIN := $(BUILD_DIR)/pi-asm-esp32c6.raw.bin
+LST := $(BUILD_DIR)/pi-asm-esp32c6.lst
+CC := riscv64-linux-gnu-gcc
+OBJCOPY := riscv64-linux-gnu-objcopy
+OBJDUMP := riscv64-linux-gnu-objdump
+SIZE := riscv64-linux-gnu-size
+ASFLAGS := -march=rv32imac_zicsr -mabi=ilp32 -nostdlib -ffreestanding -fno-pie -mno-relax
+LDFLAGS := -march=rv32imac_zicsr -mabi=ilp32 -nostdlib -ffreestanding -fno-pie -no-pie -static -mno-relax -Wl,--gc-sections -Wl,-n -Wl,--no-warn-rwx-segments -Wl,-T,$(SRC_DIR)/esp32c6.ld -Wl,--build-id=none
+
+.PHONY: all docker-build clean size disasm
+
+all: $(ELF) $(RAW_BIN) size
+
+$(BUILD_DIR):
+	mkdir -p $(BUILD_DIR)
+
+$(BUILD_DIR)/%.o: $(SRC_DIR)/%.S | $(BUILD_DIR)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+$(ELF): $(OBJS) $(SRC_DIR)/esp32c6.ld
+	$(CC) $(OBJS) $(LDFLAGS) -o $@
+
+$(RAW_BIN): $(ELF)
+	$(OBJCOPY) -O binary $< $@
+
+disasm: $(ELF)
+	$(OBJDUMP) -d -M numeric $(ELF) > $(LST)
+
+size: $(ELF) $(RAW_BIN)
+	$(SIZE) $(ELF)
+	ls -la $(ELF) $(RAW_BIN)
+
+docker-build:
+	docker run --rm -u $$(id -u):$$(id -g) -v "$(CURDIR):/work" -w /work $(DOCKER_IMAGE) make -f $(SRC_DIR)/Makefile.esp32c6 all disasm
+
+clean:
+	rm -rf $(BUILD_DIR)
