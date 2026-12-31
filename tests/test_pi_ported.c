@@ -10,10 +10,17 @@
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
+#ifdef __APPLE__
 #include <util.h>
+#define PM_PROBE_LIB "build/probe.dylib"
+#else
+#include <pty.h>
+#define PM_PROBE_LIB "build/probe.so"
+#endif
 #include <zlib.h>
 
 static int g_tests_run = 0;
@@ -740,7 +747,11 @@ static int test_tui_diff_ported(void) {
 
 static int test_metal_gpu_parity(void) {
     pm_metal_info_t info;
+#ifdef __APPLE__
     PM_ASSERT(pm_metal_init(&info) == 0 && info.available, "metal init must succeed on macOS");
+#else
+    PM_ASSERT(pm_metal_init(&info) == 0 && !info.available, "metal init reports CPU fallback on Linux");
+#endif
     printf("  [metal parity: %s, metal4=%s]\n", info.device_name, info.metal4_active ? "true" : "false");
 
     size_t clen = 64 * 1024;
@@ -1777,7 +1788,7 @@ static void strip_ansi_csi(const char *src, char *dst, size_t cap) {
 
 static int test_native_commands(void) {
     PM_ASSERT(pm_extension_dispatch("/probe hi") == NULL, "no discovery");
-    PM_ASSERT(pm_extension_load("build/probe.dylib") != 0, "reject relative path");
+    PM_ASSERT(pm_extension_load(PM_PROBE_LIB) != 0, "reject relative path");
     PM_ASSERT(pm_extension_load("/tmp/probe.js") != 0, "no scripts");
     return 0;
 }
@@ -1807,8 +1818,8 @@ static int test_tui_pi_layout_and_pty_ported(void) {
 
     char *cap = (char *)calloc(1, 65536);
     size_t clen = 0;
-    char load[2048], path[1024];
-    PM_ASSERT(realpath("build/probe.dylib", path) != NULL, "fixture path");
+    char load[4128], path[4096];
+    PM_ASSERT(realpath(PM_PROBE_LIB, path) != NULL, "fixture path");
     snprintf(load, sizeof(load), "/trust-extension %s\r", path);
     const char *steps[] = {
         NULL,

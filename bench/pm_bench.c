@@ -8,7 +8,11 @@
 
 static uint64_t get_peak_rss_kb(void) {
     struct rusage ru;
+#ifdef __APPLE__
     if (getrusage(RUSAGE_SELF, &ru) == 0) return (uint64_t)(ru.ru_maxrss / 1024);
+#else
+    if (getrusage(RUSAGE_SELF, &ru) == 0) return (uint64_t)ru.ru_maxrss;
+#endif
     return 0;
 }
 

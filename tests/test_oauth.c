@@ -1,6 +1,8 @@
 #include "pi_metal.h"
 #include <arpa/inet.h>
+#ifdef __APPLE__
 #include <CommonCrypto/CommonDigest.h>
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -15,6 +17,64 @@
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifndef __APPLE__
+#define CC_SHA256_DIGEST_LENGTH 32
+static void pm_oauth_test_sha256(const void *data, size_t len, uint8_t out[32]) {
+    static const uint32_t k[64] = {
+        0x428a2f98u,0x71374491u,0xb5c0fbcfu,0xe9b5dba5u,0x3956c25bu,0x59f111f1u,0x923f82a4u,0xab1c5ed5u,
+        0xd807aa98u,0x12835b01u,0x243185beu,0x550c7dc3u,0x72be5d74u,0x80deb1feu,0x9bdc06a7u,0xc19bf174u,
+        0xe49b69c1u,0xefbe4786u,0x0fc19dc6u,0x240ca1ccu,0x2de92c6fu,0x4a7484aau,0x5cb0a9dcu,0x76f988dau,
+        0x983e5152u,0xa831c66du,0xb00327c8u,0xbf597fc7u,0xc6e00bf3u,0xd5a79147u,0x06ca6351u,0x14292967u,
+        0x27b70a85u,0x2e1b2138u,0x4d2c6dfcu,0x53380d13u,0x650a7354u,0x766a0abbu,0x81c2c92eu,0x92722c85u,
+        0xa2bfe8a1u,0xa81a664bu,0xc24b8b70u,0xc76c51a3u,0xd192e819u,0xd6990624u,0xf40e3585u,0x106aa070u,
+        0x19a4c116u,0x1e376c08u,0x2748774cu,0x34b0bcb5u,0x391c0cb3u,0x4ed8aa4au,0x5b9cca4fu,0x682e6ff3u,
+        0x748f82eeu,0x78a5636fu,0x84c87814u,0x8cc70208u,0x90befffau,0xa4506cebu,0xbef9a3f7u,0xc67178f2u
+    };
+    uint32_t h[8] = {
+        0x6a09e667u,0xbb67ae85u,0x3c6ef372u,0xa54ff53au,
+        0x510e527fu,0x9b05688cu,0x1f83d9abu,0x5be0cd19u
+    };
+    const uint8_t *p = (const uint8_t *)data;
+    size_t total = ((len + 9 + 63) / 64) * 64;
+    uint8_t *buf = (uint8_t *)calloc(1, total);
+    memcpy(buf, p, len);
+    buf[len] = 0x80u;
+    uint64_t bits = (uint64_t)len * 8u;
+    for (int i = 0; i < 8; i++) buf[total - 1 - i] = (uint8_t)(bits >> (i * 8));
+    for (size_t off = 0; off < total; off += 64) {
+        uint32_t w[64];
+        for (int i = 0; i < 16; i++) {
+            size_t j = off + (size_t)i * 4;
+            w[i] = ((uint32_t)buf[j] << 24) | ((uint32_t)buf[j + 1] << 16) | ((uint32_t)buf[j + 2] << 8) | buf[j + 3];
+        }
+        for (int i = 16; i < 64; i++) {
+            uint32_t s0 = ((w[i - 15] >> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >> 3);
+            uint32_t s1 = ((w[i - 2] >> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+        for (int i = 0; i < 64; i++) {
+            uint32_t S1 = ((e >> 6) | (e << 26)) ^ ((e >> 11) | (e << 21)) ^ ((e >> 25) | (e << 7));
+            uint32_t ch = (e & f) ^ ((~e) & g);
+            uint32_t t1 = hh + S1 + ch + k[i] + w[i];
+            uint32_t S0 = ((a >> 2) | (a << 30)) ^ ((a >> 13) | (a << 19)) ^ ((a >> 22) | (a << 10));
+            uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+            uint32_t t2 = S0 + maj;
+            hh = g; g = f; f = e; e = d + t1;
+            d = c; c = b; b = a; a = t1 + t2;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d;
+        h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    }
+    free(buf);
+    for (int i = 0; i < 8; i++) {
+        out[i * 4 + 0] = (uint8_t)(h[i] >> 24);
+        out[i * 4 + 1] = (uint8_t)(h[i] >> 16);
+        out[i * 4 + 2] = (uint8_t)(h[i] >> 8);
+        out[i * 4 + 3] = (uint8_t)(h[i]);
+    }
+}
+#endif
 
 extern int pm_auth_write_locked(const char *provider_id, const pm_auth_cred_t *cred);
 extern int pm_oauth_refresh_sig(const char *provider_id, pm_auth_cred_t *cred, pm_abort_signal_t *sig);
@@ -161,8 +221,10 @@ static void *mock_srv_thread(void *arg) {
         if (poll(&pfd, 1, 30) <= 0) continue;
         int cfd = accept(s->lfd, NULL, NULL);
         if (cfd < 0) continue;
+#ifdef SO_NOSIGPIPE
         int one = 1;
         setsockopt(cfd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
         char buf[16384];
         size_t total = 0;
         size_t hdr_end = 0;
@@ -196,7 +258,11 @@ static void *mock_srv_thread(void *arg) {
             int rn = snprintf(resp, 17408,
                 "HTTP/1.1 %d OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s",
                 status, strlen(rbody), rbody);
+#ifdef MSG_NOSIGNAL
+            (void)send(cfd, resp, (size_t)rn, MSG_NOSIGNAL);
+#else
             (void)write(cfd, resp, (size_t)rn);
+#endif
             free(resp);
         } else {
             for (int i = 0; i < 40 && !atomic_load(&s->stop); i++) {
@@ -504,7 +570,11 @@ static int test_codex_browser_pkce_and_wrong_state_and_refresh(void) {
     char verifier[128] = {0};
     OA_ASSERT(parse_query_val(mst.last_body, "code_verifier", verifier, sizeof(verifier)), "verifier sent in token body");
     uint8_t digest[CC_SHA256_DIGEST_LENGTH];
+#ifdef __APPLE__
     CC_SHA256(verifier, (CC_LONG)strlen(verifier), digest);
+#else
+    pm_oauth_test_sha256(verifier, strlen(verifier), digest);
+#endif
     char expected_chal[64];
     b64url_enc_c(digest, CC_SHA256_DIGEST_LENGTH, expected_chal);
     OA_ASSERT(strcmp(expected_chal, challenge) == 0, "PKCE SHA-256(verifier) == challenge");
@@ -1604,7 +1674,7 @@ static int test_auth_storage_review_findings(void) {
     unlink(blocker_file);
     rmdir(lock_path);
 
-    char sym_dir[512], dot_dir[512], dot_target[512], sym_auth[512];
+    char sym_dir[512], dot_dir[512], dot_target[544], sym_auth[544];
     snprintf(sym_dir, sizeof(sym_dir), "%s/symagent", tmpdir);
     snprintf(dot_dir, sizeof(dot_dir), "%s/dotfiles", tmpdir);
     mkdir(sym_dir, 0700);

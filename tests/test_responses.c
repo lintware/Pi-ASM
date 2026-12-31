@@ -731,7 +731,7 @@ static int test_review_crashes_13_14_25(void) {
     make_codex_jwt(jwt, sizeof(jwt), "acct_crash_1", 16);
     setenv("PM_TEST_CRASH_KEY", jwt, 1);
 
-    char turn1[1024];
+    char turn1[1536];
     snprintf(turn1, sizeof(turn1),
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
         "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_e1\",\"call_id\":\"call_e1\",\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"%s\\\"}\"}}\n\n"

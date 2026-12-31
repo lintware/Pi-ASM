@@ -1959,8 +1959,10 @@ assert len(RAW) + 8 < 65536
 z = compress_best(bytes(RAW))
 bss_len = ((len(RAW) + 8 + 7) & ~7)
 
-defs_path = sys.argv[1]
-blob_path = sys.argv[2]
+_args = [a for a in sys.argv[1:] if a != "--elf"]
+_elf_mode = "--elf" in sys.argv[1:]
+defs_path = _args[0]
+blob_path = _args[1]
 
 with open(defs_path, "w") as out:
     out.write(f".equ PM_AUTH_PROV_COUNT, {len(AUTH_PROVIDERS)}\n")
@@ -1996,7 +1998,7 @@ with open(defs_path, "w") as out:
         out.write(f".equ {k}, {v}\n")
 
 with open(blob_path, "w") as out:
-    out.write(".section __TEXT,__const\n")
+    out.write(".section .rodata\n" if _elf_mode else ".section __TEXT,__const\n")
     out.write(".p2align 2\n")
     out.write("Lpm_common_blob_z:\n")
     for i in range(0, len(z), 24):
