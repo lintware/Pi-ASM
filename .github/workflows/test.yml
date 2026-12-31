@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  macos-arm64:
     name: Build and test on Apple Silicon
     runs-on: macos-15
     timeout-minutes: 15
@@ -33,4 +33,63 @@ jobs:
       - name: Size of the program
         run: |
           size=$(stat -f %z build/pi-metal)
-          echo "Program size: $size bytes" >> "$GITHUB_STEP_SUMMARY"
+          echo "macOS ARM64 program size: $size bytes" >> "$GITHUB_STEP_SUMMARY"
+
+  linux-x86_64:
+    name: Build and test on Linux x86-64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install runtime and build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc make python3 zlib1g-dev libcurl4t64
+      - name: Build
+        run: make -j4
+      - name: No C or Objective-C in src
+        run: make check-pure-asm
+      - name: Tests
+        run: make test
+      - name: Try the program without a model
+        run: ./build/pi-metal --mock -p "hello"
+      - name: Size of the program
+        run: |
+          size=$(stat -c %s build/pi-metal)
+          echo "Linux x86-64 program size: $size bytes" >> "$GITHUB_STEP_SUMMARY"
+
+  linux-riscv64:
+    name: Build and test on Linux RISC-V 64 (QEMU) and ESP32-C6
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install RISC-V cross toolchain and QEMU
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          printf 'Types: deb\nURIs: http://archive.ubuntu.com/ubuntu/\nSuites: noble noble-updates noble-backports\nComponents: main universe restricted multiverse\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: http://security.ubuntu.com/ubuntu/\nSuites: noble-security\nComponents: main universe restricted multiverse\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: http://ports.ubuntu.com/ubuntu-ports/\nSuites: noble noble-updates noble-security\nComponents: main universe\nArchitectures: riscv64\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' > /etc/apt/sources.list.d/ubuntu.sources
+          dpkg --add-architecture riscv64
+          apt-get update
+          apt-get install -y --no-install-recommends gcc-riscv64-linux-gnu binutils-riscv64-linux-gnu qemu-user python3 make ca-certificates libc6:riscv64 libc6-dev:riscv64 zlib1g:riscv64 zlib1g-dev:riscv64 libcurl4t64:riscv64
+      - name: Build Linux RISC-V 64
+        run: make TARGET_ARCH=riscv64 -j4
+      - name: No C or Objective-C in src
+        run: make check-pure-asm
+      - name: Tests under qemu-riscv64
+        run: make TARGET_ARCH=riscv64 TEST_RUNNER="qemu-riscv64" test
+      - name: Try the program without a model
+        run: qemu-riscv64 ./build/pi-metal --mock -p "hello"
+      - name: Build ESP32-C6 RV32IMAC bare-metal firmware
+        run: make -f src/asm_esp32c6/Makefile.esp32c6 all
+      - name: Sizes
+        run: |
+          rv64_size=$(stat -c %s build/pi-metal)
+          esp_size=$(stat -c %s build/esp32c6/pi-asm-esp32c6.raw.bin)
+          echo "Linux RISC-V 64 program size: $rv64_size bytes" >> "$GITHUB_STEP_SUMMARY"
+          echo "ESP32-C6 RV32IMAC firmware size: $esp_size bytes" >> "$GITHUB_STEP_SUMMARY"

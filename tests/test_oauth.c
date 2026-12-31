@@ -1649,13 +1649,16 @@ static int test_auth_storage_review_findings(void) {
     usleep(5300000);
     struct stat st_a1;
     OA_ASSERT(lstat(lock_path, &st_a1) == 0 && st_a1.st_mtime > st_a0.st_mtime, "lock A mtime renewed by background thread (finding 6)");
-    OA_ASSERT(rmdir(lock_path) == 0, "simulate takeover: remove A");
+    char moved_a[640];
+    snprintf(moved_a, sizeof(moved_a), "%s.old", lock_path);
+    OA_ASSERT(rename(lock_path, moved_a) == 0, "simulate takeover: move A aside");
     OA_ASSERT(mkdir(lock_path, 0700) == 0, "simulate takeover: create B with new inode");
     struct stat st_b;
-    OA_ASSERT(lstat(lock_path, &st_b) == 0, "stat B");
+    OA_ASSERT(lstat(lock_path, &st_b) == 0 && st_b.st_ino != st_a1.st_ino, "stat B has distinct inode");
     pm_auth_unlock(lock_path);
     struct stat st_b2;
     OA_ASSERT(lstat(lock_path, &st_b2) == 0 && st_b2.st_ino == st_b.st_ino, "unlock A did not delete B's lock (finding 6)");
+    rmdir(moved_a);
 
     char blocker_file[640];
     snprintf(blocker_file, sizeof(blocker_file), "%s/hold", lock_path);

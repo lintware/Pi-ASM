@@ -27,6 +27,11 @@ CC ?= gcc
 PACK_COMMON_FLAGS := --elf
 PROBE_LIB := $(BUILD)/probe.so
 ifeq ($(TARGET_ARCH),riscv64)
+ifeq ($(origin CC),default)
+ifneq ($(shell uname -m),riscv64)
+CC := riscv64-linux-gnu-gcc
+endif
+endif
 ASM_DIR := src/asm_riscv64
 ABI_INC := include/pm_asm_abi_linux_riscv64.inc
 ASFLAGS := -fPIE -Wa,--noexecstack -Iinclude -I$(BUILD)
@@ -168,23 +173,25 @@ $(BENCH_BIN): $(ASM_LIB_OBJS) $(BENCH_OBJS)
 check-pure-asm:
 	@test -z "$$(find src -name '*.c' -o -name '*.m')" && echo "pure-asm verified: 0 C/ObjC files in src/"
 
+TEST_RUNNER ?=
+
 test: $(TEST_BIN) $(RESP_TEST_BIN) $(CLOUDS_TEST_BIN) $(TEST_OAUTH_BIN)
-	./$(TEST_BIN)
-	./$(RESP_TEST_BIN)
-	./$(CLOUDS_TEST_BIN)
-	./$(TEST_OAUTH_BIN)
+	$(TEST_RUNNER) ./$(TEST_BIN)
+	$(TEST_RUNNER) ./$(RESP_TEST_BIN)
+	$(TEST_RUNNER) ./$(CLOUDS_TEST_BIN)
+	$(TEST_RUNNER) ./$(TEST_OAUTH_BIN)
 
 test-responses: $(RESP_TEST_BIN)
-	./$(RESP_TEST_BIN)
+	$(TEST_RUNNER) ./$(RESP_TEST_BIN)
 
 test-clouds: $(CLOUDS_TEST_BIN)
-	./$(CLOUDS_TEST_BIN)
+	$(TEST_RUNNER) ./$(CLOUDS_TEST_BIN)
 
 test-oauth: $(TEST_OAUTH_BIN)
-	./$(TEST_OAUTH_BIN)
+	$(TEST_RUNNER) ./$(TEST_OAUTH_BIN)
 
 bench: $(BENCH_BIN)
-	./$(BENCH_BIN) all
+	$(TEST_RUNNER) ./$(BENCH_BIN) all
 
 clean:
 	rm -rf $(BUILD)

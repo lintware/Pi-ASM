@@ -1,7 +1,7 @@
 <h1 align="center">Pi-ASM</h1>
 
 <p align="center">
-  <strong>A native macOS Apple Silicon port of Pi in pure ARM64 assembly and Metal.</strong>
+  <strong>A native multi-architecture port of Pi in pure assembly: macOS ARM64 (Metal), Linux x86-64 (SSE4.2), Linux RISC-V 64 (RV64GC), and bare-metal ESP32-C6 (RV32IMAC).</strong>
 </p>
 
 <p align="center">
@@ -20,17 +20,48 @@
   <a href="BENCHMARKS.md">Full benchmarks</a>
 </p>
 
-Pi-ASM is a native macOS Apple Silicon port of the [Pi](https://github.com/earendil-works/pi) coding agent harness (v1.4.0). It streams across 9 chat protocols for Pi's providers, edits files, runs shell commands, runs parallel subagents, and includes an interactive terminal UI with `/login`, `/logout`, and `/model` pickers. The harness is written in 37,237 lines of ARM64 assembly plus Metal GPU kernels, with no C or Objective-C files in `src/`, compiling to a single 151.5 KB (155,128 bytes) binary, about 1,050x smaller than Pi 1.4.0's 156 MB npm install. The first public version without account sign-in was 101.9 KB.
+Pi-ASM is a pure-assembly port of the [Pi](https://github.com/earendil-works/pi) coding agent harness (v1.4.0) across four architectures, with zero C or Objective-C files in `src/`. It streams across 9 chat protocols for Pi's providers, edits files, runs shell commands, runs parallel subagents, and includes an interactive terminal UI with `/login`, `/logout`, and `/model` pickers. On macOS Apple Silicon (37,237 lines of ARM64 assembly plus Metal GPU kernels), it compiles to a single 151.5 KB (155,128 bytes) binary, about 1,050x smaller than Pi 1.4.0's 156 MB npm install (the first public version without account sign-in was 101.9 KB). Full Linux ports run natively on x86-64 (182.0 KB) and RISC-V 64 (126.1 KB), and a standalone bare-metal RV32IMAC firmware targets ESP32-C6 (16.3 KB raw binary).
 
 ## Quickstart
 
-Requires macOS on Apple Silicon (M1 through M5) with Xcode Command Line Tools.
+| Target | Source | Binary Size | Tests | Build |
+|---|---|---:|---|---|
+| macOS Apple Silicon (`arm64` + Metal 3/4) | `src/asm/*.S` (29 files, 37,237 lines) | `151.5 KB` (`155,128 B`) | 63/63 (+ GuardMalloc) | `make -j8 && make test` |
+| Linux x86-64 (`x86_64` + SSE4.2) | `src/asm_x86_64/*.S` (29 files, 45,883 lines) | `182.0 KB` (`186,416 B`) | 63/63 | `make -j8 && make test` |
+| Linux RISC-V 64 (`riscv64` RV64GC) | `src/asm_riscv64/*.S` (29 files, 37,788 lines) | `126.1 KB` (`129,112 B`) | 63/63 (QEMU) | `make TARGET_ARCH=riscv64 -j8` |
+| Bare-metal ESP32-C6 (`rv32imac`) | `src/asm_esp32c6/*.S` (6 files, 4,541 lines) | `16.3 KB` (`16,676 B` raw) | freestanding firmware | `make -f src/asm_esp32c6/Makefile.esp32c6 all` |
+
+### macOS Apple Silicon (M1 through M5, Xcode Command Line Tools)
 
 ```bash
 make -j8
 make check-pure-asm
 make test
 ./build/pi-metal --tui
+```
+
+### Linux x86-64 (GCC or Clang, `zlib1g-dev`, `libcurl4`)
+
+```bash
+make -j8
+make check-pure-asm
+make test
+./build/pi-metal --tui
+```
+
+### Linux RISC-V 64 (native or cross-compiled with `gcc-riscv64-linux-gnu` + `qemu-user`)
+
+```bash
+make TARGET_ARCH=riscv64 -j8
+make check-pure-asm
+make TARGET_ARCH=riscv64 TEST_RUNNER="qemu-riscv64" test
+qemu-riscv64 ./build/pi-metal --mock -p "hello"
+```
+
+### Bare-metal ESP32-C6 (RV32IMAC, `riscv64-linux-gnu-gcc`)
+
+```bash
+make -f src/asm_esp32c6/Makefile.esp32c6 all
 ```
 
 ## Benchmarks
@@ -84,7 +115,7 @@ See [BENCHMARKS.md](BENCHMARKS.md) for all 37 workloads on Apple M3 Ultra and Ap
 
 ## Providers and Configuration
 
-`build/pi-metal` streams directly over HTTPS/TLS via lazy `dlopen("/usr/lib/libcurl.4.dylib")` across 9 chat protocols covering Pi 1.4.0's providers (42 chat-capable providers plus `llama.cpp`; `typesafe` is classifier-only and refused plainly):
+`build/pi-metal` streams directly over HTTPS/TLS via lazy `dlopen` (`/usr/lib/libcurl.4.dylib` on macOS, `libcurl.so.4` / `libcurl-gnutls.so.4` on Linux) across 9 chat protocols covering Pi 1.4.0's providers (42 chat-capable providers plus `llama.cpp`; `typesafe` is classifier-only and refused plainly):
 
 - **Anthropic Messages** (`/v1/messages`): Anthropic, MiniMax, MiniMax CN, Fireworks, Vercel AI Gateway, Cloudflare AI Gateway, OpenCode, OpenRouter
 - **OpenAI Chat Completions** (`/v1/chat/completions`, `/v4/chat/completions`, `/compat/chat/completions`): DeepSeek, Groq, Cerebras, Together, Hugging Face, Baseten, NVIDIA, Moonshot AI, Qwen Token Plan, Xiaomi, Z.AI, Cloudflare Workers AI, Ant Ling, OpenCode, OpenRouter, Kimi For Coding, `llama.cpp`, and GitHub Copilot (pasted / `COPILOT_GITHUB_TOKEN` with honest `pi-asm` headers, untested against live Copilot)
@@ -168,7 +199,7 @@ PI_IMAGE_PATH=./screenshot.png ./build/pi-metal -p "what is wrong here?"
 
 - **Skills**: `--skill` puts the text of a skill file (up to 64 KiB, without its front matter) before a one-shot prompt.
 - **Images**: `PI_IMAGE_PATH` attaches a PNG or JPEG (up to 3 MiB) to the latest user message, for Anthropic and OpenAI. It applies to every request while it is set.
-- **Extensions**: `/trust-extension /absolute/path.dylib` in the TUI adds slash commands from a native library. It runs inside the program with all your rights and without a sandbox, so load only libraries you have checked.
+- **Extensions**: `/trust-extension /absolute/path.dylib` (macOS) or `/trust-extension /absolute/path.so` (Linux) in the TUI adds slash commands from a native library. It runs inside the program with all your rights and without a sandbox, so load only libraries you have checked.
 
 An extension exports `pm_extension_init_v1`, declared in `include/pi_metal.h`. During that call it registers up to 32 commands, with permanent names of 1 to 63 letters, digits, `_` or `-`. Zero means success, anything else undoes the registrations. Handlers run one at a time on the TUI thread. Their arguments are valid only during the call, and the text they return must stay valid. `tests/probe.S` is a complete example.
 
@@ -176,7 +207,14 @@ An extension exports `pm_extension_init_v1`, declared in `include/pi_metal.h`. D
 
 ## Architecture and Tests
 
-Twenty-nine `.S` modules (37,237 lines) using ARM64 assembly, NEON SIMD, and 5 Metal 3/4 compute kernels compile with zero `.c` or `.m` files in `src/` (enforced by `make check-pure-asm`). The `151.5 KB` (`155,128 B`) Mach-O production binary links only 4 system dylibs (`libSystem`, `libobjc`, `libz`, `Metal`), loads `/usr/lib/libcurl.4.dylib` lazily on network use, and persists transcripts in v3 JSONL sessions.
+Each host architecture implements all 29 `.S` modules with zero `.c` or `.m` files in `src/` (enforced by `make check-pure-asm`):
+
+- **macOS ARM64 (`src/asm/*.S`, 37,237 lines + `src/metal/*`)**: `151.5 KB` (`155,128 B`) Mach-O binary linking 4 system dylibs (`libSystem`, `libobjc`, `libz`, `Metal`), NEON SIMD, 5 Metal 3/4 compute kernels, lazy `/usr/lib/libcurl.4.dylib`.
+- **Linux x86-64 (`src/asm_x86_64/*.S`, 45,883 lines)**: `182.0 KB` (`186,416 B`) PIE ELF binary (`GNU_STACK RW`), SSE4.2 SIMD + hardware `crc32c`, SSE4.2 CPU fallback for `pm_metal_*`, lazy `libcurl.so.4`, linking `-lz -lpthread -ldl -lutil`.
+- **Linux RISC-V 64 (`src/asm_riscv64/*.S`, 37,788 lines)**: `126.1 KB` (`129,112 B`) PIE ELF binary (`GNU_STACK RW`), RV64GC compressed instructions, pure assembly SHA-256/HMAC-SHA256 and `pm_metal_*` CPU fallback, lazy `libcurl.so.4`.
+- **ESP32-C6 bare-metal (`src/asm_esp32c6/*.S`, 4,541 lines)**: `16.3 KB` (`16,676 B`) freestanding RV32IMAC raw firmware with USB-Serial-JTAG REPL, JSON/SSE parser, and agent state machine.
+
+All three host ports share the exact same C ABI (`include/pi_metal.h`), the shared zlib-packed string and table blob (`src/asm/pack_common.py`, `--elf` on Linux), and all 63 test suites across 4 test binaries (`make test`).
 
 <details>
 <summary>Build outputs, module layout, and subagent tool architecture</summary>

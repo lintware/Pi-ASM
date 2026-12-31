@@ -20,8 +20,7 @@ l_fill_metal_info:
     mv a0, s1
     li a1, SZ_PM_METAL_INFO
     call pm_zero
-    li t0, 1
-    sb t0, OFF_MINFO_AVAIL(s1)
+    sb zero, OFF_MINFO_AVAIL(s1)
     sb zero, OFF_MINFO_M4(s1)
     addi a0, s1, OFF_MINFO_NAME
     lla a1, Lmetal_dev_name
@@ -56,9 +55,7 @@ pm_metal_shutdown:
 .globl pm_metal_is_available
 .p2align 2
 pm_metal_is_available:
-    lla t0, l_metal_inited
-    ld a0, 0(t0)
-    snez a0, a0
+    li a0, 0
     ret
 
 .globl pm_metal_get_info
