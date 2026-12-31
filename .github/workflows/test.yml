@@ -82,7 +82,9 @@ jobs:
       - name: No C or Objective-C in src
         run: make check-pure-asm
       - name: Tests under qemu-riscv64
-        run: make TARGET_ARCH=riscv64 TEST_RUNNER="qemu-riscv64" test
+        run: |
+          chmod -R a+rX .
+          su -s /bin/sh nobody -c 'HOME=/tmp make TARGET_ARCH=riscv64 TEST_RUNNER="qemu-riscv64" test'
       - name: Try the program without a model
         run: qemu-riscv64 ./build/pi-metal --mock -p "hello"
       - name: Build ESP32-C6 RV32IMAC bare-metal firmware
